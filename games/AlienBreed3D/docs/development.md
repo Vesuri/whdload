@@ -205,7 +205,15 @@ builds, holes are pen 16 (black, exact in the palette) rather than an older fram
 so the holes, which follow the frame rate, do not differ. In a level with moving aliens
 (level 4) the two builds' game time differs and so do the frames. The water's animation
 and scroll advance a frame drawn, so on level 3 compare builds with `-DWATERFREEZE` in
-both.
+both. A build that changes the frame rate also changes where the player stands by the
+full-screen frames (93 of 96 frames differed, walls included, for a faster floor loop
+alone), so check a replaced loop by itself instead:
+
+    python3 tools/gourcheck.py [N]     # _t_gour against the game's Gouraud spans
+
+runs the game's loop (from `tmp/exe/abd.flat`, with the pen-byte patches) and ours
+(assembled from `src/hires.s`) in Unicorn's 68030 on N random spans (default 20000) and
+compares the pens, every register, the condition codes and the brightness longs.
 
 ## Finding routines
 

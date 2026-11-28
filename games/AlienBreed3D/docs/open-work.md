@@ -29,13 +29,14 @@ in [resolution-plan.md](resolution-plan.md); how the original draws is in
       `LOOPS`), and the c2p's ms and clocks a Chip store. Compare builds on those, since
       the frame totals drift between runs. A loop moved into the slave gets a slave part
       in `LOOPS` beside the game's.
-   2. **Gouraud floor spans** ($20fd0-$21016, 28.3 clocks a pixel): our own loop through
-      `PL_P`, as the walls'. Eight pixels a pass at displacements, entered by a jump.
-      Keep the game's stepping, but as two unrolled tracks (the next pixel steps by d6
-      after a carry, else by d2), with one branch a pixel in place of the `dbcs`/`dbcc`
-      pair (6.9 clocks). Mask with a register in place of `andi.w #$3f3f` (4.1 clocks).
-      Estimate: about 22 clocks a pixel, 3 ms a frame. The flat spans ($20f4c) and
-      the water's (patched at $2110a and $2112e) have the same loop.
+   2. **Gouraud floor spans** (done, `_t_gour`): 28.2 to 24.9 clocks a pixel, 13.4 to
+      12.0 ms a frame (MEASURED, [performance](performance.md#where-the-time-can-still-go)).
+      The loop is now about 22 clocks a pixel (texel load 5, pen load and store 8, the
+      two branches 4.4, the mask 2); the span's entry adds 1.1 for 14000 spans of about
+      90 pixels. Four pixels a track, not eight, so the loop fits the instruction cache.
+      `tools/gourcheck.py`: the same pens, registers and flags as the game's loop.
+      The flat spans ($20f4c) and the water's ($2110a, $2112e) have the same loop but
+      draw nothing in this scene.
    3. **Wall strips** (21.3 clocks a pixel, 360 strips of about 140 pixels a frame): a
       variant without the `and.w` wrap for strips that do not wrap, and the two `mulu.w`
       of each strip's entry from a table (0.35 ms). Then unpack the walls to a byte a

@@ -29,6 +29,7 @@ _gofs
 	GOFS	BOTCLIP,$1d272		;lines below the top one down to the bottom one
 	GOFS	RIGHT,$1f9f4		;FloorLine: the span's right edge (word)
 	GOFS	FILLS,$1fcb0		;FloorLine's fills, after its split at the banks
+	GOFS	LBRIGHT,$20fb4		;leftbright, brightspd: the Gouraud span's brightness (longs)
 	GOFS	ANGLE,$18ff2		;the view's angle (word; the sky's column)
 	GOFS	XSHIFT,$5d8c		;the eye's x shift, added to x * 128 (long)
 	GOFS	FONT,$4414		;the pause screen's letters, 8x8 colour words each

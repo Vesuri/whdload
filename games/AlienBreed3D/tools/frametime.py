@@ -59,12 +59,13 @@ def labels(path):
 
 
 # The pixel loops: (name, parts); a part is ('game', lo, hi, pixel PCs) in game code-hunk
-# offsets, or ('slave', first label, end label, pattern) where the pattern matches the
-# listing text of the instructions that run once a pixel. A loop that moves into the slave
+# offsets, or ('slave', labels, pattern): each label's code up to the next label, and a
+# pattern matching the listing text of the instructions that run once a pixel. A loop that moves into the slave
 # keeps its name and gets a slave part beside the game's.
 LOOPS = [
-    ('walls', [('slave', '_t_wdraw', '_t_walltop', r'K\*DS_STRIDE\(a3\)')]),
-    ('gouraud spans', [('game', 0x20fd0, 0x21016, (0x20fe0, 0x21004))]),
+    ('walls', [('slave', ('_t_wdraw', '_t_wsimple'), r'K\*DS_STRIDE\(a3\)')]),
+    ('gouraud spans', [('game', 0x20fd0, 0x21016, (0x20fe0, 0x21004)),
+                       ('slave', ('_t_gour',), r'move\.b\s+\(a1,d0\.w\),\(a3\)\+')]),
     ('bitmap columns, a pixel visited', [('game', 0x21a0e, 0x21a82, (0x21a0e, 0x21a36, 0x21a60))]),
 ]
 
@@ -80,9 +81,9 @@ def listing(build):
         if m:
             code.setdefault(int(m.group(1), 16), m.group(3).strip())
             continue
-        m = re.match(r'^([0-9A-F]{8}) (\w+)$', line.rstrip())
+        m = re.match(r'^(\w+)\s+00:([0-9A-F]{8})$', line.rstrip())   # code labels, not equates
         if m:
-            labs[m.group(2)] = int(m.group(1), 16)
+            labs[m.group(1)] = int(m.group(2), 16)
     return labs, code
 
 
@@ -107,14 +108,16 @@ def loops(d):
                 units += sum(v[0] for o, v in gp.items() if lo <= o < hi)
                 px += sum(gp.get(o, [0, 0])[1] for o in pcs)
             else:
-                _, a, b, pat = part
-                if a not in labs or b not in labs:
-                    ok = False
+                _, names, pat = part
+                if any(a not in labs for a in names):
+                    ok = ok and len(parts) > 1      # an older build without this part
                     continue
-                lo, hi = labs[a], labs[b]
-                units += sum(v[0] for o, v in sp.items() if lo <= o < hi)
-                px += sum(v[1] for o, v in sp.items()
-                          if lo <= o < hi and re.search(pat, code.get(o, '')))
+                for a in names:
+                    lo = labs[a]
+                    hi = min((o for o in labs.values() if o > lo), default=1 << 32)
+                    units += sum(v[0] for o, v in sp.items() if lo <= o < hi)
+                    px += sum(v[1] for o, v in sp.items()
+                              if lo <= o < hi and re.search(pat, code.get(o, '')))
         out.append((name, px / frames if ok else None, units * unit * hz / px if ok and px else None,
                     units * unit * 1000 / frames if ok else None))
     c2 = [v for v in sp.values() if v[3] == 'c2p']

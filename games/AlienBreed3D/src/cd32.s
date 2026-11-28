@@ -525,16 +525,7 @@
 	PL_L	$211f4,$55cffff0
 	PL_L	$211f8,$54cfffd2
 	PL_W	$211fc,$4e71
-	PL_L	$21260,$16f10000
-	PL_L	$21264,$d64cdb86
-	PL_L	$21268,$55cf000a
-	PL_L	$2126c,$54cfffe2
-	PL_L	$21270,$60244e71
-	PL_L	$21284,$16f10000
-	PL_L	$21288,$d64cdb82
-	PL_L	$2128c,$55cfffe6
-	PL_L	$21290,$54cfffbe
-	PL_W	$21294,$4e71
+	PL_P	$2123c,_t_gour
 	PL_W	$21312,$4e71
 	PL_W	$21316,$0c00
 	PL_W	$2131c,$0c00

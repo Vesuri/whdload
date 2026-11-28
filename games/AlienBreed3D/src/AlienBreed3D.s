@@ -798,16 +798,7 @@ _pl_v3
 	PL_L	$20f74,$55cffff0
 	PL_L	$20f78,$54cfffd2
 	PL_W	$20f7c,$4e71
-	PL_L	$20fe0,$16f10000	;Gouraud floors
-	PL_L	$20fe4,$d64cdb86
-	PL_L	$20fe8,$55cf000a
-	PL_L	$20fec,$54cfffe2
-	PL_L	$20ff0,$60244e71
-	PL_L	$21004,$16f10000
-	PL_L	$21008,$d64cdb82
-	PL_L	$2100c,$55cfffe6
-	PL_L	$21010,$54cfffbe
-	PL_W	$21014,$4e71
+	PL_P	$20fbc,_t_gour		;Gouraud floors: our span loop (hires.s)
 	PL_W	$21092,$4e71		;water: rows of 256 pens (no add.w d0,d0),
 	PL_W	$21096,$0c00		;the last row 12 (signed: the original's d0*2 goes
 					;negative from $4000 and reads before brightentab)

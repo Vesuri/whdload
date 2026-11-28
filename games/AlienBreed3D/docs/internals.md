@@ -455,12 +455,16 @@ draws, with black's pen (pen 0 is the border, which the damage flash turns red).
   k * `DS_STRIDE`, entered at the pixel that leaves whole passes; each pass is under the
   020/030's 256-byte instruction cache. Magnified, a pixel is 3 instructions while its
   texel holds, the texel reloaded inline (`bcc.s *+n`).
-- **Spans**: the floors', Gouraud floors' and water's span loops ($20f52-$20f7c,
-  $20fe0-$21014, $2110a-$2113e, two of each, whose branches choose the next step by the x
-  error's carry) store with `move.b (a1,d0.w),(a3)+`, one instruction in place of the
-  store and the `addq`. Rewritten in place: each loop is a word shorter, its branches are
-  retargeted, and a `nop` past each pair takes the spare word, so every entry stays where
-  it was.
+- **Spans**: the floors' and water's span loops ($20f52-$20f7c, $2110a-$2113e, two of
+  each, whose branches choose the next step by the x error's carry) store with
+  `move.b (a1,d0.w),(a3)+`, one instruction in place of the store and the `addq`.
+  Rewritten in place: each loop is a word shorter, its branches are retargeted, and a
+  `nop` past each pair takes the spare word, so every entry stays where it was.
+- **Gouraud spans** (`gouraudfloor` $20fbc, `PL_P`): ours (`_t_gour`), the game's stepping
+  in two unrolled tracks of four pixels, one for each step, where a pixel's carry
+  branches to the other track's next pixel: one branch a pixel in place of the game's
+  `dbcs`/`dbcc` pair, and the texel mask in a register. The loop is 212 bytes, inside the
+  020/030's instruction cache.
 - **Tables**: the walls' through `_t_wallpal` (`PA_WALLS`, 32 rows of 32 pens a wall); the
   objects' pal pointers ($2974a + 12) to `PA_OBJS`; the sky through `PA_SKY`, the water
   tint through `PA_TINT`, the pause screen through `PA_MAP` and `PA_PAUSE`; the

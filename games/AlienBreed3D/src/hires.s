@@ -320,6 +320,68 @@ _t_wsimple
 	WSIMPLE	2,22,14
 .p0	WSIMPLE	0,24,16
 .p1	WSIMPLE	1,26,18
+
+; a Gouraud floor pixel: \1 the texel step (d6 after a carry, d2 without), \2 the branch
+; to the other track's next pixel (\3) when the carry says the other step
+GPIX	MACRO
+	and.w	d4,d5			;(d4 = $3f3f)
+	move.b	(a0,d5.w*4),d0
+	add.l	d1,d0			;the brightness: a carry out of the fraction
+	bcc.s	.n\@
+	addi.w	#256,d0
+.n\@	move.b	(a1,d0.w),(a3)+
+	add.w	a4,d3
+	addx.l	\1,d5
+	b\2.s	\3
+	ENDM
+
+; PL_P at $20fbc (gouraudfloor; on from FloorLine's fills): the Gouraud floor span, as the
+; game's backbeforegour/acrossscrngour with the same stepping, two tracks of four pixels:
+; one branch a pixel (the game's dbcs/dbcc pair) and the mask in a register. In: d7 the
+; pixels, d4 = 0 (_t_split: one bank), leftbright and brightspd. Out, as the game's: d7.w
+; = 0 (-1 without pixels), leftbright = d0 when the last step carried, the flags as the
+; game's (tools/gourcheck.py). The loop and its exits are 226 bytes, inside the
+; 68030's 256-byte instruction cache.
+_t_gour
+	move.l	a2,-(sp)
+	HUNK	G_LBRIGHT,a2
+	move.l	(a2)+,d0
+	move.l	(a2),d1
+	dbf	d7,.go			;as the game's dbra: no pixels, the flags of the move
+	movea.l	(sp)+,a2
+	rts
+.go	moveq	#3,d4			;the first pass: (pixels - 1) & 3 + 1, from across
+	and.w	d7,d4
+	lsr.w	#2,d7
+	move.w	.in(pc,d4.w*2),d4
+	lea	.b0(pc,d4.w),a2
+	move.w	#$3f3f,d4
+	jmp	(a2)
+.in	dc.w	.b3-.b0,.b2-.b0,.b1-.b0,0
+.a0	GPIX	d6,cc,.b1		;backbeforegour: after a carry
+.a1	GPIX	d6,cc,.b2
+.a2	GPIX	d6,cc,.b3
+.a3	GPIX	d6,cc,.bend
+.aend	dbf	d7,.a0
+	clr.w	d7
+	moveq	#0,d4
+	HUNK	G_LBRIGHT,a2		;the last step carried
+	move.l	d0,(a2)			;(the flags of this store, as the game's)
+	movea.l	(sp)+,a2
+	rts
+.b0	GPIX	d2,cs,.a1		;acrossscrngour
+.b1	GPIX	d2,cs,.a2
+.b2	GPIX	d2,cs,.a3
+.b3	GPIX	d2,cs,.aend
+.bend	dbf	d7,.b0
+	clr.w	d7
+	moveq	#0,d4
+	movea.l	(sp)+,a2
+	rts
+.end
+	IFNE	.end-.a0-226
+	FAIL	_t_gour: the loop is not 226 bytes
+	ENDC
 	ENDC
 
 ; PL_PS at $1d13a, $1b3b0 (sub.l d6,top) and $1d146, $1b3b6 (sub.l d6,bottom): a wall's

@@ -378,6 +378,7 @@ the 68030's at 50 MHz, the instructions' own (MEASURED, aprof; `tools/frametime.
 |---|---|---|---|
 | Our wall strip loops (`_t_wdraw`, `_t_wsimple`) | 49900 | 21.3 | 21.3 |
 | The game's Gouraud floor spans ($20fd0-$21016) | 24600 | 28.3 | 13.9 |
+| Our Gouraud floor spans (`_t_gour`, 29.11.2026) | 24100 | 24.9 | 12.0 |
 | The game's bitmap columns ($21a0e-$21a82), per pixel visited | 16200 | 25.9 | 8.4 |
 | The c2p, 17280 longs to Chip | | 36.5 a store | 20.0 |
 
@@ -390,7 +391,8 @@ the 68030's at 50 MHz, the instructions' own (MEASURED, aprof; `tools/frametime.
 - **Run-to-run noise:** the game's time follows the frame rate, so a faster build plays a
   different fight. Two runs of the same build gave 96.2 and 99.8 ms a frame of work. The
   clocks a pixel held within about 1% (21.6 / 21.3, 28.6 / 28.3, 25.8 / 25.9), so compare
-  those.
+  those. Before and after `_t_gour`, in builds of 29.11.2026: Gouraud spans 28.2
+  and 24.9 clocks a pixel, walls 21.5 and 21.5, bitmap columns 25.8 and 25.9.
 - **Placement:** all the code and data the frame uses is in fast memory: the game, the
   slave, the music player, the stacks, the lists, the c2p's scratch and the textures. The
   only Chip-bus time outside the c2p is 0.8 ms a frame: the music player's Paula writes
