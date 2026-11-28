@@ -330,6 +330,14 @@ The area, by offset from its start:
 | 127368 | to 136912 | the 1x1 renderer's tables, built at each level's load ([below](#the-1x1-renderer)): the slots of 288 columns, 241 line offsets, `doacrossline`, the polygons' column edges, the floors' line edges |
 | 156416 | 2 x 286308 | the game's two copper lists (`InitCopperScrn`, allocated in chip by the original; [241 lines of 1188 bytes](#the-lines)), to 729032 |
 
+With pen bytes (the release build) the lists are 2 x 69408 bytes from 156418, and the rest:
+
+| Offset | Bytes | What |
+|---|---|---|
+| 295248 | 34560 | full screen's c2p scratch |
+| 329808 | 14 x 8 | the unpacked walls: each wall's plane 0 and plane size (0: packed) |
+| 329920 | to 729088 | the unpacked walls, 221520 bytes for the 14 walls |
+
 ### The lines
 
 With the option on, the game's lists have lines of 1188 bytes (`DS_STRIDE`, 9 banks of
@@ -454,7 +462,14 @@ draws, with black's pen (pen 0 is the border, which the damage flash turns red).
   choose the loop): ours (`_t_wsimple`, `_t_wdraw`), 8 pixels a pass at displacements
   k * `DS_STRIDE`, entered at the pixel that leaves whole passes; each pass is under the
   020/030's 256-byte instruction cache. Magnified, a pixel is 3 instructions while its
-  texel holds, the texel reloaded inline (`bcc.s *+n`).
+  texel holds, the texel reloaded inline (`bcc.s *+n`). The texels come from the walls
+  unpacked at each level's load (`_t_unwalls`): each wall file's texture as three planes
+  of a byte a texel, one for each packing, so one loop serves the three packings with no
+  shift or mask a pixel. `_t_wallpal` (when a wall is chosen) keeps, for each packing,
+  the plane less half the texture's address, and a strip's column is its packed address
+  / 2 plus that. A wall that does not fit stays packed and is drawn by the packed loops.
+  The entry's jump and lines back come from tables. `tools/wallcheck.py` checks both
+  paths against the game's loops.
 - **Spans**: the floors' and water's span loops ($20f52-$20f7c, $2110a-$2113e, two of
   each, whose branches choose the next step by the x error's carry) store with
   `move.b (a1,d0.w),(a3)+`, one instruction in place of the store and the `addq`.

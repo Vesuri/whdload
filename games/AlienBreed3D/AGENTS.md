@@ -30,6 +30,7 @@ executable for analysis, `tools/port.py` maps $c4dc offsets to the CD32 version'
 `tools/ab3d.py` drives the game on the shared server,
 `tools/srcmatch.py` finds the published source's routines, `tools/baseline.sh` and
 `tools/frametime.py` measure the frame rate and where a frame's time goes,
-`tools/gourcheck.py` checks our Gouraud span loop against the game's,
+`tools/gourcheck.py` and `tools/wallcheck.py` check our Gouraud span and wall loops
+against the game's,
 `tools/census.sh` and `tools/colours.py` are the colour census and the palette builder's
 model, `tools/display.sh` and `tools/display.py` check the display against the original).

@@ -37,12 +37,12 @@ in [resolution-plan.md](resolution-plan.md); how the original draws is in
       `tools/gourcheck.py`: the same pens, registers and flags as the game's loop.
       The flat spans ($20f4c) and the water's ($2110a, $2112e) have the same loop but
       draw nothing in this scene.
-   3. **Wall strips** (21.3 clocks a pixel, 360 strips of about 140 pixels a frame): a
-      variant without the `and.w` wrap for strips that do not wrap, and the two `mulu.w`
-      of each strip's entry from a table (0.35 ms). Then unpack the walls to a byte a
-      texel at each level's load (about 264 KB more ExpMem for the 176 KB of packed
-      walls), with one loop for all three packings and no `lsr`/`andi` a pixel.
-      Estimate: 17-18 clocks a pixel, 3-5 ms a frame.
+   3. **Wall strips** (done): the walls unpacked at each level's load into the area's
+      free room (221520 bytes, no more ExpMem), one loop for the three packings, the
+      entry from tables: 21.5 to 17.8 clocks a pixel, 21.1 to 18.1 ms a frame
+      (MEASURED). `tools/wallcheck.py`: the same pixels and registers as the game's
+      loops. A variant without the wrap mask was slower (17.8 to 18.3): only 0.2% of
+      the pixels are in strips that do not wrap.
    4. **The object search** (3.1 ms): put the objects in zone lists once a frame, and
       clear only the sort list's used entries. Estimate: 2-2.5 ms. The drawing order must
       stay the same (compare frames with `ab3d.py chunky`).

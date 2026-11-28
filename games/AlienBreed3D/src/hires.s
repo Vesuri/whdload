@@ -228,8 +228,8 @@ _t_strip
 WENTRY	MACRO
 	move.w	d6,d0
 	subq.w	#1,d0
+	move.w	d0,d6			;(-1 without pixels, as the game's)
 	bmi.w	\1
-	move.w	d0,d6
 	lsr.w	#3,d6
 	andi.w	#7,d0
 	moveq	#7,d5
@@ -282,9 +282,10 @@ K	SET	K+1
 ; less than a texel a pixel (simplewallPACK0-2): the pen stays in d3 until the row's
 ; fraction (d2) carries; \1 the packing, \2 the bytes a pixel, \3 those of the reload
 WSIMPLE	MACRO
-	WTEXEL	\1
-	move.b	(a2,d1.w),d3
 	WENTRY	.x\@
+	WTEXEL	\1			;the first texel (after the entry: none without pixels)
+	andi.b	#31,d1			;(as the game's: masked even at the high byte)
+	move.b	(a2,d1.w),d3
 	mulu.w	#\2,d5
 	jmp	.l\@(pc,d5.w)
 .l\@
@@ -307,19 +308,122 @@ K	SET	K+1
 	ENDC
 	ENDM
 
+; The same from the unpacked planes (_t_unwalls), when the wall has them: d0 = the
+; packing's offset (_uw_k), a5 to the plane's column, a texel a byte, so one loop for the
+; three packings, with no shift or mask a pixel. The entry's jump and line come from tables.
+UCONV	MACRO
+	move.l	a5,d5
+	lsr.l	#1,d5
+	add.l	d0,d5
+	movea.l	d5,a5
+	ENDM
+UENTRY	MACRO
+	move.w	d6,d0
+	subq.w	#1,d0
+	move.w	d0,d6
+	bmi.w	\1
+	lsr.w	#3,d6
+	andi.w	#7,d0
+	suba.w	_t_wback(pc,d0.w*2),a3
+	move.w	\2(pc,d0.w*2),d5
+	ENDM
+
+UDRAW	MACRO
+	UCONV
+	UENTRY	.x\@,_t_wjd
+	jmp	.l\@(pc,d5.w)
+.l\@
+K	SET	0
+	REPT	8
+	and.w	d7,d4
+	move.b	(a5,d4.w),d1
+	add.l	d3,d4
+	move.b	(a2,d1.w),K*DS_STRIDE(a3)
+	addx.w	d2,d4
+K	SET	K+1
+	ENDR
+.e\@	lea	8*DS_STRIDE(a3),a3
+	dbf	d6,.l\@
+.x\@	rts
+	IFNE	.e\@-.l\@-8*16
+	FAIL	UDRAW: not 16 bytes a pixel
+	ENDC
+	ENDM
+
+USIMPLE	MACRO
+	UCONV
+	UENTRY	.x\@,_t_wjs
+	move.b	(a5,d4.w),d1
+	andi.b	#31,d1			;the first texel masked, as the game's
+	move.b	(a2,d1.w),d3
+	jmp	.l\@(pc,d5.w)
+.l\@
+K	SET	0
+	REPT	8
+	move.b	d3,K*DS_STRIDE(a3)
+	add.l	d2,d4
+	bcc.s	*+2+12
+	addq.w	#1,d4
+	and.w	d7,d4
+	move.b	(a5,d4.w),d1
+	move.b	(a2,d1.w),d3
+K	SET	K+1
+	ENDR
+.e\@	lea	8*DS_STRIDE(a3),a3
+	dbf	d6,.l\@
+.x\@	rts
+	IFNE	.e\@-.l\@-8*20
+	FAIL	USIMPLE: not 20 bytes a pixel
+	ENDC
+	ENDM
+
+; by (pixels - 1) % 8: the lines back and the jump into the pass
+_t_wback
+K	SET	7
+	REPT	8
+	dc.w	K*DS_STRIDE
+K	SET	K-1
+	ENDR
+_t_wjd
+K	SET	7
+	REPT	8
+	dc.w	K*16
+K	SET	K-1
+	ENDR
+_t_wjs
+K	SET	7
+	REPT	8
+	dc.w	K*20
+K	SET	K-1
+	ENDR
+
 _t_wdraw
 	blt.w	.p0
 	beq.w	.p1
+	move.l	_uw_k+8(pc),d0
+	bne.w	.u
 	WDRAW	2,18
-.p0	WDRAW	0,20
-.p1	WDRAW	1,22
+.p0	move.l	_uw_k(pc),d0
+	bne.w	.u
+	WDRAW	0,20
+.p1	move.l	_uw_k+4(pc),d0
+	bne.w	.u
+	WDRAW	1,22
+.u	UDRAW
 
 _t_wsimple
 	blt.w	.p0
 	beq.w	.p1
+	move.l	_uw_k+8(pc),d0
+	bne.w	.u
 	WSIMPLE	2,22,14
-.p0	WSIMPLE	0,24,16
-.p1	WSIMPLE	1,26,18
+.p0	move.l	_uw_k(pc),d0
+	bne.w	.u
+	WSIMPLE	0,24,16
+.p1	move.l	_uw_k+4(pc),d0
+	bne.w	.u
+	WSIMPLE	1,26,18
+.u	USIMPLE
 
 ; a Gouraud floor pixel: \1 the texel step (d6 after a carry, d2 without), \2 the branch
 ; to the other track's next pixel (\3) when the carry says the other step
@@ -1156,18 +1260,100 @@ _t_light
 ; PL_PS at $1d0e8 (itsawalldraw, over move.l a3,G_WALLPAL; d1 = the wall's number): the
 ; wall's pen table instead, 32 rows of 32 pens
 _t_wallpal
-	move.l	a0,-(sp)
-	move.l	d1,-(sp)
+	movem.l	d0-d2/a0-a1,-(sp)
 	movea.l	_expmem(pc),a0
 	adda.l	#PA_OFF+PA_WALLS,a0
 	andi.l	#$ffff,d1
-	lsl.l	#8,d1
-	lsl.l	#2,d1
-	adda.l	d1,a0
-	move.l	a0,d1
+	move.l	d1,d0
+	lsl.l	#8,d0
+	lsl.l	#2,d0
+	adda.l	d0,a0
+	move.l	a0,d0
 	HUNK	G_WALLPAL,a0
-	move.l	d1,(a0)
-	move.l	(sp)+,d1
-	movea.l	(sp)+,a0
+	move.l	d0,(a0)
+	; the unpacked planes (_t_unwalls): for each packing, plane - the texture / 2, so that
+	; a column's address / 2 + that is its column in the plane; 0 when not unpacked
+	moveq	#0,d0
+	moveq	#0,d2
+	cmpi.w	#N_WALLS,d1
+	bhs.s	.k
+	movea.l	_expmem(pc),a0
+	adda.l	#PA_OFF+DA_UWTAB,a0
+	move.l	(a0,d1.l*8),d0
+	beq.s	.k
+	move.l	4(a0,d1.l*8),d2
+	move.l	a3,d1			;the file; its texture from 2048 on
+	addi.l	#2048,d1
+	lsr.l	#1,d1
+	sub.l	d1,d0
+.k	lea	_uw_k(pc),a1
+	move.l	d0,(a1)+
+	add.l	d2,d0
+	move.l	d0,(a1)+
+	add.l	d2,d0
+	move.l	d0,(a1)
+	movem.l	(sp)+,d0-d2/a0-a1
 	rts
+
+_uw_k	dc.l	0,0,0			;the walls' loops' plane offsets, by packing
+
+; From _p_loaded, at each level's load (a4 = the area, a5 = hunk 0): each wall file's
+; texture unpacked into three planes of a byte a texel, one for each packing (lt: the low
+; 5 bits of a word, eq: bits 5-9, gt: the high byte / 4, as the game's loops read them),
+; a word's texels at the same index in each. DA_UWTAB gets each wall's plane 0 and plane
+; size; a wall past the area's end stays 0 and is drawn from its packed texture.
+_t_unwalls
+	movea.l	a4,a1
+	adda.l	#DA_UWTAB,a1
+	moveq	#N_WALLS*2-1,d0
+.clr	clr.l	(a1)+
+	dbf	d0,.clr
+	movea.l	a4,a1
+	adda.l	#DA_UWTAB,a1
+	movea.l	a4,a2
+	adda.l	#DA_UWALLS,a2
+	move.l	a4,d6
+	addi.l	#PA_SIZE,d6		;the area's end
+	GLEA	G_WALLCHUNK,a6
+	addq.l	#4,a6
+	GLEA	G_WALLTILES,a3
+	moveq	#N_WALLS-1,d7
+.wall	move.l	(a6),d0
+	beq.s	.done
+	subi.l	#2048,d0
+	lsr.l	#1,d0			;the texture's words: each plane's bytes
+	move.l	d0,d1
+	add.l	d1,d1
+	add.l	d0,d1
+	add.l	a2,d1
+	cmp.l	d6,d1
+	bhi.s	.done
+	movea.l	(a3)+,a0
+	lea	2048(a0),a0
+	move.l	a2,(a1)+
+	move.l	d0,(a1)+
+	move.w	d0,d3
+	subq.w	#1,d3
+.texel	move.w	(a0)+,d4
+	move.b	d4,d5
+	andi.b	#31,d5
+	move.b	d5,(a2)
+	move.w	d4,d5
+	lsr.w	#5,d5
+	andi.b	#31,d5
+	move.b	d5,(a2,d0.l)
+	lsr.w	#8,d4
+	lsr.b	#2,d4
+	move.b	d4,(a2,d0.l*2)
+	addq.l	#1,a2
+	dbf	d3,.texel
+	adda.l	d0,a2
+	adda.l	d0,a2
+	move.l	a2,d1			;the next wall on a word
+	addq.l	#1,d1
+	andi.b	#$fe,d1
+	movea.l	d1,a2
+	adda.w	_gwall(pc),a6
+	dbf	d7,.wall
+.done	rts
 	ENDC

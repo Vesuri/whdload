@@ -96,6 +96,9 @@ _p_loaded
 	adda.l	#PA_OFF,a4
 	bsr.w	_pal_build
 	bsr.w	_ds_stride
+	IFD	PENS
+	bsr.w	_t_unwalls
+	ENDC
 	movem.l	(sp)+,d0-d7/a0-a6
 	rts
 
