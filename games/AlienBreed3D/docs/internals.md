@@ -335,8 +335,10 @@ With pen bytes (the release build) the lists are 2 x 69408 bytes from 156418, an
 | Offset | Bytes | What |
 |---|---|---|
 | 295248 | 34560 | full screen's c2p scratch |
-| 329808 | 14 x 8 | the unpacked walls: each wall's plane 0 and plane size (0: packed) |
-| 329920 | to 729088 | the unpacked walls, 221520 bytes for the 14 walls |
+| 329808 | 1024 x 2 | the object search's zone lists: each zone's first object (-1: none) |
+| 331856 | 2048 x 2 | each object's next in its zone |
+| 335952 | 14 x 8 | the unpacked walls: each wall's plane 0 and plane size (0: packed) |
+| 336064 | to 729088 | the unpacked walls, 221520 bytes for the 14 walls |
 
 ### The lines
 
@@ -475,6 +477,12 @@ draws, with black's pen (pen 0 is the border, which the damage flash turns red).
   `move.b (a1,d0.w),(a3)+`, one instruction in place of the store and the `addq`.
   Rewritten in place: each loop is a word shorter, its branches are retargeted, and a
   `nop` past each pair takes the spare word, so every entry stays where it was.
+- **The object search** (`ObjDraw` $2120a, `PL_P`, `_t_objsort`): the game walks every
+  object for each zone drawn (32 a frame). Ours puts the objects in zone lists, in their
+  order, once a frame (when `fromPt` changes; the game sets the rooms in its logic, not
+  while it draws; at each level's load the lists are built afresh), then inserts the
+  zone's objects by depth as the game does, shifting only the entries in use. A zone or
+  object count past the lists' range (1024 zones, 2048 objects) takes the game's walk.
 - **Gouraud spans** (`gouraudfloor` $20fbc, `PL_P`): ours (`_t_gour`), the game's stepping
   in two unrolled tracks of four pixels, one for each step, where a pixel's carry
   branches to the other track's next pixel: one branch a pixel in place of the game's

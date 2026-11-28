@@ -88,6 +88,10 @@ _ds_tables
 	lea	_ds_frompt(pc),a0
 	GLEA	G_FROMPT,a1
 	move.l	a1,(a0)
+	IFD	PENS
+	lea	_ob_key(pc),a0		;the objects' zone lists: built afresh
+	clr.l	(a0)
+	ENDC
 	lea	_ds_eye(pc),a0
 	GLEA	G_EYE,a1
 	move.l	a1,(a0)
@@ -1296,6 +1300,115 @@ _t_wallpal
 	rts
 
 _uw_k	dc.l	0,0,0			;the walls' loops' plane offsets, by packing
+
+; PL_P at $2120a (ObjDraw, at its clear of the 80-entry depth list; the game's movem has
+; saved d0-d7/a1-a6, a0 is the caller's): a1 = ObjectData (64-byte entries to one with a
+; negative first word), a2 = ObjRotated, a3 = the list. The game walks every object for
+; each zone drawn (32 a frame), keeping those whose GraphicRoom is the zone and whose
+; objInTop is DOUPPER, and inserts each by depth before the first entry at or below it.
+; Ours puts the objects in zone lists, in their order, once a frame (when fromPt is not
+; the last list's: the game sets the rooms in its logic, not while it draws), and inserts
+; the zone's the same way, shifting only the entries in use, then ends them with the
+; game's empty entry ($8001 deep). Out of range (a zone of OB_ZONES or more, OB_MAX
+; objects or more): the game's clear and walk. On to its draw ($21272).
+_t_objsort
+	movea.l	_ds_frompt(pc),a5
+	move.l	(a5),d0
+	lea	_ob_key(pc),a5
+	cmp.l	(a5),d0
+	beq.s	.cached
+	move.l	d0,(a5)
+	bsr.w	.build
+.cached	tst.b	_ob_ok(pc)
+	beq.w	.game
+	HUNK	G_CURRZONE,a5
+	move.w	(a5),d2
+	cmpi.w	#OB_ZONES,d2
+	bhs.w	.game			;(negative too)
+	HUNK	G_DOUPPER,a5
+	move.b	(a5),d4
+	movea.l	_expmem(pc),a5
+	adda.l	#PA_OFF+DA_OBHEAD,a5	;heads, then the links at +2 * OB_ZONES
+	moveq	#0,d5			;entries in use
+	move.w	(a5,d2.w*2),d0
+	bmi.s	.end
+.obj	move.w	d0,d1
+	lsl.w	#6,d1
+	lea	(a1,d1.w),a6
+	move.b	63(a6),d3		;objInTop
+	eor.b	d4,d3
+	bne.s	.next
+	move.w	(a6),d1
+	move.w	2(a2,d1.w*8),d1		;its depth
+	movea.l	a3,a4			;the first entry at or below it
+	move.w	d5,d6
+	bra.s	.find
+.deeper	cmp.w	(a4),d1
+	bge.s	.at
+	addq.l	#4,a4
+.find	dbf	d6,.deeper
+.at	move.w	d5,d6			;shift those from it up, the 80th dropped
+	cmpi.w	#80,d6
+	blo.s	.room
+	moveq	#79,d6
+.room	lea	(a3,d6.w*4),a6
+	bra.s	.shift
+.up	move.l	-(a6),4(a6)
+.shift	cmpa.l	a4,a6
+	bhi.s	.up
+	move.w	d1,(a4)
+	move.w	d0,2(a4)
+	cmpi.w	#80,d5
+	beq.s	.next
+	addq.w	#1,d5
+.next	move.w	2*OB_ZONES(a5,d0.w*2),d0
+	bpl.s	.obj
+.end	cmpi.w	#80,d5
+	beq.s	.draw
+	move.l	#$80010000,(a3,d5.w*4)
+.draw	JMPG	G_OBJSORTED
+.game	moveq	#79,d7			;the game's clear, then its walk
+.clr	move.l	#$80010000,(a3)+
+	dbf	d7,.clr
+	JMPG	G_OBJWALK
+
+; the zone lists: heads all -1, then the objects from the last up, each pushed onto its
+; zone's list; _ob_ok clear when out of range
+.build	movea.l	_expmem(pc),a5
+	adda.l	#PA_OFF+DA_OBHEAD,a5
+	lea	_ob_ok(pc),a6
+	clr.b	(a6)
+	movea.l	a5,a4
+	move.w	#OB_ZONES/2-1,d7
+	moveq	#-1,d0
+.hd	move.l	d0,(a4)+
+	dbf	d7,.hd
+	movea.l	a1,a4			;count them
+	moveq	#0,d1
+.count	tst.w	(a4)
+	bmi.s	.counted
+	lea	64(a4),a4
+	addq.w	#1,d1
+	cmpi.w	#OB_MAX,d1
+	blo.s	.count
+	rts
+.counted
+	subq.w	#1,d1
+	bmi.s	.built
+.push	lea	-64(a4),a4
+	move.w	26(a4),d2		;GraphicRoom
+	bmi.s	.none			;(-1: in no zone)
+	cmpi.w	#OB_ZONES,d2
+	bhs.s	.out
+	move.w	(a5,d2.w*2),2*OB_ZONES(a5,d1.w*2)
+	move.w	d1,(a5,d2.w*2)
+.none	dbf	d1,.push
+.built	st	(a6)
+.out	rts
+
+_ob_key	dc.l	0			;fromPt when the lists were built (0: not built)
+_ob_ok	dc.b	0			;the lists are valid
+	even
 
 ; From _p_loaded, at each level's load (a4 = the area, a5 = hunk 0): each wall file's
 ; texture unpacked into three planes of a byte a texel, one for each packing (lt: the low

@@ -117,6 +117,10 @@ class Cpu:
     def write(self, a, b):
         self.uc.uc_mem_write(self.h, a, bytes(b), len(b))
 
+    def flush(self):
+        """Drop translated code (after code in memory changes)."""
+        self.uc.uc_ctl(self.h, (1 << 30) | 10)    # UC_CTL_WRITE(UC_CTL_TB_FLUSH, 0)
+
     def read(self, a, n):
         buf = ctypes.create_string_buffer(n)
         self.uc.uc_mem_read(self.h, a, buf, n)

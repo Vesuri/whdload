@@ -30,6 +30,10 @@ _gofs
 	GOFS	RIGHT,$1f9f4		;FloorLine: the span's right edge (word)
 	GOFS	FILLS,$1fcb0		;FloorLine's fills, after its split at the banks
 	GOFS	LBRIGHT,$20fb4		;leftbright, brightspd: the Gouraud span's brightness (longs)
+	GOFS	CURRZONE,$2116a		;ObjDraw's zone (word)
+	GOFS	DOUPPER,$6ce2		;DOUPPER: the zone's upper part (byte)
+	GOFS	OBJWALK,$21218		;ObjDraw's walk of every object, after the clear
+	GOFS	OBJSORTED,$21272	;its draw of the sorted list
 	GOFS	ANGLE,$18ff2		;the view's angle (word; the sky's column)
 	GOFS	XSHIFT,$5d8c		;the eye's x shift, added to x * 128 (long)
 	GOFS	FONT,$4414		;the pause screen's letters, 8x8 colour words each

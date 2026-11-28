@@ -43,9 +43,10 @@ in [resolution-plan.md](resolution-plan.md); how the original draws is in
       (MEASURED). `tools/wallcheck.py`: the same pixels and registers as the game's
       loops. A variant without the wrap mask was slower (17.8 to 18.3): only 0.2% of
       the pixels are in strips that do not wrap.
-   4. **The object search** (3.1 ms): put the objects in zone lists once a frame, and
-      clear only the sort list's used entries. Estimate: 2-2.5 ms. The drawing order must
-      stay the same (compare frames with `ab3d.py chunky`).
+   4. **The object search** (done, `_t_objsort`): the objects in zone lists once a frame,
+      only the depth list's entries in use shifted and ended: 3.0 to 0.5 ms a frame
+      (MEASURED). `tools/objcheck.py`: the same objects drawn in the same order as the
+      game's ObjDraw.
    5. **Bitmap columns** (25.9 clocks a pixel visited): our own loops, eight rows a pass
       at displacements, no `adda` or `dbf` a pixel. Estimate: a quarter less, 2 ms a frame
       here and about 5 ms in an explosion's frames.

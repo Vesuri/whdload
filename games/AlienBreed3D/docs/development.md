@@ -211,6 +211,7 @@ alone), so check a replaced loop by itself instead:
 
     python3 tools/gourcheck.py [N]     # _t_gour against the game's Gouraud spans
     python3 tools/wallcheck.py [N]     # the wall strip loops against the game's
+    python3 tools/objcheck.py [N]      # the object search against the game's ObjDraw
 
 runs the game's loop (from `tmp/exe/abd.flat`, with the pen-byte patches) and ours
 (assembled from `src/hires.s`) in Unicorn's 68030 on N random spans (default 20000) and

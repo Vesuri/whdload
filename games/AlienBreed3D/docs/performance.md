@@ -380,6 +380,9 @@ the 68030's at 50 MHz, the instructions' own (MEASURED, aprof; `tools/frametime.
 | The game's Gouraud floor spans ($20fd0-$21016) | 24600 | 28.3 | 13.9 |
 | Our Gouraud floor spans (`_t_gour`, 29.11.2026) | 24100 | 24.9 | 12.0 |
 | Our wall strip loops from the unpacked walls (29.11.2026) | 50800 | 17.8 | 18.1 |
+
+The object search: 3.0 ms a frame in the game's walk, 0.5 ms with `_t_objsort`'s zone
+lists (0.16 in the game's part left, 0.31 ours; 29.11.2026).
 | The game's bitmap columns ($21a0e-$21a82), per pixel visited | 16200 | 25.9 | 8.4 |
 | The c2p, 17280 longs to Chip | | 36.5 a store | 20.0 |
 

@@ -20,6 +20,8 @@
 ; game offsets, hunk 0 of the $c4dc version
 
 N_WALLS		= 14		;the area holds this many walls
+OB_ZONES	= 1024		;ObjDraw's zone lists (hires.s): zones,
+OB_MAX		= 2048		;and objects
 N_OBJECTS	= 18
 GUN		= 9		;DrawInGun draws entry 9 from its pal's first row
 SKY_WORDS	= 16416

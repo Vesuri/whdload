@@ -99,7 +99,9 @@ DA_C2PFULL	= (DA_LISTS+LIST_OFF+2*LIST_SIZE+15)&-16	;full screen's c2p scratch
 	IFGT	DA_C2PFULL+FULL_W*FULL_H/2-PA_SIZE
 	FAIL	the area is too small for full screen's c2p scratch
 	ENDC
-DA_UWTAB	= (DA_C2PFULL+FULL_W*FULL_H/2+15)&-16	;N_WALLS * (plane 0, plane bytes):
+DA_OBHEAD	= (DA_C2PFULL+FULL_W*FULL_H/2+15)&-16	;OB_ZONES words: each zone's first object,
+DA_OBNEXT	= DA_OBHEAD+2*OB_ZONES	;OB_MAX words: the next in its zone (hires.s)
+DA_UWTAB	= DA_OBNEXT+2*OB_MAX	;N_WALLS * (plane 0, plane bytes):
 DA_UWALLS	= DA_UWTAB+N_WALLS*8	;the walls unpacked, to the area's end (hires.s)
 	IFLT	PA_SIZE-DA_UWALLS-221520
 	FAIL	the area is too small for the unpacked walls (221520 bytes)
