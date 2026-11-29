@@ -233,13 +233,15 @@ def _sv_fields():
                Path(__file__).resolve().parents[1] / 'src/EmpireStrikesBackSmooth.s')
     text = src.read_text()
     consts = {k: int(v) for k, v in re.findall(r'^(SM_[A-Z]+)\s*=\s*(\d+)', text, re.M)}
+    block = text[text.index('sv_mem'):text.index('sv_SIZE')]
     out, off = [], 0
-    for name, size, count in re.findall(r'^(sv_\w+)\s+rs\.([bwl])\s+([\w*+]+)', text, re.M):
+    for name, size, count in re.findall(r'^(sv_\w+)?\s+rs\.([bwl])\s+([\w*+]+)', block, re.M):
         n = eval(count, {}, consts)
         sz = {'b': 1, 'w': 2, 'l': 4}[size]
         if size != 'b' and off % 2:
             off += 1
-        out.append((name, off, sz, n))
+        if name:                        # (unnamed: padding)
+            out.append((name, off, sz, n))
         off += sz * n
     return out
 
