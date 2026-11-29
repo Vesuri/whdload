@@ -59,8 +59,14 @@ in [resolution-plan.md](resolution-plan.md); how the original draws is in
       (MEASURED, [performance](performance.md#where-the-time-can-still-go)). Only a
       second copy of the c2p for the 68030 would keep the gain. Anything more needs fewer
       bytes to Chip, such as 7 planes and 128 colours, which changes the picture.
-   7. **The set-up code:** the game's wall columns (8.8 ms) and floor spans (7.8 ms), after
-      steps 2 and 3. Not yet looked into.
+   7. **The set-up code** (looked into): the game's walls 8.4 ms and floors 7.0 ms a frame
+      outside the pixel loops, with no routine above 2.5 ms
+      ([performance](performance.md#where-the-time-can-still-go)). The wall columns lose
+      about half their clocks to data-cache misses, and the floor lines to two `divs.w`
+      and a `movem` pair. What is left is restructuring: a wall's column parameters all
+      computed before its strips are drawn, so that they stay in the data cache
+      (estimate up to 1 ms), or the floor lines' divides from tables with the same
+      quotients (estimate 0.3 ms).
    8. **The zone loop's exec calls** (done, `_p_exec6`): no SuperState/UserState calls
       (our exec's are RTS) and ExecBase from the slave, not $4 in Chip: 0.32 to 0.22 ms
       a frame (MEASURED, 57 zones a frame).

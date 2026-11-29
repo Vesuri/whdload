@@ -391,7 +391,23 @@ clocks a pixel: 25.6 to 26.1 in every build before `_t_bm0`-`_t_bm2`.
 
 - **Code without a pixel loop:** the game's wall set-up 8.8 ms a frame (618 columns,
   `pastscrinto` the largest) and its floor span set-up 7.8 ms (`noclipleftGOUR` $1f200-$1f33f
-  3.1 ms).
+  3.1 ms). With steps 2-5 and 8 (29.11.2026): walls 8.4 ms, floors 7.0 ms, spread over
+  about 40 routines, the largest `pastscrinto` 2.5 ms, `noclipleftGOUR` 2.0, the strip
+  entry (`gotoend`) 0.9, curved walls (`CalcAndDraw`, 24 a frame) 0.8, `nomultleft` and
+  `scaleprog` 0.7 each, a wall's set-up (`itsawalldraw`, 99 a frame) 0.7.
+- **The wall column loop** ($1a614-$1a76c, 610 columns a frame, about 207 clocks each,
+  then 60-100 in the strip's entry): about half the clocks are loads of 10-17 clocks
+  that miss the data cache, since the strip drawn since the last column has replaced
+  its 256 bytes: the game's variables by absolute address ($1d264, $1d266, $55ce6,
+  $55cea, $5dd48, $1ab20), 16 bytes of the column's record, and the bounds at $1d270.
+  Every register is in use, so they cannot stay in registers. Computing a wall's column
+  parameters before drawing its strips would keep them cached: at most about 80 clocks
+  a column, 1 ms a frame.
+- **The Gouraud floor lines** ($1f21c-$1f316, 417 a frame, 245 drawn, about 400 clocks
+  each): two `divs.w` (50 clocks each: the line's distance, the brightness step), a
+  `muls.w` (22), a `movem.l` pair around the span call (48) and the span's parameters
+  stored to the game's variables. Divides from tables would have to give the same
+  quotients: at most about 0.3 ms a frame.
 - **The object search:** 3.1 ms a frame. For each of 32 zones a frame the game walks
   every object (64-byte entries, $2121a-$21232: 2.6 ms) and clears an 80-entry sort list
   ($2120e: 0.5 ms).
