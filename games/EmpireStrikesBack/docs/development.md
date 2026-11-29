@@ -49,4 +49,9 @@ icon does (`ENHANCED=0` leaves CUSTOM1 out). game.conf defines:
 | `direct` | every tick direct, hooks installed: the speed baseline for `sm`'s fields a tick |
 
 In the verify builds the cannons' crosshair words are recorded like any other (in the
-release they are read live), so a moving mouse does not show as a mismatch.
+release they are read live), so a moving mouse does not show as a mismatch, and a site
+is recorded and then run with the interrupts off (INTENA): the VBL's input ($1890-$1a6a)
+moves the crosshair, and between the record and the site's own read of it a moved
+crosshair drew the cannons a pixel apart (offset 6772, about once in 12000 exact frames
+on the a1200-030). The last mismatch's screens at `em_tick` and
+`em_rep` show what differs.

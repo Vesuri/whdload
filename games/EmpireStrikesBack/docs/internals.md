@@ -184,9 +184,15 @@ main loop's stack); without it, or on a 68000, nothing is patched.
   with the game's own glyphs, take about 680 lines).
 - **Bands.** A frame is drawn only where it differs from what its screen shows: each of
   25 bands of 8 rows of each of the four screens has a signature (the ops drawn in it,
-  as drawn), and only bands whose signature changed are cleared (by the CPU, 32 bits at a
-  time: half the time of the four 16-bit blits) and drawn again, with every band of any
-  op drawn. Anything else that draws into the game's screens (a direct tick, the
+  as drawn), and only bands whose signature changed are cleared and drawn again, with
+  every band of any op drawn. The clear is shared: the CPU clears from the first run of
+  bands on, 32 bytes at a time, and whenever the blitter is idle it gets the next 512
+  bytes from the last run back (as the game's clear: D only, zeros), until they meet;
+  the CPU clears the last block, so the last blit has started before the wait for it.
+  This and the glyph queue below run only with ExpMem in Fast RAM: on the stock a1200
+  (ExpMem in Chip RAM) the CPU's accesses during the blits slowed them (37 to 42 frames a
+  second against 41 to 43), so there the CPU clears alone and the glyphs are drawn
+  where they come. Anything else that draws into the game's screens (a direct tick, the
   attract's frames, a draw outside the tick's screen) invalidates their signatures.
 - **Planes.** Each screen also keeps, by plane and band, the columns of 10 pixels its
   last frame can have set pixels in (in ExpMem, 400 bytes a screen); the clear clears a
@@ -217,7 +223,13 @@ main loop's stack); without it, or on a 68000, nothing is patched.
   next to text are cleared as the game clears them. The glyphs of a string (same
   routine and colour, the next byte) are drawn together, up to the four bytes from the
   first's even address, by longs: in each plane every glyph of a colour only sets or
-  only clears, so their masks combine.
+  only clears, so their masks combine. A frame's glyph runs are queued, not drawn where
+  they come, and drawn while a later line's planes are blitted (the CPU otherwise waits
+  for the blitter): from its second plane on, and after its last, as long as the blitter
+  is busy. An op that draws in a queued run's bands (or anywhere: a site of unknown
+  rows, the clear) first has the queue drawn, and the frame's end draws what is left, so
+  each pixel ends as drawn in order; a run drawn during a line's blit is in none of the
+  line's bands and does not wait for the blitter.
 
 Checked with the `check` and `verify` builds (`development.md`): the exact replay
 compared with what the tick drew, and each frame drawn by bands (the extra screens'
@@ -282,6 +294,11 @@ about 230 to 330 ops: about 0.95 and 1.4, a frame 300 to 630 lines); ticks of ab
 ops now draw three frames of 225 to 290 lines. With them the `check` build on the
 a1200-030 matched all 8757 exact frames (states 0, 5, $0a, $0b, $0e, $12, $13), the
 `verify` build on the a1200-040 all 2619 exact and all 4216 frames drawn by bands.
+With the glyph queue and the shared clear: the `check` build on the a1200-030 all 21960
+exact frames, the `verify` build on the a1200-040 all 4037 exact and 6418 drawn by
+bands; the release build on the a1200-030 49.1 to 50.0 frames a second over eight
+windows. A `timing` window there of about 40 lines a frame: the clear 51 lines, a
+glyph 0.23 (queued; drawn during the blits), a frame 174 lines.
 
 Direct mode on the stock a1200 (six windows of 150 fields of wave play each, release
 build, `fields` and `sv_all` from `sm`): the game takes 3.26 fields a tick and shows 23.5

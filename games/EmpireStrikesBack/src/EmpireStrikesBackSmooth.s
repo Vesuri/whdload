@@ -53,6 +53,8 @@ SM_TIMING	= 1			; (the costs by op type, sv_tcost)
 	ENDC
 SM_BANDS	= 25			; the screen's bands of 8 rows (SmRender)
 SM_CWORDS	= 4			; words a site's CALL op records (+72)
+SM_DQ		= 32			; glyph runs queued for the lines' blits (SmDq1)
+SM_CK		= 16			; blocks of 32 bytes a blit of the band clear (SmBClr)
 SM_FAST0	= $3f000		; the game's code run from ExpMem (SmFast): the 3D
 SM_FAST1	= $45000		; models, the line drawer, the plots
 	IFD	VERIFY
@@ -132,6 +134,8 @@ sv_tgt		rs.l	1		; the screen a frame is drawn into
 sv_l0		rs.l	1		; the time a direct tick began
 sv_jmp		rs.l	1		; SmRender: the trampoline of a CALL op
 sv_vret		rs.l	1		; VERIFY: a site's return
+sv_vint		rs.w	1		; VERIFY: INTENA while a site is recorded and run
+		rs.w	1
 sv_regs		rs.l	15		; SmRender: a CALL op's registers
 sv_shown	rs.w	1		; the field from which sv_disp is on display
 sv_rt		rs.w	1		; the field the queued frame is for
@@ -206,6 +210,13 @@ sv_lc1		rs.b	1
 sv_lr0		rs.w	1		; SmLCols: the line's first row, its last, and
 sv_lr1		rs.w	1		;  the band
 sv_lb		rs.w	1
+sv_dqn		rs.w	1		; SmRender: glyph runs queued (SmDq1), the first
+sv_dqh		rs.w	1		;  not drawn yet,
+sv_dqu		rs.l	1		;  their bands,
+sv_dq		rs.l	2*SM_DQ		;  each one's scratch and op
+sv_dqgo		rs.b	1		; SmDq1: drawing one during a line's blit
+sv_ovl		rs.b	1		; ExpMem is Fast RAM: SmDq1 and SmBClr's blits
+sv_crun		rs.l	2*4*13		; SmBClr: the runs to clear (four planes, 13 each)
 sv_SIZE		rs.b	0
 
 ;----------------------------------------------------------------------------
@@ -222,6 +233,8 @@ SmInit		lea	SmV(pc),a0
 		move.l	d0,sv_prev(a0)
 		move.w	#SM_MARGIN,sv_r(a0)
 		move.w	#$7fff,sv_state(a0)
+		cmp.l	#$200000,sv_mem(a0)	; ExpMem out of Chip RAM: the CPU's work
+		shs	sv_ovl(a0)		; during blits (the glyphs, the clear)
 		move.l	#$70000,sv_disp(a0)
 		move.l	#$70000,sv_odisp(a0)
 		move.l	sv_mem(a0),a1		; the pixel columns' column
@@ -760,6 +773,10 @@ SmCall		movem.l	d0-d7/a0-a6,-(sp)
 		move.l	$936.w,d1
 		cmp.l	sv_b0(a1),d1
 		bne.w	.run
+	IFD	VERIFY
+		move.w	$dff01c,sv_vint(a1)	; no interrupts from the words' record to the
+		move.w	#$7fff,$dff09a		; site's own run, which reads them (the
+	ENDC					; crosshair moves in the VBL's input)
 		move.l	sv_ptr(a1),a2		; (SmNew leaves room for one)
 		cmpa.l	sv_end(a1),a2
 		bhi.b	.skip
@@ -811,6 +828,11 @@ SmCall		movem.l	d0-d7/a0-a6,-(sp)
 		bsr	SmRecOff
 		rts				; into the trampoline
 .vback		bsr	SmRecOn
+		move.l	d0,-(sp)		; (INTENA back)
+		move.w	SmV+sv_vint(pc),d0
+		or.w	#$8000,d0
+		move.w	d0,$dff09a
+		move.l	(sp)+,d0
 		move.l	SmV+sv_vret(pc),-(sp)
 		rts
 	ELSE
@@ -1668,6 +1690,8 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 	ENDC
 .d		move.l	$1368.w,sv_clipw(a3)	; the clip window, for the lines
 		move.l	$136c.w,sv_clipw+4(a3)
+		clr.l	sv_dqn(a3)		; (sv_dqh)
+		clr.l	sv_dqu(a3)
 		move.l	sv_cur(a3),a5
 		move.l	sv_mem(a3),a1
 		add.l	#em_scr,a1
@@ -1684,7 +1708,20 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		move.l	12(a1),d1		; by bands: any of its to draw?
 		and.l	sv_dirty(a3),d1
 		beq.b	.skip
-.go		bsr	SmPlanes
+.go		tst.w	sv_dqn(a3)		; glyphs queued in its bands (or anywhere):
+		beq.b	.pl			; drawn first
+		cmp.b	#OP_CLEAR,d0
+		beq.b	.dq
+		move.l	sv_dqu(a3),d1
+		bset	#31,d1
+		and.l	12(a1),d1
+		beq.b	.pl
+		cmp.b	#OP_GLYPH,d0		; (a glyph in the screen: queued after them)
+		bne.b	.dq
+		btst	#OPF_ABS,(a5)
+		beq.b	.pl
+.dq		bsr	SmDqAll
+.pl		bsr	SmPlanes
 	IFD	SM_TIMING
 		move.w	d0,-(sp)
 		bsr	SmCC
@@ -1710,11 +1747,12 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 	ENDC
 .skip		move.l	a4,a5
 		lea	16(a1),a1
-		bra.b	.loop
+		bra.w	.loop
 .tab		dc.w	.nop-.tab,.line-.tab,.vline-.tab,.plot-.tab,.hline-.tab
 		dc.w	.glyph-.tab,.clear-.tab,.call-.tab
 .nop		rts
-.done		bsr	SmSIdx			; what sv_tgt now shows
+.done		bsr	SmDqAll
+		bsr	SmSIdx			; what sv_tgt now shows
 		lea	sv_wok(a3),a0
 		st	(a0,d0.w)
 		lea	sv_tok(a3),a0
@@ -1772,6 +1810,26 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		btst	#OPF_ABS,(a5)
 		bne.b	.ga
 		add.l	sv_tgt(a3),a0
+		tst.b	sv_ovl(a3)		; queued, for the lines' blits (SmDq1);
+		beq.w	SmGlyphRun		; the loop skips the run's others
+		cmp.w	#SM_DQ,sv_dqn(a3)
+		bhs.b	.gf
+		bsr	SmGScan
+		subq.l	#1,d7
+		lsl.l	#4,d7
+		add.l	d7,4(sp)
+		add.l	d7,12(sp)
+		move.w	sv_dqn(a3),d0
+		addq.w	#1,sv_dqn(a3)
+		lsl.w	#3,d0
+		lea	sv_dq(a3),a0
+		add.w	d0,a0
+		move.l	a1,(a0)+
+		move.l	a5,(a0)
+		move.l	12(a1),d0
+		or.l	d0,sv_dqu(a3)
+		rts
+.gf		bsr	SmDqAll
 		bra.w	SmGlyphRun
 .ga		move.w	4(a5),d0
 		move.b	1(a5),d3
@@ -2178,6 +2236,7 @@ SmLineF		lea	sv_clipw(a3),a0
 		lsl.w	#6,d1
 		addq.w	#2,d1
 		lea	$dff000,a0
+		moveq	#0,d3			; (d3: a plane of it started)
 	IFD	SM_TIMING
 		addq.l	#1,sv_lpl(a3)
 	ENDC
@@ -2194,7 +2253,10 @@ SmLineF		lea	sv_clipw(a3),a0
 		addq.w	#8,d4
 		btst	d4,d7
 		beq.b	.np
-		bsr	FixBlitIdle
+		tst.w	d3
+		beq.b	.w
+		bsr.b	.dq
+.w		bsr	FixBlitIdle
 		move.w	#0,114(a0)
 		btst	d5,d7
 		beq.b	.pb
@@ -2204,6 +2266,7 @@ SmLineF		lea	sv_clipw(a3),a0
 		move.l	d6,64(a0)
 		move.w	a2,82(a0)
 		move.w	d1,88(a0)
+		moveq	#1,d3
 	IFD	SM_TIMING
 		addq.l	#1,sv_lpl+4(a3)
 		btst	d5,d7
@@ -2214,7 +2277,15 @@ SmLineF		lea	sv_clipw(a3),a0
 		addq.w	#1,d5
 		cmp.w	#4,d5
 		blo.b	.p
-		rts
+.dq		tst.w	sv_dqn(a3)		; while this line's plane is blitted: the
+		beq.b	.dx			; glyphs queued (not in its bands)
+		btst	#6,2(a0)
+		beq.b	.dx
+		st	sv_dqgo(a3)
+		bsr	SmDq1
+		sf	sv_dqgo(a3)
+		bra.b	.dq
+.dx		rts
 .v		bsr.b	.vars			; (the clipped ends; the pen as it was)
 		SmJF	$43832
 .h		bsr.b	.vars
@@ -2230,12 +2301,9 @@ SmLineF		lea	sv_clipw(a3),a0
 ; address, d0.w the character, d1.w 0 (at a byte) or 1 (half a byte on), d3.b the text
 ; colour. A plane whose colour bit is set gets the glyph's pixels set, the others clear
 ; (the opcodes $5c56a copies from $43a8c). d0-d7/a0-a1 trashed.
-;Replay of a glyph op in the screen (from SmRender's dispatch: 4(sp) its a1, 12(sp)
-; its a4). The glyphs after it of the same routine and colour in the next bytes (a string)
-; are drawn with it, by longs, up to the four bytes from its even address: on each plane
-; every glyph of a colour only sets or only clears, so their masks combine. The loop's
-; a1 and a4 skip the ops drawn. a0: its address, a5: its op, a1: its scratch, a3: SmV.
-SmGlyphRun	moveq	#1,d7			; d7: the run
+; The glyph run from the op a5 (its scratch a1): d7.l how many, d6.l the first's offset.
+; a3: SmV; d0/d5/a2/a6 trashed.
+SmGScan		moveq	#1,d7			; d7: the run
 		move.l	6(a5),d6		; d6: the first's offset
 		moveq	#3,d5			; d5: how many more fit (mode 0 four bytes,
 		tst.w	2(a5)			; mode 1 one more each)
@@ -2265,7 +2333,16 @@ SmGlyphRun	moveq	#1,d7			; d7: the run
 		addq.w	#1,d7
 		subq.w	#1,d5
 		bra.b	.n
-.go		cmp.w	#1,d7
+.go		rts
+
+; Replay of a glyph op in the screen (from SmRender's dispatch, or SmDq1: 4(sp) its a1,
+; 12(sp) its a4). The glyphs after it of the same routine and colour in the next bytes (a
+; string) are drawn with it, by longs, up to the four bytes from its even address: on
+; each plane every glyph of a colour only sets or only clears, so their masks combine.
+; The loop's a1 and a4 skip the ops drawn. a0: its address, a5: its op, a1: its scratch,
+; a3: SmV. In SmDq1 (sv_dqgo) a line's blit is running, not in its bands: not waited for.
+SmGlyphRun	bsr.b	SmGScan
+		cmp.w	#1,d7
 		bne.b	.run
 		move.w	4(a5),d0		; one alone
 		move.b	1(a5),d3
@@ -2337,7 +2414,10 @@ SmGlyphRun	moveq	#1,d7			; d7: the run
 		lea	SM_OPSZ(a2),a2
 		dbf	d5,.g
 		move.b	1(a5),d3		; the planes
+		tst.b	sv_dqgo(a3)
+		bne.b	.pw
 		bsr	FixBlitIdle
+.pw
 		moveq	#4-1,d7
 .p		move.l	a0,a6
 		moveq	#8-1,d2
@@ -2360,7 +2440,41 @@ SmGlyphRun	moveq	#1,d7			; d7: the run
 		lea	64(sp),sp
 		rts
 
-SmGlyphD	bsr	FixBlitIdle		; (as FixDigitStart)
+; a3: SmV. The first glyph run queued (SmRender) drawn and dropped; during a line's blit
+; when sv_dqgo is set (the run is not in its bands: SmRender drew those queued in them
+; before it). All registers kept.
+SmDq1		movem.l	d0-d7/a0-a6,-(sp)
+		move.w	sv_dqh(a3),d0
+		addq.w	#1,sv_dqh(a3)
+		lsl.w	#3,d0
+		lea	sv_dq(a3),a0
+		movem.l	(a0,d0.w),a1/a5
+		lea	SM_OPSZ(a5),a4
+		move.l	6(a5),a0
+		add.l	sv_tgt(a3),a0
+		movem.l	a1/a3-a5,-(sp)		; (as SmRender's dispatch)
+		bsr	SmGlyphRun
+		lea	16(sp),sp
+		lea	SmV(pc),a3
+		move.w	sv_dqh(a3),d0
+		cmp.w	sv_dqn(a3),d0
+		blo.b	.x
+		clr.l	sv_dqn(a3)		; (sv_dqh)
+		clr.l	sv_dqu(a3)
+.x		movem.l	(sp)+,d0-d7/a0-a6
+		rts
+
+; a3: SmV. The glyph runs queued, all drawn (SmDq1). All registers kept.
+SmDqAll		tst.w	sv_dqn(a3)
+		beq.b	.x
+		bsr.b	SmDq1
+		bra.b	SmDqAll
+.x		rts
+
+SmGlyphD	tst.b	sv_dqgo(a3)		; (as FixDigitStart; not in SmDq1)
+		bne.b	.go
+		bsr	FixBlitIdle
+.go
 		lea	$5c658,a1
 		cmp.b	#32,d0
 		bne.b	.c
@@ -2787,9 +2901,10 @@ SmClip		move.l	d0,-(sp)
 		rts
 
 ; a3: SmV, d7: the bands to clear in sv_tgt, sv_wcp: its columns with pixels. Clears
-; each plane's runs of the bands to clear that have some, by the CPU, 32 bits at a time
-; (the AGA blitter writes 16), and notes them empty.
-SmBClr		movem.l	d0-d7/a0-a2,-(sp)
+; each plane's runs of the bands to clear that have some, and notes them empty: the CPU
+; from the first run on, 32 bytes at a time, and the blitter (as the game's clear $3f742)
+; from the last back, SM_CK blocks of 32 bytes a blit, whenever it is idle.
+SmBClr		movem.l	d0-d7/a0-a2/a4-a6,-(sp)
 		moveq	#0,d0			; (statistics)
 .st		btst	d0,d7
 		beq.b	.sn
@@ -2804,7 +2919,8 @@ SmBClr		movem.l	d0-d7/a0-a2,-(sp)
 		bsr	FixBlitIdle
 		move.l	sv_wcp(a3),a2
 		move.l	sv_tgt(a3),a1
-		moveq	#0,d2
+		lea	sv_crun(a3),a4		; the runs (address, blocks, 8 bytes each)
+		moveq	#0,d3			; d3: the blocks not given out yet
 		moveq	#4-1,d6
 .pl		moveq	#0,d5			; the plane's bands to clear: those to draw
 		moveq	#0,d0			; with pixels (their columns then none)
@@ -2831,34 +2947,110 @@ SmBClr		movem.l	d0-d7/a0-a2,-(sp)
 		bhs.b	.r
 		btst	d1,d5
 		bne.b	.e
-.r		move.w	d0,d3			; 320 bytes a band
-		lsl.w	#6,d3
-		move.w	d3,d4
-		lsl.w	#2,d3
-		add.w	d4,d3
-		lea	(a1,d3.w),a0
-		move.w	d1,d4			; 10 blocks of 32 bytes a band
+.r		move.w	d0,d2			; 320 bytes a band
+		lsl.w	#6,d2
+		move.w	d2,d4
+		lsl.w	#2,d2
+		add.w	d4,d2
+		pea	(a1,d2.w)
+		move.l	(sp)+,(a4)+
+		move.w	d1,d4			; 10 blocks a band
 		sub.w	d0,d4
-		move.w	d4,d3
+		move.w	d4,d2
 		lsl.w	#3,d4
-		add.w	d3,d3
-		add.w	d3,d4
-		subq.w	#1,d4
-.b		move.l	d2,(a0)+
-		move.l	d2,(a0)+
-		move.l	d2,(a0)+
-		move.l	d2,(a0)+
-		move.l	d2,(a0)+
-		move.l	d2,(a0)+
-		move.l	d2,(a0)+
-		move.l	d2,(a0)+
-		dbf	d4,.b
+		add.w	d2,d2
+		add.w	d2,d4
+		move.w	d4,(a4)+
+		addq.l	#2,a4
+		add.w	d4,d3
 		move.w	d1,d0
 		bra.b	.n
 .np		lea	8000(a1),a1
 		dbf	d6,.pl
-		movem.l	(sp)+,d0-d7/a0-a2
+		tst.w	d3
+		beq.w	.x
+		lea	$dff000,a6
+		move.l	#$01000000,64(a6)	; D only, zeros
+		move.w	#0,102(a6)
+		lea	-8(a4),a5		; a5: the blitter's run, d5: its blocks not
+		move.w	4(a5),d5		; given out (from its start)
+		lea	sv_crun(a3),a4		; a4: the CPU's next run, d4: the blocks left
+		moveq	#0,d4			; in its own, a0: where
+		moveq	#0,d2
+		tst.b	sv_ovl(a3)		; (the CPU alone: run by run)
+		beq.b	.co
+		bsr.b	.bl
+		bra.b	.cn
+.cpu		tst.w	d3
+		beq.b	.w
+		btst	#6,2(a6)		; (eight writes since the last BLTSIZE)
+		bne.b	.c
+		bsr.b	.bl
+.cn		tst.w	d3
+		beq.b	.w
+.c		tst.w	d4
+		bne.b	.c1
+		move.l	(a4)+,a0
+		move.w	(a4)+,d4
+		addq.l	#2,a4
+.c1		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		subq.w	#1,d4
+		subq.w	#1,d3
+		bra.b	.cpu
+.w		bsr	FixBlitIdle
+.x		movem.l	(sp)+,d0-d7/a0-a2/a4-a6
 		rts
+.co		move.l	(a4)+,a0
+		move.w	(a4)+,d4
+		addq.l	#2,a4
+		sub.w	d4,d3
+		subq.w	#1,d4
+.cb		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		dbf	d4,.cb
+		tst.w	d3
+		bne.b	.co
+		movem.l	(sp)+,d0-d7/a0-a2/a4-a6
+		rts
+.bl		cmp.w	#1,d3			; the blitter: the last blocks not given out
+		bls.b	.bx			; but one, SM_CK at most, from its run's end
+		tst.w	d5			; back (the CPU's block after its BLTSIZE:
+		bne.b	.b1			; BBUSY is set by the CPU's next test)
+		subq.l	#8,a5
+		move.w	4(a5),d5
+.b1		move.w	d5,d0
+		cmp.w	#SM_CK,d0
+		bls.b	.b2
+		moveq	#SM_CK,d0
+.b2		move.w	d3,d1
+		subq.w	#1,d1
+		cmp.w	d1,d0
+		bls.b	.b3
+		move.w	d1,d0
+.b3		sub.w	d0,d5
+		sub.w	d0,d3
+		moveq	#0,d1
+		move.w	d5,d1
+		lsl.l	#5,d1
+		add.l	(a5),d1
+		move.l	d1,84(a6)
+		lsl.w	#6,d0			; its rows of 16 words
+		or.w	#16,d0
+		move.w	d0,88(a6)
+.bx		rts
 
 	IFD	SM_TIMING
 ; 4(sp): SmCC's time before, d1.w: the slot. Adds the time since to it, pops the time.
