@@ -61,7 +61,7 @@ SM_LIVE		= $80000000		; a site's word read as it is
 	IFD	SM_ALLSTATES
 SM_STATES	= -1			; (to check them all)
 	ELSE
-SM_STATES	= 1<<$00|1<<$01|1<<$02|1<<$03|1<<$08|1<<$09|1<<$0a|1<<$0b|1<<$0d|1<<$0e|1<<$11|1<<$12|1<<$13|1<<$14|1<<$15
+SM_STATES	= 1<<$00|1<<$01|1<<$02|1<<$03|1<<$04|1<<$05|1<<$06|1<<$07|1<<$08|1<<$09|1<<$0a|1<<$0b|1<<$0d|1<<$0e|1<<$0f|1<<$11|1<<$12|1<<$13|1<<$14|1<<$15
 	ENDC
 
 ; ExpMem: the two recordings, each its hash table, a next index per op (the hash
@@ -2368,7 +2368,22 @@ _PL_Smooth	PL_START
 		PL_P	$1ed0,SmC11		; lea $1cb0.w,a4; move.w #7920,d5
 		PL_P	$44ccc,SmC12		; lea $40904,a1
 		PL_P	$49af0,SmC13		; movea.l $936.w,a0; adda.w #8232,a0
+	IFD	SM_NAMETEST
+		PL_P	$2250,SmNameTest	; move.w #14,$73a.w (the boot's roster)
+	ENDC
 		PL_END
+
+	IFD	SM_NAMETEST
+; A test build's boot goes to the name entry ($0f) as a game over with a table score
+; does ($5c400), at the table's last rank ($5b184).
+SmNameTest	move.w	#25,$5b184		; the rank: the table's last
+		jsr	$5c41a
+		bmi.b	.r
+		move.w	#15,$73a.w
+		jmp	$2256
+.r		move.w	#14,$73a.w
+		jmp	$2256
+	ENDC
 
 SmV		ds.b	sv_SIZE
 		EVEN

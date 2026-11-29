@@ -128,8 +128,10 @@ byte eor'd with its count down from 378 (`_Crypt`), loaded before the game start
 ## Enhanced framerate
 
 CUSTOM1 (the icons set it), on a 68020 or better: 50 frames a second at the game's own
-speed, in the waves (states 0, 1, 2, $03, $08, $09, $0a, $0d and $15), the wave select
-($0b), the roster ($0e) and the attract's pages ($11 to $14). The
+speed, in every state the game has: the waves (states 0, 1, 2, $03, $08, $09, $0a, $0d
+and $15) and their phases' title cards ($04 to $07: a tick or two each, shown when the
+wave select timed out or after a wave's end, $75a clear), the wave select ($0b), the
+name entry ($0f), the roster ($0e) and the attract's pages ($11 to $14). The
 slave asks for an optional ExpMem of about 90 KB (two recordings, a work area and the
 main loop's stack); without it, or on a 68000, nothing is patched.
 
@@ -203,7 +205,11 @@ $12, $13, $14); the a1200-040 (`verify`) all 259, in states 0, 1, 2, $0a, $0b, $
 and $13. Through three waves (40 sweeps of 250 fields from the wave select), the `check`
 build matched every exact frame on the a1200-030 (6734, the later phases $03, $08, $09,
 $0d and $15 included) and the a1200-040; the `verify` build on the a1200-040 every
-frame drawn by bands.
+frame drawn by bands. Through four waves after a timed-out wave select, the `check`
+build on the a1200-030 all 11237 (the title cards $04 to $07 four each); the `verify`
+build all 1907 on the a1200-030 and 2363 on the a1200-040, cards included. The name
+entry (the `name` build boots into it): all 894 exact frames (`check`) and 171
+(`verify`) on the a1200-030.
 
 Measured on the a1200-030 in wave play (`tools/esb.py sm` per 250 fields), with the
 queue: 2.3 to 2.9 frames a tick in most rounds (before it, with only the game's two
@@ -222,11 +228,11 @@ default: 1, every third field; with the stack in Chip RAM and each glyph drawn a
 them glyphs: 1.1 lines a glyph alone, 1.54 a run of about two; before, 390 lines, with
 SmPrep twice as long. In wave play: 2.42 to 2.82 frames a tick. The stock a1200 falls
 to direct mode in many scenes, as before (the build before, the same route: 0.5 to 2.1
-frames a smooth tick).
+frames a smooth tick). The name entry (the `name` build's release twin, 3 s): 3.00
+frames a tick, none late or dropped (before, not presented: every third field).
 
 ## Limitations
 
 The game runs from chip memory as the original. The game is capped at 16.7 frames a
-second; scenes the A500 drew slower stay slower there. The enhanced framerate covers the
-states checked (0 to 3, $08 to $0b, $0d, $0e, $11 to $15); the others (the dying and
-game-over states $04 to $07, the name entry $0f) run as without it.
+second; scenes the A500 drew slower stay slower there. The enhanced framerate covers every
+state; direct mode (after late ticks) runs a scene as without it.
