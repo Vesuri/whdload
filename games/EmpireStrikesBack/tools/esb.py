@@ -272,6 +272,7 @@ def sm(server, g, rest):
     if ticks > 1:
         rows.append(f'fields a tick {((now - f0) & 0xffff) / (ticks - 1):.2f} '
                     f'({ticks} ticks)')
+    rows.append(f'fields {now}')
     for name, off, sz, n in fields:
         if name in ('sv_tcost', 'sv_tcnt', 'sv_bhist'):
             vals = [int.from_bytes(data[off + 4 * i:off + 4 * i + 4], 'big') for i in range(n)]

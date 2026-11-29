@@ -231,6 +231,13 @@ to direct mode in many scenes, as before (the build before, the same route: 0.5 
 frames a smooth tick). The name entry (the `name` build's release twin, 3 s): 3.00
 frames a tick, none late or dropped (before, not presented: every third field).
 
+Direct mode on the stock a1200 (six windows of 150 fields of wave play each, release
+build, `fields` and `sv_all` from `sm`): the game takes 3.26 fields a tick and shows 23.5
+frames a second; never going direct (SM_LATE out of reach) 3.41 and 25.2; every tick
+direct (`direct`) 3.22 and 15.6: the original itself runs slow there in heavy scenes. On
+the a1200-030, in wave play and $0a: 2.5 to 3.0 frames a tick, a late tick in a few
+windows, none direct.
+
 ## Limitations
 
 The game runs from chip memory as the original. The game is capped at 16.7 frames a
