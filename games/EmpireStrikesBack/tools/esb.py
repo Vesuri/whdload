@@ -229,7 +229,8 @@ def incl(server, g, rest):
 def _sv_fields():
     """(name, offset, size) of the SmV structure, from its RS block in the source."""
     import re
-    src = Path(__file__).resolve().parents[1] / 'src/EmpireStrikesBackSmooth.s'
+    src = Path(os.environ.get('ESB_SMOOTH') or
+               Path(__file__).resolve().parents[1] / 'src/EmpireStrikesBackSmooth.s')
     text = src.read_text()
     consts = {k: int(v) for k, v in re.findall(r'^(SM_[A-Z]+)\s*=\s*(\d+)', text, re.M)}
     out, off = [], 0
@@ -367,9 +368,37 @@ def span(server, g, rest):
     return '\n'.join(out)
 
 
+def ops(server, g, rest):
+    """BUILD PATH: at SmRender, the recording's ops (cur to ptr) dumped to PATH."""
+    import re
+    import struct
+    build, path = rest.split()
+    path = os.path.abspath(path)
+    lst = Path(__file__).resolve().parents[1] / f'tmp/build/{build}/EmpireStrikesBack.lst'
+    text = lst.read_text(errors='replace')
+
+    def sym(name):
+        return int(re.search(r'^([0-9A-F]{8}) ' + name + r'$', text, re.M).group(1), 16)
+    off = {name: o for name, o, _, _ in _sv_fields()}
+    g.stop()
+    g.cmd('delete')
+    try:
+        swap = struct.unpack('>I', _read(g, '0x5dc04', 4))[0]
+        base = swap - sym('SmSwap')
+        sv = base + sym('SmV')
+        g.cmd(f'break *0x{base + sym("SmRender"):x}')
+        g.cmd('continue', timeout=120)
+        cur, _, ptr = struct.unpack('>III', _read(g, hex(sv + off['sv_cur']), 12))
+        g.cmd(f'dump binary memory {path} {cur} {ptr}', timeout=300)
+    finally:
+        g.cmd('delete')
+        g.cont()
+    return f'{(ptr - cur) // 16} ops'
+
+
 server = game_server('esb', commands={'fire': fire, 'mouse': mouse, 'sweep': sweep, 'cover': cover,
                                       'mem': mem, 'hits': hits, 'frames': frames, 'span': span, 'key': key, 'keyspan': keyspan,
-                                      'calls': calls, 'incl': incl, 'sm': sm,
+                                      'calls': calls, 'incl': incl, 'sm': sm, 'ops': ops,
                                       'gdb': gdb})
 if __name__ == '__main__':
     server.main(sys.argv[1:])
