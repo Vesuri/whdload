@@ -182,6 +182,13 @@ main loop's stack); without it, or on a 68000, nothing is patched.
   time: half the time of the four 16-bit blits) and drawn again, with every band of any
   op drawn. Anything else that draws into the game's screens (a direct tick, the
   attract's frames, a draw outside the tick's screen) invalidates their signatures.
+- **Planes.** Each screen also keeps, by plane, the bands its last frame set pixels in;
+  the clear clears a plane's band only if it has some. The replay's lines are clipped
+  and blitted by the slave (as $4397c and $43624, from Fast RAM, with the clip window
+  read once a frame): a line blits the planes its colour sets, and the others (zeros)
+  only where a band it crosses has pixels in that plane. In play nearly every band
+  has, so a line still blits 3.9 planes; the cost went with the game's Chip RAM code and
+  variables (vertical and horizontal lines still go to the game's routines).
 - **Glyphs.** The HUD's glyphs are replayed by the slave's own routine: the font at
   $5c658, each plane set or cleared by the colour's bit, as the opcodes $5c56a copies
   from $43a8c do, without copying them or flushing the caches. After the exact frame the
@@ -209,7 +216,12 @@ frame drawn by bands. Through four waves after a timed-out wave select, the `che
 build on the a1200-030 all 11237 (the title cards $04 to $07 four each); the `verify`
 build all 1907 on the a1200-030 and 2363 on the a1200-040, cards included. The name
 entry (the `name` build boots into it): all 894 exact frames (`check`) and 171
-(`verify`) on the a1200-030.
+(`verify`) on the a1200-030. With the slave's line drawer, the planes kept by band
+and the shield gauge's rows 0-23: four waves, the `check` build on the a1200-030 all
+16319 (every state but $10), the `verify` build on the a1200-040 all 3717 and all 6150
+frames drawn by bands. (One `verify` run of the plane masks before the line drawer, of
+four on the a1200-040, had one frame drawn by bands differ from it drawn whole; none
+since.)
 
 Measured on the a1200-030 in wave play (`tools/esb.py sm` per 250 fields), with the
 queue: 2.3 to 2.9 frames a tick in most rounds (before it, with only the game's two
@@ -230,6 +242,15 @@ SmPrep twice as long. In wave play: 2.42 to 2.82 frames a tick. The stock a1200 
 to direct mode in many scenes, as before (the build before, the same route: 0.5 to 2.1
 frames a smooth tick). The name entry (the `name` build's release twin, 3 s): 3.00
 frames a tick, none late or dropped (before, not presented: every third field).
+
+Frame cost in wave play on the a1200-030 (`timing` build, 200-field windows): a line
+3.3 raster lines in the game's drawer, 1.7 to 2.0 in the slave's; the shield gauge
+declared at rows 0 to 55 had the HUD's top bands (0-3) drawn in 57-100% of frames,
+at rows 0 to 23 in 0-39%. A heavy window (97 lines a frame): 344 lines a frame, the
+tick's logic 214; before, 56 lines took 323 lines. The release build over twenty
+150-field windows of wave play: 37.8 to 50.0 frames a second, 46 on average (before,
+ten windows: 36.6 to 50.0, 46). The stock a1200 over four windows: 22.9 to 38.6 (before
+15.6 to 34.5).
 
 Direct mode on the stock a1200 (six windows of 150 fields of wave play each, release
 build, `fields` and `sv_all` from `sm`): the game takes 3.26 fields a tick and shows 23.5

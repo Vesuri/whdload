@@ -169,12 +169,24 @@ sv_tsig		rs.l	4*SM_BANDS	; each screen's bands' signatures, as last drawn (the
 sv_tclip	rs.l	4		; game's two, SM_X0, SM_X1), and the clip window then
 sv_nsig		rs.l	SM_BANDS	; SmRender: this frame's
 sv_dirty	rs.l	1		; SmRender: the bands to draw (bit 31: always)
+sv_wpl		rs.l	4		; SmRender: by plane, the bands with pixels set
+sv_wscr		rs.l	4*4		; each screen's, as SmRender left it
+sv_clipw	rs.w	4		; SmRender: the clip window ($1368-$136e)
 sv_t0		rs.l	1		; SM_TIMING: SmRender's start
 sv_tmax		rs.l	1		; and its longest (lines)
+sv_tk0		rs.l	1		; SM_TIMING: the recording tick's start,
+sv_tlog		rs.l	3		;  its lines to the swap: total, ticks, longest
+sv_lpl		rs.l	3		; SM_TIMING: lines blitted, their planes, of them set
+sv_why		rs.l	4		; SM_TIMING: ticks presented, of them without the
+					;  clear first, fields missed (late), fits failed
 sv_cws		rs.w	SM_CWORDS	; SmRender: a site's words, while it is replayed
 sv_tok		rs.b	4		; the screen's signatures are valid
+sv_wok		rs.b	4		; and its sv_wscr
 sv_full		rs.b	1		; SmRender: the whole screen
 sv_part		rs.b	1		; SmRender: by bands (the recording starts clear)
+sv_lneed	rs.b	1		; SmRender: the planes a line blits
+sv_lc0		rs.b	1		; SmLineF: the clip's outcodes of the ends
+sv_lc1		rs.b	1
 sv_SIZE		rs.b	0
 
 ;----------------------------------------------------------------------------
@@ -231,7 +243,7 @@ SmTick		movem.l	d0-d2/a0-a1,-(sp)
 		move.l	d0,sv_l0(a1)
 		bsr	SmInval
 		clr.b	sv_ran(a1)
-		bra.b	.out
+		bra.w	.out
 .smooth		move.w	$73a.w,d0		; a state not known to replay right: as
 		cmp.w	#32,d0			; the default
 		bhs.b	.plain
@@ -264,6 +276,10 @@ SmTick		movem.l	d0-d2/a0-a1,-(sp)
 		clr.w	sv_nkeys(a1)
 		move.w	#-1,sv_tcol(a1)
 		st	sv_rec(a1)
+	IFD	SM_TIMING
+		bsr	SmNow
+		move.l	d0,sv_tk0(a1)
+	ENDC
 .out		movem.l	(sp)+,d0-d2/a0-a1
 		lea	$90e.w,a0		; the original
 		move.w	(a0)+,d0
@@ -294,6 +310,9 @@ SmRec		MACRO
 ; directly). SM_X0 and SM_X1 only the replay draws into.
 SmInval		move.l	a1,-(sp)
 		lea	SmV+sv_tok(pc),a1
+		clr.b	(a1)+
+		clr.b	(a1)
+		lea	SmV+sv_wok(pc),a1
 		clr.b	(a1)+
 		clr.b	(a1)
 		move.l	(sp)+,a1
@@ -682,11 +701,11 @@ SmS1		dc.w	150,199,0,0
 		move.w	$47db8,d0
 		jmp	$47f10
 
-; The shield gauge ($4630a in the task $462ca): rows 0 to 55, by d7 (the hit count down,
+; The shield gauge ($4630a in the task $462ca): rows 0 to 23, by d7 (the hit count down,
 ; $46252), $74a and $5cf68; with $5cf68 set it also sets the star colour $76a to 6.
 SmC2		pea	SmS2(pc)
 		bra.w	SmCall
-SmS2		dc.w	0,55,1<<7,.fix-SmS2
+SmS2		dc.w	0,23,1<<7,.fix-SmS2
 		dc.l	$74a,$5cf68,$40704,0
 		movea.l	$936.w,a0
 		adda.w	#16010,a0
@@ -903,6 +922,16 @@ SmSwap		movem.l	d0-d7/a0-a6,-(sp)
 		rts
 
 .present	clr.b	sv_rec(a3)
+	IFD	SM_TIMING
+		bsr	SmNow
+		sub.l	sv_tk0(a3),d0
+		add.l	d0,sv_tlog(a3)
+		addq.l	#1,sv_tlog+4(a3)
+		cmp.l	sv_tlog+8(a3),d0
+		bls.b	.tl
+		move.l	d0,sv_tlog+8(a3)
+.tl
+	ENDC
 		addq.l	#1,sv_ticks(a3)
 		jsr	$40ac4			; the hit flash, as the swap does (it can
 		lea	SmV(pc),a3		; change a3)
@@ -943,6 +972,13 @@ SmSwap		movem.l	d0-d7/a0-a6,-(sp)
 		and.b	(a0),d0			; draw over what the game's screen holds)
 		cmp.b	#OP_CLEAR,d0
 		sne	d5
+	IFD	SM_TIMING
+		addq.l	#1,sv_why(a3)
+		tst.b	d5
+		beq.b	.wy
+		addq.l	#1,sv_why+4(a3)
+.wy
+	ENDC
 	IFND	SM_ALLSTATES			; (checking them all: the exact frame only,
 		tst.b	sv_ok(a3)		; at the game's speed)
 		bne.b	.frame
@@ -963,6 +999,17 @@ SmSwap		movem.l	d0-d7/a0-a6,-(sp)
 		ble.b	.b
 		moveq	#SM_N,d0
 .b		move.w	d0,d6
+	IFD	SM_TIMING
+		move.w	sv_lastt(a3),d1		; (the fields passed over)
+		sub.w	sv_base(a3),d1
+		addq.w	#1,d1
+		sub.w	d6,d1
+		bpl.b	.wf
+		neg.w	d1
+		ext.l	d1
+		add.l	d1,sv_why+8(a3)
+.wf
+	ENDC
 		cmp.w	#SM_N,d6
 		bhs.b	.ex
 		tst.b	d5
@@ -984,7 +1031,14 @@ SmSwap		movem.l	d0-d7/a0-a6,-(sp)
 		move.w	d0,sv_lastt(a3)
 		addq.l	#1,sv_dropped(a3)
 		bra.b	.frame
-.xx		moveq	#SM_N,d6		; no: the exact frame now
+.xx
+	IFD	SM_TIMING
+		tst.b	d5
+		bne.b	.wx
+		addq.l	#1,sv_why+12(a3)
+.wx
+	ENDC
+		moveq	#SM_N,d6		; no: the exact frame now
 .ex		bsr	SmWaitB0
 		move.l	sv_b0(a3),d0
 .in		move.l	d0,sv_tgt(a3)
@@ -1408,7 +1462,24 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		bsr	SmCost
 	ENDC
 		move.l	d7,sv_dirty(a3)
-		tst.b	sv_part(a3)
+		bsr	SmSIdx			; the planes with pixels in the screen's
+		lea	sv_wpl(a3),a0		; bands (all, not known)
+		moveq	#-1,d1
+		moveq	#4-1,d2
+.wb		move.l	d1,(a0)+
+		dbf	d2,.wb
+		lea	sv_wok(a3),a0
+		tst.b	(a0,d0.w)
+		beq.b	.wn
+		lsl.w	#4,d0
+		lea	sv_wscr(a3),a0
+		add.w	d0,a0
+		lea	sv_wpl(a3),a1
+		move.l	(a0)+,(a1)+
+		move.l	(a0)+,(a1)+
+		move.l	(a0)+,(a1)+
+		move.l	(a0),(a1)
+.wn		tst.b	sv_part(a3)
 		beq.b	.d
 	IFD	SM_TIMING
 		bsr	SmCC
@@ -1419,7 +1490,18 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		moveq	#OP_CLEAR,d1		; (the clear's slot: SmBClr)
 		bsr	SmCost
 	ENDC
-.d		move.l	sv_cur(a3),a5
+.d		move.l	$1368.w,sv_clipw(a3)	; the clip window, for the lines
+		move.l	$136c.w,sv_clipw+4(a3)
+		tst.b	sv_part(a3)		; less those cleared
+		beq.b	.w
+		move.l	sv_dirty(a3),d0
+		not.l	d0
+		lea	sv_wpl(a3),a0
+		and.l	d0,(a0)+
+		and.l	d0,(a0)+
+		and.l	d0,(a0)+
+		and.l	d0,(a0)
+.w		move.l	sv_cur(a3),a5
 		move.l	sv_mem(a3),a1
 		add.l	#em_scr,a1
 .loop		cmpa.l	sv_ptr(a3),a5
@@ -1435,7 +1517,7 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		move.l	12(a1),d1		; by bands: any of its to draw?
 		and.l	sv_dirty(a3),d1
 		beq.b	.skip
-.go
+.go		bsr	SmPlanes
 	IFD	SM_TIMING
 		move.w	d0,-(sp)
 		bsr	SmCC
@@ -1466,6 +1548,17 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		dc.w	.glyph-.tab,.clear-.tab,.call-.tab
 .nop		rts
 .done		bsr	SmSIdx			; what sv_tgt now shows
+		lea	sv_wok(a3),a0
+		st	(a0,d0.w)
+		move.w	d0,d1
+		lsl.w	#4,d1
+		lea	sv_wscr(a3),a0
+		add.w	d1,a0
+		lea	sv_wpl(a3),a1
+		move.l	(a1)+,(a0)+
+		move.l	(a1)+,(a0)+
+		move.l	(a1)+,(a0)+
+		move.l	(a1),(a0)
 		lea	sv_tok(a3),a0
 		move.b	sv_part(a3),(a0,d0.w)
 		beq.b	.r
@@ -1500,13 +1593,14 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		rts
 
 ; a1: the op's coordinates (SmPrep)
-.line		movem.w	(a1),d0-d3
-		move.b	1(a5),$947.w
-		move.w	d0,$76e.w
-		move.w	d1,$770.w
-		move.w	d2,$774.w
-		move.w	d3,$776.w
-		jmp	$435f2
+.line		moveq	#0,d7
+		move.b	sv_lneed(a3),d7
+		beq.b	.lx			; (nothing to write)
+		lsl.w	#8,d7
+		move.b	1(a5),d7
+		movem.w	(a1),d0-d3
+		bra	SmLineF
+.lx		rts
 .vline		movem.w	(a1),d0-d3
 		move.b	1(a5),$947.w
 		move.w	d0,$774.w
@@ -1571,6 +1665,274 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 .cs		move.l	sv_jmp(a3),-(sp)	; the site, back after its rts
 		movem.l	sv_regs(a3),d0-d7/a0-a6
 		rts				; into its trampoline
+
+; a3: SmV, a5: the op, a1: its scratch, d0.w: its type (kept). The planes with pixels
+; set (sv_wpl), as the op leaves them; for a line, the planes it blits first
+; (sv_lneed): those its colour sets, and those it clears where a band it crosses has
+; pixels set (elsewhere the clear writes zeros over zeros).
+SmPlanes	movem.l	d0-d4/a0,-(sp)
+		move.l	12(a1),d1		; its bands
+		bpl.b	.b
+		moveq	#-1,d1			; (always drawn: anywhere)
+.b		lea	sv_wpl(a3),a0
+		cmp.b	#OP_CLEAR,d0
+		beq.b	.clr
+		moveq	#15,d2			; the planes it sets
+		cmp.b	#OP_CALL,d0
+		beq.b	.m
+		and.b	1(a5),d2
+		cmp.b	#OP_LINE,d0
+		bne.b	.m
+		move.b	d2,d3			; a line: and the planes to clear
+		moveq	#0,d0
+.n		move.l	(a0,d0.w),d4
+		and.l	d1,d4
+		beq.b	.nn
+		lsr.w	#2,d0
+		bset	d0,d3
+		lsl.w	#2,d0
+.nn		addq.w	#4,d0
+		cmp.w	#16,d0
+		blo.b	.n
+		move.b	d3,sv_lneed(a3)
+.m		moveq	#0,d0
+.ml		lsr.b	#1,d2
+		bcc.b	.ms
+		or.l	d1,(a0,d0.w)
+.ms		addq.w	#4,d0
+		tst.b	d2
+		bne.b	.ml
+		bra.b	.x
+.clr		clr.l	(a0)+			; the clear: none
+		clr.l	(a0)+
+		clr.l	(a0)+
+		clr.l	(a0)
+.x		movem.l	(sp)+,d0-d4/a0
+		rts
+
+; $435f2 for the replay (the pen and $76e-$776 left as they were): the line from d0.w,
+; d1.w to d2.w, d3.w, clipped as $4397c clips it to sv_clipw, then blitted as $43624
+; blits it, only the planes whose bit (8 to 11) d7.w has; d7.b: the colour. Vertical
+; and horizontal lines go to the original. a3: SmV; d0-d7/a0-a2/a4-a6 trashed.
+SmLineF		lea	sv_clipw(a3),a0
+		move.l	d7,-(sp)
+		move.w	d0,d4
+		move.w	d1,d5
+		bsr.w	.oc
+		move.b	d6,sv_lc0(a3)
+		move.w	d2,d4
+		move.w	d3,d5
+		bsr.w	.oc
+		move.b	d6,sv_lc1(a3)
+.cl		move.b	sv_lc0(a3),d4
+		move.b	d4,d5
+		or.b	sv_lc1(a3),d5
+		beq.w	.in			; both in
+		and.b	sv_lc1(a3),d4
+		bne.w	.out			; both beyond one edge
+		move.b	sv_lc0(a3),d4		; the end outside
+		bne.b	.c
+		move.b	sv_lc1(a3),d4
+.c		move.w	d3,d5
+		sub.w	d1,d5			; dy
+		bvs.w	.out
+		move.w	d2,d6
+		sub.w	d0,d6			; dx
+		bvs.w	.out
+		btst	#0,d4
+		beq.b	.c1
+		move.w	(a0),d7			; x min
+		movea.w	d7,a4
+		sub.w	d0,d7
+		muls.w	d5,d7
+		divs.w	d6,d7
+		add.w	d1,d7
+		movea.w	d7,a2
+		bra.b	.set
+.c1		btst	#1,d4
+		beq.b	.c2
+		move.w	4(a0),d7		; x max
+		movea.w	d7,a4
+		sub.w	d0,d7
+		muls.w	d5,d7
+		divs.w	d6,d7
+		add.w	d1,d7
+		movea.w	d7,a2
+		bra.b	.set
+.c2		btst	#2,d4
+		beq.b	.c3
+		move.w	2(a0),d7		; y min
+		movea.w	d7,a2
+		sub.w	d1,d7
+		muls.w	d6,d7
+		divs.w	d5,d7
+		add.w	d0,d7
+		movea.w	d7,a4
+		bra.b	.set
+.c3		btst	#3,d4
+		beq.b	.set
+		move.w	6(a0),d7		; y max
+		movea.w	d7,a2
+		sub.w	d1,d7
+		muls.w	d6,d7
+		divs.w	d5,d7
+		add.w	d0,d7
+		movea.w	d7,a4
+.set		cmp.b	sv_lc0(a3),d4		; a4, a2: the new end
+		bne.b	.s1
+		move.w	a4,d0
+		move.w	a2,d1
+		move.w	d0,d4
+		move.w	d1,d5
+		bsr.b	.oc
+		move.b	d6,sv_lc0(a3)
+		bra.w	.cl
+.s1		move.w	a4,d2
+		move.w	a2,d3
+		move.w	d2,d4
+		move.w	d3,d5
+		bsr.b	.oc
+		move.b	d6,sv_lc1(a3)
+		bra.w	.cl
+.oc		moveq	#0,d6			; $43562: d4, d5 -> d6.b
+		cmp.w	(a0),d4
+		bge.b	.o1
+		or.b	#1,d6
+.o1		cmp.w	4(a0),d4
+		ble.b	.o2
+		or.b	#2,d6
+.o2		cmp.w	2(a0),d5
+		bge.b	.o3
+		or.b	#4,d6
+.o3		cmp.w	6(a0),d5
+		ble.b	.o4
+		or.b	#8,d6
+.o4		rts
+.out		move.l	(sp)+,d7
+		rts
+
+.in		move.l	(sp)+,d7
+		cmp.w	d0,d2
+		beq.w	.v
+		move.w	#199,d4			; as $43624: d0 x0, d1 x1, d2 and d3 the
+		sub.w	d3,d4			; rows (199 - y)
+		move.w	#199,d5
+		sub.w	d1,d5
+		cmp.w	d5,d4
+		beq.w	.h
+		move.w	d2,d1
+		move.w	d5,d2
+		move.w	d4,d3
+		cmp.w	d1,d0
+		blt.b	.o5
+		exg	d0,d1
+		exg	d2,d3
+.o5		sub.w	d0,d1
+		cmp.w	d2,d3
+		bge.b	.o6
+		move.w	d2,d4
+		sub.w	d3,d4
+		exg	d4,d3
+		cmp.w	d3,d1
+		beq.b	.o25
+		bgt.b	.o89
+		exg	d1,d3
+		moveq	#69,d6
+		bra.b	.o
+.o89		moveq	#89,d6
+		bra.b	.o
+.o25		moveq	#25,d6
+		bra.b	.o
+.o6		move.w	d3,d4
+		sub.w	d2,d3
+		cmp.w	d3,d1
+		beq.b	.o17
+		bgt.b	.o81
+		exg	d1,d3
+		moveq	#65,d6
+		bra.b	.o
+.o81		moveq	#81,d6
+		bra.b	.o
+.o17		moveq	#17,d6
+.o		move.w	d3,d4			; d1 the major delta, d3 the minor
+		add.w	d4,d4
+		move.w	d4,d5
+		sub.w	d1,d4
+		movea.w	d4,a2			; BLTAPTL: 2dy - dx
+		add.w	d5,d5
+		movea.w	d5,a4			; BLTBMOD: 4dy
+		move.w	d1,d4
+		add.w	d4,d4
+		add.w	d4,d4
+		sub.w	d4,d5			; BLTAMOD: 4dy - 4dx
+		move.w	d2,d3			; the byte: row * 40 + x / 8
+		lsl.w	#3,d3
+		lsl.w	#5,d2
+		add.w	d3,d2
+		move.w	d0,d4
+		lsr.w	#3,d4
+		add.w	d2,d4
+		movea.l	sv_tgt(a3),a1
+		adda.w	d4,a1
+		move.w	d0,d4			; BLTCON0, BLTCON1
+		and.w	#15,d4
+		lsl.w	#8,d4
+		lsl.w	#4,d4
+		or.w	#$bca,d4
+		swap	d6
+		move.w	d4,d6
+		swap	d6
+		addq.w	#1,d1			; BLTSIZE
+		lsl.w	#6,d1
+		addq.w	#2,d1
+		lea	$dff000,a0
+	IFD	SM_TIMING
+		addq.l	#1,sv_lpl(a3)
+	ENDC
+		bsr	FixBlitIdle
+		move.w	#$8000,116(a0)
+		move.w	#40,96(a0)
+		move.w	#40,102(a0)
+		move.w	#0,80(a0)
+		move.l	#-1,68(a0)
+		move.w	a4,98(a0)
+		move.w	d5,100(a0)
+		moveq	#0,d5			; the plane
+.p		move.w	d5,d4
+		addq.w	#8,d4
+		btst	d4,d7
+		beq.b	.np
+		bsr	FixBlitIdle
+		move.w	#0,114(a0)
+		btst	d5,d7
+		beq.b	.pb
+		move.w	#-1,114(a0)
+.pb		move.l	a1,72(a0)
+		move.l	a1,84(a0)
+		move.l	d6,64(a0)
+		move.w	a2,82(a0)
+		move.w	d1,88(a0)
+	IFD	SM_TIMING
+		addq.l	#1,sv_lpl+4(a3)
+		btst	d5,d7
+		beq.b	.np
+		addq.l	#1,sv_lpl+8(a3)
+	ENDC
+.np		lea	8000(a1),a1
+		addq.w	#1,d5
+		cmp.w	#4,d5
+		blo.b	.p
+		rts
+.v		bsr.b	.vars			; (the clipped ends; the pen as it was)
+		jmp	$43832
+.h		bsr.b	.vars
+		jmp	$43934
+.vars		move.w	d0,$76e.w
+		move.w	d1,$770.w
+		move.w	d2,$774.w
+		move.w	d3,$776.w
+		move.b	d7,$947.w
+		rts
 
 ; The replay's glyph ($5c5ac, $5c5f2, without their self-modified opcodes): a0 the
 ; address, d0.w the character, d1.w 0 (at a byte) or 1 (half a byte on), d3.b the text
@@ -2132,85 +2494,68 @@ SmClip		move.l	d0,-(sp)
 		move.l	(sp)+,d0
 		rts
 
-; a3: SmV, d7: the bands to clear in sv_tgt, each run of them by four blits (a plane
-; each), as the clear $3f742 blits.
-SmBClr		movem.l	d0-d4/a0/a6,-(sp)
-		lea	$dff000,a6
-		bsr	FixBlitWaitA6
-		move.l	#$01000000,$40(a6)
-		move.w	#0,$66(a6)
+; a3: SmV, d7: the bands to clear in sv_tgt, sv_wpl: by plane, the bands with pixels.
+; Clears each plane's runs of the bands in both, by the CPU, 32 bits at a time (the AGA
+; blitter writes 16).
+SmBClr		movem.l	d0-d7/a0-a2,-(sp)
+		moveq	#0,d0			; (statistics)
+.st		btst	d0,d7
+		beq.b	.sn
+		addq.l	#1,sv_bands(a3)
+		lea	sv_bhist(a3),a0
+		move.w	d0,d1
+		lsl.w	#2,d1
+		addq.l	#1,(a0,d1.w)
+.sn		addq.w	#1,d0
+		cmp.w	#SM_BANDS,d0
+		blo.b	.st
+		bsr	FixBlitIdle
+		lea	sv_wpl(a3),a2
+		move.l	sv_tgt(a3),a1
+		moveq	#0,d2
+		moveq	#4-1,d6
+.pl		move.l	(a2)+,d5		; the plane's bands to clear
+		and.l	d7,d5
 		moveq	#0,d0
 .n		cmp.w	#SM_BANDS,d0
-		bhs.w	.x
-		btst	d0,d7
+		bhs.b	.np
+		btst	d0,d5
 		bne.b	.run
 		addq.w	#1,d0
-		bra.w	.n
+		bra.b	.n
 .run		move.w	d0,d1			; bands d0 to d1 - 1
 .e		addq.w	#1,d1
 		cmp.w	#SM_BANDS,d1
 		bhs.b	.r
-		btst	d1,d7
+		btst	d1,d5
 		bne.b	.e
-.r		move.w	d1,d2
-		sub.w	d0,d2
-		ext.l	d2
-		add.l	d2,sv_bands(a3)
-		movem.l	d0/d2/a0,-(sp)		; (statistics)
-		lsl.w	#2,d0
-		lea	sv_bhist(a3),a0
-		add.w	d0,a0
-		subq.w	#1,d2
-.hb		addq.l	#1,(a0)+
-		dbf	d2,.hb
-		movem.l	(sp)+,d0/d2/a0
-		lsl.w	#8,d2			; 8 rows a band, 20 words a row
-		add.w	d2,d2
-		or.w	#20,d2
-		move.w	d0,d3			; 320 bytes a band
+.r		move.w	d0,d3			; 320 bytes a band
 		lsl.w	#6,d3
 		move.w	d3,d4
 		lsl.w	#2,d3
 		add.w	d4,d3
-		move.l	sv_tgt(a3),a0
-		add.w	d3,a0
-	IFD	SM_BLITCLR
-		moveq	#4-1,d4
-.p		bsr	FixBlitWaitA6
-		move.l	a0,$54(a6)
-		move.w	d2,$58(a6)
-		lea	8000(a0),a0
-		dbf	d4,.p
-	ELSE
-		bsr	FixBlitIdle		; by the CPU, 32 bits at a time (the AGA
-		movem.l	d0-d1/d5-d7/a1,-(sp)	; blitter writes 16)
-		move.w	d1,d4			; bands * 10 blocks of 32 bytes
+		lea	(a1,d3.w),a0
+		move.w	d1,d4			; 10 blocks of 32 bytes a band
 		sub.w	d0,d4
-		mulu	#10,d4
+		move.w	d4,d3
+		lsl.w	#3,d4
+		add.w	d3,d3
+		add.w	d3,d4
 		subq.w	#1,d4
-		moveq	#0,d0
-		moveq	#0,d1
-		moveq	#0,d5
-		moveq	#0,d6
-		moveq	#4-1,d7
-.p		move.l	a0,a1
-		move.w	d4,d2
-.b		move.l	d0,(a1)+
-		move.l	d1,(a1)+
-		move.l	d5,(a1)+
-		move.l	d6,(a1)+
-		move.l	d0,(a1)+
-		move.l	d1,(a1)+
-		move.l	d5,(a1)+
-		move.l	d6,(a1)+
-		dbf	d2,.b
-		lea	8000(a0),a0
-		dbf	d7,.p
-		movem.l	(sp)+,d0-d1/d5-d7/a1
-	ENDC
+.b		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		move.l	d2,(a0)+
+		dbf	d4,.b
 		move.w	d1,d0
-		bra.w	.n
-.x		movem.l	(sp)+,d0-d4/a0/a6
+		bra.b	.n
+.np		lea	8000(a1),a1
+		dbf	d6,.pl
+		movem.l	(sp)+,d0-d7/a0-a2
 		rts
 
 	IFD	SM_TIMING
