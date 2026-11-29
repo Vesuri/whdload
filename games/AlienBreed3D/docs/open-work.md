@@ -63,10 +63,10 @@ in [resolution-plan.md](resolution-plan.md); how the original draws is in
       outside the pixel loops, with no routine above 2.5 ms
       ([performance](performance.md#where-the-time-can-still-go)). The wall columns lose
       about half their clocks to data-cache misses, and the floor lines to two `divs.w`
-      and a `movem` pair. What is left is restructuring: a wall's column parameters all
-      computed before its strips are drawn, so that they stay in the data cache
-      (estimate up to 1 ms), or the floor lines' divides from tables with the same
-      quotients (estimate 0.3 ms).
+      and a `movem` pair. Not done: the wall restructure (a wall's column parameters all
+      computed before its strips are drawn, so that they stay in the data cache) would
+      give at most about 1 ms, less than one field, and is not worth its risk; the floor
+      lines' divides from tables with the same quotients would give 0.3 ms.
    8. **The zone loop's exec calls** (done, `_p_exec6`): no SuperState/UserState calls
       (our exec's are RTS) and ExecBase from the slave, not $4 in Chip: 0.32 to 0.22 ms
       a frame (MEASURED, 57 zones a frame).

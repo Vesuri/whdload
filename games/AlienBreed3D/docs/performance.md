@@ -402,7 +402,7 @@ clocks a pixel: 25.6 to 26.1 in every build before `_t_bm0`-`_t_bm2`.
   $55cea, $5dd48, $1ab20), 16 bytes of the column's record, and the bounds at $1d270.
   Every register is in use, so they cannot stay in registers. Computing a wall's column
   parameters before drawing its strips would keep them cached: at most about 80 clocks
-  a column, 1 ms a frame.
+  a column, 1 ms a frame. Not done: too little for the rewrite.
 - **The Gouraud floor lines** ($1f21c-$1f316, 417 a frame, 245 drawn, about 400 clocks
   each): two `divs.w` (50 clocks each: the line's distance, the brightness step), a
   `muls.w` (22), a `movem.l` pair around the span call (48) and the span's parameters
