@@ -3,7 +3,7 @@ Type : game/patch
 Author : Psygore (psygore@whdload.de), Vesuri (version 2.0b)
 
 
-Alien Breed 3D Enhanced 2.0b (27.11.2026)
+Alien Breed 3D Enhanced 2.0b (29.11.2026)
 Original install: Psygore. Version 2.0b improvements: Vesuri.
 
 That install applies to "Alien Breed 3D" © 1995 Team 17
@@ -20,7 +20,7 @@ It requires:
    the original display (without CUSTOM5) is two to three times as fast
 
 
-Version 2.0b (27.11.2026) by Vesuri:
+Version 2.0b (29.11.2026) by Vesuri:
  - new option Enhanced resolution (CUSTOM5): the game is drawn in full
    detail, 192x160 in the small view and 288x240 in full screen, in 256
    colours. The icon turns it on; it is not available for the floppy version
