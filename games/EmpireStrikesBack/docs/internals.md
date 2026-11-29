@@ -78,7 +78,7 @@ framerate's (below, `src/EmpireStrikesBackSmooth.s`):
 | $2256 | `lea $70000,sp`: `SmInit` writes the main loop's new stack top into $2258 before the patch list (4 KB at the end of ExpMem) |
 | $435f2, $43832, $435a0, $43d04, $3f742 | `PL_P` the line, vertical line, plot, horizontal line and clear: recorded |
 | $5c56a, $5c5ac, $5c5f2 | `PL_P` the text colour and the glyphs: recorded |
-| $47de6, $47f0a, $4630a, $494aa, $5bf90, $5c008, $5b428, $2d04, $470fa, $5c1bc, $5d2c0, $1ed0, $44ccc | `PL_P` the sites (code that writes the screen itself): recorded with its registers |
+| $47de6, $47f0a, $4630a, $494aa, $5bf90, $5c008, $5b428, $2d04, $470fa, $5c1bc, $5d2c0, $1ed0, $44ccc, $49af0 | `PL_P` the sites (code that writes the screen itself): recorded with its registers |
 
 ## Fast-CPU fixes
 
@@ -128,8 +128,8 @@ byte eor'd with its count down from 378 (`_Crypt`), loaded before the game start
 ## Enhanced framerate
 
 CUSTOM1 (the icons set it), on a 68020 or better: 50 frames a second at the game's own
-speed, in the waves (states 0, 1, 2 and $0a), the wave select ($0b), the roster ($0e)
-and the attract's pages ($11 to $14); the later phases of a wave run as without it. The
+speed, in the waves (states 0, 1, 2, $03, $08, $09, $0a, $0d and $15), the wave select
+($0b), the roster ($0e) and the attract's pages ($11 to $14). The
 slave asks for an optional ExpMem of about 90 KB (two recordings, a work area and the
 main loop's stack); without it, or on a 68000, nothing is patched.
 
@@ -144,7 +144,8 @@ main loop's stack); without it, or on a 68000, nothing is patched.
   icons at $5c008 animate after drawing, and the scoring page's scrolling table ($1ed0,
   state $12) steps its scroll $1cae after drawing, so their sites are copies of the
   drawing loops. The roster's badges ($5d2c0) and the wave select's documents ($44ccc)
-  work out their rows from a0.
+  work out their rows from a0. The HUD's JEDI letters ($49af0, from the HUD task when
+  $746 is 2) record the letters won ($5cf70).
   The cannons read the crosshair ($47db6, $47db8) as it is at the replay: they follow
   it at 50 frames a second, as the crosshair (a sprite) does.
 - **Pairing.** Ops are keyed by the object drawn and the place in its model's display
@@ -199,7 +200,10 @@ frames matched; on the a1200-040 (`verify`, wave 1 picked, then its later phases
 ExpMem and the glyph runs, on the a1200-030 all 1247 exact frames from the boot
 through the wave select into wave 1 and $0a, and all of the attract's 1394 ($0e, $11,
 $12, $13, $14); the a1200-040 (`verify`) all 259, in states 0, 1, 2, $0a, $0b, $0e, $12
-and $13.
+and $13. Through three waves (40 sweeps of 250 fields from the wave select), the `check`
+build matched every exact frame on the a1200-030 (6734, the later phases $03, $08, $09,
+$0d and $15 included) and the a1200-040; the `verify` build on the a1200-040 every
+frame drawn by bands.
 
 Measured on the a1200-030 in wave play (`tools/esb.py sm` per 250 fields), with the
 queue: 2.3 to 2.9 frames a tick in most rounds (before it, with only the game's two
@@ -224,5 +228,5 @@ frames a smooth tick).
 
 The game runs from chip memory as the original. The game is capped at 16.7 frames a
 second; scenes the A500 drew slower stay slower there. The enhanced framerate covers the
-states checked (0, 1, 2, $0a, $0b, $0e, $11 to $14); the later phases of a wave ($03,
-$08, $09, $0d, $15) were reached in play but not compared, so they run as without it.
+states checked (0 to 3, $08 to $0b, $0d, $0e, $11 to $15); the others (the dying and
+game-over states $04 to $07, the name entry $0f) run as without it.

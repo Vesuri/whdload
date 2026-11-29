@@ -61,7 +61,7 @@ SM_LIVE		= $80000000		; a site's word read as it is
 	IFD	SM_ALLSTATES
 SM_STATES	= -1			; (to check them all)
 	ELSE
-SM_STATES	= 1<<$00|1<<$01|1<<$02|1<<$0a|1<<$0b|1<<$0e|1<<$11|1<<$12|1<<$13|1<<$14 ; smooth states ($73a)
+SM_STATES	= 1<<$00|1<<$01|1<<$02|1<<$03|1<<$08|1<<$09|1<<$0a|1<<$0b|1<<$0d|1<<$0e|1<<$11|1<<$12|1<<$13|1<<$14|1<<$15
 	ENDC
 
 ; ExpMem: the two recordings, each its hash table, a next index per op (the hash
@@ -787,6 +787,16 @@ SmS12		dc.w	-2,.rows-SmS12,1<<8,0
 .y		moveq	#42,d5
 		add.l	d4,d5
 		rts
+
+; The HUD's JEDI letters ($49af0, from the HUD task $5b37e when $746 is 2): rows 5 to
+; 20, planes 1 and 3, by the letters won ($5cf70).
+SmC13		pea	SmS13(pc)
+		bra.w	SmCall
+SmS13		dc.w	5,20,0,0
+		dc.l	$5cf70,$5cf72,0
+		movea.l	$936.w,a0
+		adda.w	#8232,a0
+		jmp	$49af8
 
 ; The scoring page's scrolling table ($1ed0, state $12): its strings by $1cae, the
 ; scroll. The drawing is followed by the scroll's step (at $1efa), so the site is a copy
@@ -2357,6 +2367,7 @@ _PL_Smooth	PL_START
 		PL_P	$5d2c0,SmC10		; lea $5afe6,a1
 		PL_P	$1ed0,SmC11		; lea $1cb0.w,a4; move.w #7920,d5
 		PL_P	$44ccc,SmC12		; lea $40904,a1
+		PL_P	$49af0,SmC13		; movea.l $936.w,a0; adda.w #8232,a0
 		PL_END
 
 SmV		ds.b	sv_SIZE
