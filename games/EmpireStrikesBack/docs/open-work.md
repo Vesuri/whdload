@@ -9,12 +9,12 @@ and the pause fade (`internals.md`, "Fast-CPU fixes").
 The enhanced framerate (CUSTOM1, `internals.md`) is in, for every state; release 2.0b has
 the dated `$VER`, the ReadMe entry and the icons' `CUSTOM1=1` (it had the waves only).
 
-1. Heavy scenes on the a1200-030 still draw 38-40 frames a second (`internals.md`,
-   "Measurements"): a frame of about 100 lines costs about 340 raster lines (the lines
-   170, the band clear 55, glyphs 50) and the tick's logic about 210, against 939 lines
-   a tick. A line still blits 3.9 planes (zeros where its band has pixels); the data
-   cache for ExpMem is off (CACHE; Chip RAM must stay uncached, the blitter writes it).
-2. Late ticks put a scene into direct mode for 50 ticks. On the a1200-030 there are none
-   left in play or $0a; on the stock a1200 the policy is not the limit (`internals.md`,
-   "Measurements": never going direct shows 2 frames a second more but slows the game
-   5%), the frame cost (1) is.
+1. On the a1200-030 wave play shows 50 frames a second in every window measured
+   (`internals.md`, "Measurements"), but single heavy ticks still draw two frames (one
+   of 193 ops: two of about 350 lines). The next levers: the HUD glyphs drawn during the
+   lines' blits (they come before the lines and rarely share their bands), the line
+   drawer's zero planes by pixels (0.85 a line against the columns' 1.2, simulated), and
+   more of the game's code in ExpMem ($45000-$4a000, $5b000-$5e000: their PC-relative
+   references checked as in `internals.md`, "The game's code in ExpMem").
+2. Late ticks and direct mode: on the stock a1200 the first window after a wave pick
+   can still go direct; after it none did (`internals.md`, "Measurements").

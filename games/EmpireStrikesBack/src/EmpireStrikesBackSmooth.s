@@ -53,6 +53,8 @@ SM_TIMING	= 1			; (the costs by op type, sv_tcost)
 	ENDC
 SM_BANDS	= 25			; the screen's bands of 8 rows (SmRender)
 SM_CWORDS	= 4			; words a site's CALL op records (+72)
+SM_FAST0	= $3f000		; the game's code run from ExpMem (SmFast): the 3D
+SM_FAST1	= $45000		; models, the line drawer, the plots
 	IFD	VERIFY
 SM_LIVE		= 0			; (recorded too, for SmCheck)
 	ELSE
@@ -72,13 +74,24 @@ em_HDR		= SM_HASH*2+SM_OPS*2
 em_RECSIZE	= em_HDR+SM_OPS*SM_OPSZ
 em_scr		= 2*em_RECSIZE		; SmRender: 16 bytes an op (SmPrep)
 em_stk		= em_scr+SM_OPS*16+SM_STKSZ ; the main loop's stack's top
-em_cmp		= em_stk		; VERIFY: a screen to compare with (SmPCheck),
+em_wcol		= em_stk		; each screen's columns with pixels (SM_WCOL bytes:
+SM_WCOL		= 4*SM_BANDS*4		; by plane, by band, a bit a column of SM_COLW pixels)
+SM_COLW		= 10
+em_xcol		= em_wcol+4*SM_WCOL	; a byte a pixel column: its column (x / SM_COLW)
+em_fast	= em_xcol+320		; the game's code SM_FAST0 to SM_FAST1, run from here
+em_cmp		= em_fast+SM_FAST1-SM_FAST0 ; VERIFY: a screen to compare with (SmPCheck),
 em_tick		= em_cmp+32000		; the screen as the tick drew it (SmCheck), and
 em_rep		= em_tick+32000		; as replayed, when they differed
+em_tring	= em_cmp		; SM_TIMING: the ticks' log (SM_TRING of 16 bytes)
+SM_TRING	= 256
 	IFD	VERIFY
 SM_EXPMEM	= (em_rep+32000+$fff)&-$1000
 	ELSE
+	IFD	SM_TIMING
+SM_EXPMEM	= (em_tring+SM_TRING*16+$fff)&-$1000
+	ELSE
 SM_EXPMEM	= (em_cmp+$fff)&-$1000
+	ENDC
 	ENDC
 
 ; op: +0 type.b (OPF_ flags in bits 5-7), +1 colour.b, +2 key.l (+0..+5 name the op for
@@ -106,6 +119,7 @@ OP_CALL		= 7
 
 		RSRESET
 sv_mem		rs.l	1		; ExpMem (0: no enhanced framerate)
+sv_fd		rs.l	1		; SmFast: the copy's address less SM_FAST0 (0: none)
 sv_cur		rs.l	1		; the recording being made
 sv_prev		rs.l	1		; the previous tick's
 sv_ptr		rs.l	1		; next free op
@@ -169,24 +183,29 @@ sv_tsig		rs.l	4*SM_BANDS	; each screen's bands' signatures, as last drawn (the
 sv_tclip	rs.l	4		; game's two, SM_X0, SM_X1), and the clip window then
 sv_nsig		rs.l	SM_BANDS	; SmRender: this frame's
 sv_dirty	rs.l	1		; SmRender: the bands to draw (bit 31: always)
-sv_wpl		rs.l	4		; SmRender: by plane, the bands with pixels set
-sv_wscr		rs.l	4*4		; each screen's, as SmRender left it
+sv_wcp		rs.l	1		; SmRender: the screen's columns with pixels (em_wcol)
 sv_clipw	rs.w	4		; SmRender: the clip window ($1368-$136e)
 sv_t0		rs.l	1		; SM_TIMING: SmRender's start
 sv_tmax		rs.l	1		; and its longest (lines)
 sv_tk0		rs.l	1		; SM_TIMING: the recording tick's start,
 sv_tlog		rs.l	3		;  its lines to the swap: total, ticks, longest
 sv_lpl		rs.l	3		; SM_TIMING: lines blitted, their planes, of them set
+sv_tidx		rs.l	1		; SM_TIMING: the ticks' log's next entry (em_tring):
+sv_tent		rs.l	1		;  +0 logic, +2 frames, +4.. their lines, +10 the queue's
+					;  wait, +12 ops, +14 the field presented to
 sv_why		rs.l	4		; SM_TIMING: ticks presented, of them without the
 					;  clear first, fields missed (late), fits failed
 sv_cws		rs.w	SM_CWORDS	; SmRender: a site's words, while it is replayed
 sv_tok		rs.b	4		; the screen's signatures are valid
-sv_wok		rs.b	4		; and its sv_wscr
+sv_wok		rs.b	4		; and its em_wcol
 sv_full		rs.b	1		; SmRender: the whole screen
 sv_part		rs.b	1		; SmRender: by bands (the recording starts clear)
-sv_lneed	rs.b	1		; SmRender: the planes a line blits
 sv_lc0		rs.b	1		; SmLineF: the clip's outcodes of the ends
 sv_lc1		rs.b	1
+		rs.b	1
+sv_lr0		rs.w	1		; SmLCols: the line's first row, its last, and
+sv_lr1		rs.w	1		;  the band
+sv_lb		rs.w	1
 sv_SIZE		rs.b	0
 
 ;----------------------------------------------------------------------------
@@ -205,10 +224,123 @@ SmInit		lea	SmV(pc),a0
 		move.w	#$7fff,sv_state(a0)
 		move.l	#$70000,sv_disp(a0)
 		move.l	#$70000,sv_odisp(a0)
+		move.l	sv_mem(a0),a1		; the pixel columns' column
+		add.l	#em_xcol,a1
+		moveq	#0,d0
+		moveq	#0,d1
+.xc		move.b	d1,(a1)+
+		addq.w	#1,d0
+		cmp.w	#SM_COLW,d0
+		blo.b	.xn
+		moveq	#0,d0
+		addq.w	#1,d1
+.xn		cmp.w	#320/SM_COLW,d1
+		blo.b	.xc
 		move.l	sv_mem(a0),d0		; the main loop's stack, out of Chip RAM:
 		add.l	#em_stk,d0		; lea $70000,sp at $2256 (resload_Patch
 		move.l	d0,$2258.w		; flushes the caches after)
 .out		rts
+
+;----------------------------------------------------------------------------
+; After the patch list: the game's code from SM_FAST0 to SM_FAST1 (patched) copied to
+; ExpMem, and the calls into it that are known (SmRelocs: jsr or jmp, absolute) made
+; to the copy, in the game's code and in the copy alike. The copy reads and writes the
+; game's data where the game does (absolute addresses); its own PC-relative references
+; stay in it. The slave goes on into the copy (SmJF) after its hooks there.
+
+SmFast		movem.l	d0-d2/a0-a2,-(sp)
+		lea	SmV(pc),a2
+		move.l	sv_mem(a2),d0
+		beq.b	.x
+		add.l	#em_fast,d0
+		move.l	d0,a1
+		lea	SM_FAST0,a0
+		move.w	#(SM_FAST1-SM_FAST0)/4-1,d1
+.c		move.l	(a0)+,(a1)+
+		dbf	d1,.c
+		sub.l	#SM_FAST0,d0
+		move.l	d0,sv_fd(a2)
+		lea	SmRelocs(pc),a2
+.r		move.l	(a2)+,d1
+		beq.b	.f
+		move.l	d1,a1
+		bsr.b	.one
+		cmp.l	#SM_FAST0,d1		; (in the copy too)
+		blo.b	.r
+		cmp.l	#SM_FAST1,d1
+		bhs.b	.r
+		add.l	d0,a1
+		bsr.b	.one
+		bra.b	.r
+.f		move.l	_resload(pc),a0
+		jsr	resload_FlushCache(a0)
+.x		movem.l	(sp)+,d0-d2/a0-a2
+		rts
+.one		cmp.w	#$4eb9,(a1)		; jsr or jmp into the copied code
+		beq.b	.ok
+		cmp.w	#$4ef9,(a1)
+		bne.b	.no
+.ok		move.l	2(a1),d2
+		cmp.l	#SM_FAST0,d2
+		blo.b	.no
+		cmp.l	#SM_FAST1,d2
+		bhs.b	.no
+		add.l	d0,d2
+		move.l	d2,2(a1)
+.no		rts
+
+; The calls into SM_FAST0..SM_FAST1 made to the copy: each a jsr or jmp (absolute
+; long) seen run, in traces of play, the wave select, the attract and the menus.
+SmRelocs
+		dc.l	$2794,$29fe,$2a4e,$2aba,$2ac0,$2ce6,$2cfe,$3360
+		dc.l	$3372,$3378,$34b6,$34bc,$34f0,$350a,$3510,$351a
+		dc.l	$3f72a,$3f7b6,$3f7bc,$3f7e8,$3f7ee,$3f90c,$3f928,$3f940
+		dc.l	$3f950,$3fa06,$3fa54,$3fab0,$3fb2e,$3fb8e,$40f78,$40f7e
+		dc.l	$40f8e,$40f94,$40fc0,$40fc6,$415e4,$41654,$41672,$41696
+		dc.l	$4212a,$42132,$4213a,$42174,$421bc,$421c2,$421d8,$42e9a
+		dc.l	$42ea4,$42eb8,$42eca,$43596,$435fe,$4396a,$43a5a,$43a74
+		dc.l	$43d6c,$43dda,$43de8,$43df6,$43ef4,$43efa,$4411c,$44298
+		dc.l	$44352,$4436a,$44380,$44386,$443ba,$443d4,$443da,$444b0
+		dc.l	$444b6,$44518,$4456a,$44598,$4459e,$44688,$447b6,$447bc
+		dc.l	$44832,$44896,$44a4e,$44a56,$44a64,$44a8c,$44c84,$44c96
+		dc.l	$45a52,$45a60,$45afa,$45b08,$45cf2,$45f06,$45fd0,$4711e
+		dc.l	$47158,$47174,$47190,$49292,$4938e,$493a0,$493ac,$49400
+		dc.l	$4945c,$49474,$4948c,$494a4,$4969e,$496a4,$5c1e0,$5c224
+		dc.l	$5c244,$5c30a,$5c332,$5c378,$5c3a6,$5c3b4,$5c970,$5ca0e
+		dc.l	$5ca52,$5ca84,$5dc02
+		dc.l	0
+
+; On to \1 of the game's code, in the copy if it is copied (SmFast). All registers and
+; the flags kept.
+SmJF		MACRO
+		subq.l	#4,sp
+		pea	(a0)
+		movea.l	SmV+sv_fd(pc),a0
+		adda.l	#\1,a0
+		movem.l	a0,4(sp)
+		movea.l	(sp)+,a0
+		rts
+		ENDM
+
+; d1.l: a code address -> d1.l: the game's (in the copy: less sv_fd).
+SmUnF		move.l	d0,-(sp)
+		move.l	d1,d0
+		sub.l	SmV+sv_fd(pc),d0
+		sub.l	#SM_FAST0,d0
+		cmp.l	#SM_FAST1-SM_FAST0,d0
+		bhs.b	.x
+		add.l	#SM_FAST0,d0
+		move.l	d0,d1
+.x		move.l	(sp)+,d0
+		rts
+
+; $40658 (copied, SmFast): move.w $40706(pc),d0; beq.w $406f8, a countdown that $40662
+; and others write by its address: read by its address, as in the copy the PC-relative
+; read would be the copy's.
+SmCount		move.w	$40706,d0
+		bne.b	.x
+		add.l	#$406f8-$4065e,(sp)
+.x		rts
 
 ;----------------------------------------------------------------------------
 ; Tick start, $226c in the main loop: lea $90e.w,a0; move.w (a0)+,d0
@@ -380,7 +512,8 @@ SmNew		move.l	a1,-(sp)
 
 ; d1.l: a code address -> d1.l: a key, the address and how many ops it recorded before
 ; this tick (so each is unique). d0/a1 trashed.
-SmSeq		lea	SmV+sv_nkeys(pc),a1
+SmSeq		bsr	SmUnF
+		lea	SmV+sv_nkeys(pc),a1
 		move.w	(a1)+,d0		; a1: sv_keys
 		bra.b	.in
 .l		cmp.l	(a1),d1
@@ -412,7 +545,8 @@ SmLine		SmRec	.run
 		beq.b	.x
 		move.b	#OP_LINE,(a0)
 		move.b	$947.w,1(a0)
-		move.l	16(sp),d1		; the return address
+		move.l	16(sp),d1		; the return address (the game's)
+		bsr	SmUnF
 		cmp.l	#$3fab6,d1		; a model's line (the display lists at $3fa7e,
 		beq.b	.obj			; $3fae6): the object, and where in its list
 		cmp.l	#$3fb34,d1
@@ -421,6 +555,7 @@ SmLine		SmRec	.run
 		bra.b	.key
 .obj		bset	#OPF_ID,(a0)
 		move.l	8(sp),d1		; a0: the display list
+		bsr	SmUnF
 		sub.l	#$3f000,d1
 		and.l	#$1ffff,d1
 		move.l	$752.w,d0
@@ -440,7 +575,7 @@ SmLine		SmRec	.run
 		movem.l	(sp)+,d0-d1/a0-a1
 		SmDone	.run
 .run		move.w	$774.w,$77a.w
-		jmp	$435f8
+		SmJF	$435f8
 
 ; $43832 the vertical line at $774 from $770 to $776 in colour $946, then the pen moves to
 ; $77a, $77c ($4360a). Reached by jsr (the HUD), from $43826 (which sets $77a, $77c) and
@@ -468,7 +603,7 @@ SmVline		SmRec	.run
 		SmDone	.run
 .run		move.w	$946.w,d0
 		cmp.w	$940.w,d0
-		jmp	$4383a
+		SmJF	$4383a
 
 ; $435a0 the plot at d0, d1 in colour $946 (the clipped plot $4358e falls into it). The
 ; star field's dots ($5c3b4) are keyed by their place in the lattice. The original:
@@ -482,6 +617,7 @@ SmPlot		SmRec	.run
 		move.w	2(sp),6(a0)		; d0
 		move.w	4+2(sp),8(a0)		; d1
 		move.l	20(sp),d1
+		bsr	SmUnF
 		cmp.l	#$5c3ba,d1
 		beq.b	.star
 		bsr	SmSeq
@@ -513,7 +649,7 @@ SmPlot		SmRec	.run
 		rts
 .run		move.w	d0,d4
 		lea	$43b74,a0
-		jmp	$435a8
+		SmJF	$435a8
 
 ; $43d04 the horizontal line from d0 to d1 at d2 in colour $946. The original:
 ; cmp.w $136e,d2; bgt.w $43e04
@@ -533,8 +669,8 @@ SmHline		SmRec	.run
 		SmDone	.run
 .run		cmp.w	$136e.w,d2		; (the hook covers half of the bgt.w)
 		bgt.b	.out
-		jmp	$43d0c
-.out		jmp	$43e04
+		SmJF	$43d0c
+.out		SmJF	$43e04
 
 ; $3f742 the clear of the drawing screen. The original: movea.l #$dff000,a6
 SmClear		SmRec	.run
@@ -546,7 +682,7 @@ SmClear		SmRec	.run
 		movea.l	#$dff000,a6		; as the clear leaves it
 		SmDone	.run
 .run		movea.l	#$dff000,a6
-		jmp	$3f748
+		SmJF	$3f748
 
 ; $5c56a the text colour d0: copies its plane opcodes into the glyph plots. Recording,
 ; only noted for the glyphs (nothing is drawn). The original:
@@ -795,7 +931,7 @@ SmC12		pea	SmS12(pc)
 SmS12		dc.w	-2,.rows-SmS12,1<<8,0
 		dc.l	0
 		lea	$40904,a1
-		jmp	$44cd2
+		SmJF	$44cd2
 .rows		move.l	8*4(a0),d4		; a0: d0-a6 -> d4, d5: its 43 rows
 		divu	#40,d4
 		and.l	#$ffff,d4
@@ -925,6 +1061,24 @@ SmSwap		movem.l	d0-d7/a0-a6,-(sp)
 	IFD	SM_TIMING
 		bsr	SmNow
 		sub.l	sv_tk0(a3),d0
+		move.l	sv_tidx(a3),d1		; (the log's entry)
+		addq.l	#1,sv_tidx(a3)
+		and.w	#SM_TRING-1,d1
+		lsl.l	#4,d1
+		add.l	sv_mem(a3),d1
+		add.l	#em_tring,d1
+		move.l	d1,sv_tent(a3)
+		move.l	d1,a0
+		clr.l	(a0)+
+		clr.l	(a0)+
+		clr.l	(a0)+
+		clr.l	(a0)
+		move.l	d1,a0
+		move.w	d0,(a0)
+		move.l	sv_ptr(a3),d1
+		sub.l	sv_cur(a3),d1
+		lsr.l	#4,d1
+		move.w	d1,12(a0)
 		add.l	d0,sv_tlog(a3)
 		addq.l	#1,sv_tlog+4(a3)
 		cmp.l	sv_tlog+8(a3),d0
@@ -1059,14 +1213,34 @@ SmSwap		movem.l	d0-d7/a0-a6,-(sp)
 		lsr.w	#3,d1
 		sub.w	d1,sv_ravg(a3)
 		add.w	d0,sv_ravg(a3)
+	IFD	SM_TIMING
+		move.l	sv_tent(a3),a0		; (the log: the frame's lines)
+		move.w	2(a0),d1
+		addq.w	#1,2(a0)
+		cmp.w	#3,d1
+		bhs.b	.tf
+		add.w	d1,d1
+		move.w	d0,4(a0,d1.w)
+.tf
+	ENDC
 		add.w	#SM_MARGIN,d0
 		move.w	d0,sv_r(a3)
 		addq.l	#1,sv_frames(a3)
 	IFD	VERIFY
 		bsr	SmPCheck		; (not timed)
 	ENDC
+	IFD	SM_TIMING
+		bsr	SmNow
+		move.l	d0,d7
+	ENDC
 .q		tst.l	sv_ready(a3)		; queue it: one frame at most waits
 		bne.b	.q
+	IFD	SM_TIMING
+		bsr	SmNow
+		sub.l	d7,d0
+		move.l	sv_tent(a3),a0
+		add.w	d0,10(a0)
+	ENDC
 		move.w	sv_base(a3),d4		; its field
 		add.w	d6,d4
 		cmp.w	#SM_N,d6
@@ -1115,7 +1289,12 @@ SmSwap		movem.l	d0-d7/a0-a6,-(sp)
 		move.w	$73a.w,sv_dstate(a3)
 	ENDC
 		move.w	#SM_HOLD,sv_hold(a3)
-.out		movem.l	(sp)+,d0-d7/a0-a6
+.out
+	IFD	SM_TIMING
+		move.l	sv_tent(a3),a0
+		move.w	sv_base(a3),14(a0)
+	ENDC
+		movem.l	(sp)+,d0-d7/a0-a6
 		rts
 
 ; a3: SmV. A late tick.
@@ -1462,23 +1641,20 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		bsr	SmCost
 	ENDC
 		move.l	d7,sv_dirty(a3)
-		bsr	SmSIdx			; the planes with pixels in the screen's
-		lea	sv_wpl(a3),a0		; bands (all, not known)
+		bsr	SmSIdx			; the screen's columns with pixels (all, if
+		lea	sv_wok(a3),a0		; not known)
+		move.b	(a0,d0.w),d2
+		mulu	#SM_WCOL,d0
+		add.l	sv_mem(a3),d0
+		add.l	#em_wcol,d0
+		move.l	d0,sv_wcp(a3)
+		tst.b	d2
+		bne.b	.wn
+		move.l	d0,a0
 		moveq	#-1,d1
-		moveq	#4-1,d2
+		moveq	#SM_WCOL/4-1,d2
 .wb		move.l	d1,(a0)+
 		dbf	d2,.wb
-		lea	sv_wok(a3),a0
-		tst.b	(a0,d0.w)
-		beq.b	.wn
-		lsl.w	#4,d0
-		lea	sv_wscr(a3),a0
-		add.w	d0,a0
-		lea	sv_wpl(a3),a1
-		move.l	(a0)+,(a1)+
-		move.l	(a0)+,(a1)+
-		move.l	(a0)+,(a1)+
-		move.l	(a0),(a1)
 .wn		tst.b	sv_part(a3)
 		beq.b	.d
 	IFD	SM_TIMING
@@ -1492,16 +1668,7 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 	ENDC
 .d		move.l	$1368.w,sv_clipw(a3)	; the clip window, for the lines
 		move.l	$136c.w,sv_clipw+4(a3)
-		tst.b	sv_part(a3)		; less those cleared
-		beq.b	.w
-		move.l	sv_dirty(a3),d0
-		not.l	d0
-		lea	sv_wpl(a3),a0
-		and.l	d0,(a0)+
-		and.l	d0,(a0)+
-		and.l	d0,(a0)+
-		and.l	d0,(a0)
-.w		move.l	sv_cur(a3),a5
+		move.l	sv_cur(a3),a5
 		move.l	sv_mem(a3),a1
 		add.l	#em_scr,a1
 .loop		cmpa.l	sv_ptr(a3),a5
@@ -1550,15 +1717,6 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 .done		bsr	SmSIdx			; what sv_tgt now shows
 		lea	sv_wok(a3),a0
 		st	(a0,d0.w)
-		move.w	d0,d1
-		lsl.w	#4,d1
-		lea	sv_wscr(a3),a0
-		add.w	d1,a0
-		lea	sv_wpl(a3),a1
-		move.l	(a1)+,(a0)+
-		move.l	(a1)+,(a0)+
-		move.l	(a1)+,(a0)+
-		move.l	(a1),(a0)
 		lea	sv_tok(a3),a0
 		move.b	sv_part(a3),(a0,d0.w)
 		beq.b	.r
@@ -1594,13 +1752,9 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 
 ; a1: the op's coordinates (SmPrep)
 .line		moveq	#0,d7
-		move.b	sv_lneed(a3),d7
-		beq.b	.lx			; (nothing to write)
-		lsl.w	#8,d7
 		move.b	1(a5),d7
 		movem.w	(a1),d0-d3
 		bra	SmLineF
-.lx		rts
 .vline		movem.w	(a1),d0-d3
 		move.b	1(a5),$947.w
 		move.w	d0,$774.w
@@ -1666,48 +1820,182 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		movem.l	sv_regs(a3),d0-d7/a0-a6
 		rts				; into its trampoline
 
-; a3: SmV, a5: the op, a1: its scratch, d0.w: its type (kept). The planes with pixels
-; set (sv_wpl), as the op leaves them; for a line, the planes it blits first
-; (sv_lneed): those its colour sets, and those it clears where a band it crosses has
-; pixels set (elsewhere the clear writes zeros over zeros).
-SmPlanes	movem.l	d0-d4/a0,-(sp)
+; a3: SmV, a5: the op, a1: its scratch, d0.w: its type (kept). The screen's columns
+; with pixels (sv_wcp), as the op leaves them: in each band of the op, the columns it
+; can set pixels in, for the planes its colour sets (a site: all). A line's are SmLCols'.
+SmPlanes	movem.l	d0-d5/a0,-(sp)
+		cmp.b	#OP_LINE,d0
+		beq.w	.x
+		move.l	sv_wcp(a3),a0
+		cmp.b	#OP_CLEAR,d0
+		beq.b	.clr
 		move.l	12(a1),d1		; its bands
 		bpl.b	.b
 		moveq	#-1,d1			; (always drawn: anywhere)
-.b		lea	sv_wpl(a3),a0
-		cmp.b	#OP_CLEAR,d0
-		beq.b	.clr
+.b		moveq	#-1,d3			; its columns: all, unless known
 		moveq	#15,d2			; the planes it sets
 		cmp.b	#OP_CALL,d0
 		beq.b	.m
 		and.b	1(a5),d2
-		cmp.b	#OP_LINE,d0
+		cmp.b	#OP_GLYPH,d0
+		beq.b	.g
+		move.w	(a1),d4			; plot, vertical line: x; horizontal: x0, x1
+		move.w	d4,d5
+		cmp.b	#OP_HLINE,d0
+		bne.b	.c
+		move.w	2(a1),d5
+		bra.b	.c
+.g		btst	#OPF_ABS,(a5)
 		bne.b	.m
-		move.b	d2,d3			; a line: and the planes to clear
-		moveq	#0,d0
-.n		move.l	(a0,d0.w),d4
-		and.l	d1,d4
-		beq.b	.nn
-		lsr.w	#2,d0
-		bset	d0,d3
-		lsl.w	#2,d0
-.nn		addq.w	#4,d0
-		cmp.w	#16,d0
-		blo.b	.n
-		move.b	d3,sv_lneed(a3)
-.m		moveq	#0,d0
-.ml		lsr.b	#1,d2
+		move.l	6(a5),d4		; the byte, and the run's four from its even
+		divu	#40,d4			; address (and half a glyph on)
+		swap	d4
+		and.w	#$fffe,d4
+		lsl.w	#3,d4
+		moveq	#39,d5
+		add.w	d4,d5
+.c		bsr	SmCols
+.m		moveq	#0,d0			; the band
+.mb		btst	d0,d1
+		beq.b	.mn
+		move.w	d0,d4
+		lsl.w	#2,d4
+		move.b	d2,d5
+.mp		lsr.b	#1,d5
 		bcc.b	.ms
-		or.l	d1,(a0,d0.w)
-.ms		addq.w	#4,d0
-		tst.b	d2
-		bne.b	.ml
+		or.l	d3,(a0,d4.w)
+.ms		add.w	#SM_BANDS*4,d4
+		tst.b	d5
+		bne.b	.mp
+.mn		addq.w	#1,d0
+		cmp.w	#SM_BANDS,d0
+		blo.b	.mb
 		bra.b	.x
-.clr		clr.l	(a0)+			; the clear: none
-		clr.l	(a0)+
-		clr.l	(a0)+
-		clr.l	(a0)
-.x		movem.l	(sp)+,d0-d4/a0
+.clr		moveq	#SM_WCOL/4-1,d1		; the clear: none
+.cl		clr.l	(a0)+
+		dbf	d1,.cl
+.x		movem.l	(sp)+,d0-d5/a0
+		rts
+
+; d4.w, d5.w: pixel columns from, to (either order) -> d3.l: their columns, with a
+; pixel more each side (none off the screen). a3: SmV; d4/d5 trashed.
+SmCols		cmp.w	d4,d5
+		bge.b	.o
+		exg	d4,d5
+.o		subq.w	#1,d4
+		bpl.b	.a
+		moveq	#0,d4
+.a		addq.w	#1,d5
+		cmp.w	#319,d5
+		ble.b	.b
+		move.w	#319,d5
+.b		cmp.w	#319,d4
+		bgt.b	.z
+		tst.w	d5
+		bmi.b	.z
+		move.l	a0,-(sp)
+		move.l	sv_mem(a3),a0
+		add.l	#em_xcol,a0
+		move.b	(a0,d5.w),d5
+		move.b	(a0,d4.w),d4
+		move.l	(sp)+,a0
+		moveq	#2,d3			; 2 << last - 1 << first
+		lsl.l	d5,d3
+		moveq	#1,d5
+		lsl.l	d4,d5
+		sub.l	d5,d3
+		rts
+.z		moveq	#0,d3
+		rts
+
+; A line of the replay, clipped: d0.w, d1.w to d2.w, d3.w, d7.b its colour -> d7 bits
+; 8-11: the planes to blit, those its colour sets and those with pixels in a column it
+; can set pixels in (in each band it crosses: elsewhere the plane is zero already); the
+; planes its colour sets get its columns (sv_wcp). a3: SmV; d4-d6/a0-a2 trashed.
+SmLCols		movem.l	d0-d3,-(sp)
+		and.w	#$ff,d7
+		moveq	#15,d4
+		and.b	d7,d4
+		lsl.w	#8,d4
+		or.w	d4,d7
+		move.w	#199,d4			; the rows, top first
+		sub.w	d1,d4
+		move.w	#199,d5
+		sub.w	d3,d5
+		cmp.w	d4,d5
+		bge.b	.o
+		exg	d4,d5
+		exg	d0,d2
+.o		tst.w	d4
+		bpl.b	.o1
+		moveq	#0,d4
+.o1		cmp.w	#199,d5
+		ble.b	.o2
+		move.w	#199,d5
+.o2		move.w	d4,sv_lr0(a3)
+		move.w	d5,sv_lr1(a3)
+		move.w	d0,a1			; a1: x at the first row, a2: to the last,
+		sub.w	d0,d2			; d6: the rows between
+		move.w	d2,a2
+		move.w	d5,d6
+		sub.w	d4,d6
+		lsr.w	#3,d4
+		move.w	d4,sv_lb(a3)
+.band		move.w	sv_lb(a3),d0		; the band's rows, one more each side,
+		lsl.w	#3,d0			; within the line's
+		move.w	d0,d1
+		subq.w	#1,d0
+		cmp.w	sv_lr0(a3),d0
+		bge.b	.r0
+		move.w	sv_lr0(a3),d0
+.r0		addq.w	#8,d1
+		cmp.w	sv_lr1(a3),d1
+		ble.b	.r1
+		move.w	sv_lr1(a3),d1
+.r1		tst.w	d6
+		bne.b	.sl
+		move.w	a1,d4			; (horizontal: all of it)
+		move.w	a2,d5
+		add.w	a1,d5
+		bra.b	.cs
+.sl		bsr.b	.x
+		move.w	d0,d4
+		move.w	d1,d0
+		bsr.b	.x
+		move.w	d0,d5
+.cs		bsr	SmCols			; d3: the columns
+		move.l	sv_wcp(a3),a0
+		move.w	sv_lb(a3),d0
+		lsl.w	#2,d0
+		add.w	d0,a0
+		moveq	#0,d4			; the plane
+.p		btst	d4,d7
+		beq.b	.pz
+		or.l	d3,(a0)
+		bra.b	.pn
+.pz		move.l	(a0),d0
+		and.l	d3,d0
+		beq.b	.pn
+		move.w	d4,d0
+		addq.w	#8,d0
+		bset	d0,d7
+.pn		lea	SM_BANDS*4(a0),a0
+		addq.w	#1,d4
+		cmp.w	#4,d4
+		blo.b	.p
+		move.w	sv_lb(a3),d0
+		addq.w	#1,d0
+		move.w	d0,sv_lb(a3)
+		lsl.w	#3,d0
+		cmp.w	sv_lr1(a3),d0
+		ble.w	.band
+		movem.l	(sp)+,d0-d3
+		rts
+.x		sub.w	sv_lr0(a3),d0		; d0: a row -> d0: x there; d3 trashed
+		move.w	a2,d3
+		muls	d3,d0
+		divs	d6,d0
+		add.w	a1,d0
 		rts
 
 ; $435f2 for the replay (the pen and $76e-$776 left as they were): the line from d0.w,
@@ -1809,9 +2097,13 @@ SmLineF		lea	sv_clipw(a3),a0
 		or.b	#8,d6
 .o4		rts
 .out		move.l	(sp)+,d7
-		rts
+.out1		rts
 
 .in		move.l	(sp)+,d7
+		bsr	SmLCols			; the planes to blit
+		move.w	d7,d4
+		and.w	#$0f00,d4
+		beq.w	.out1			; (none: zeros over zeros)
 		cmp.w	d0,d2
 		beq.w	.v
 		move.w	#199,d4			; as $43624: d0 x0, d1 x1, d2 and d3 the
@@ -1924,9 +2216,9 @@ SmLineF		lea	sv_clipw(a3),a0
 		blo.b	.p
 		rts
 .v		bsr.b	.vars			; (the clipped ends; the pen as it was)
-		jmp	$43832
+		SmJF	$43832
 .h		bsr.b	.vars
-		jmp	$43934
+		SmJF	$43934
 .vars		move.w	d0,$76e.w
 		move.w	d1,$770.w
 		move.w	d2,$774.w
@@ -2494,9 +2786,9 @@ SmClip		move.l	d0,-(sp)
 		move.l	(sp)+,d0
 		rts
 
-; a3: SmV, d7: the bands to clear in sv_tgt, sv_wpl: by plane, the bands with pixels.
-; Clears each plane's runs of the bands in both, by the CPU, 32 bits at a time (the AGA
-; blitter writes 16).
+; a3: SmV, d7: the bands to clear in sv_tgt, sv_wcp: its columns with pixels. Clears
+; each plane's runs of the bands to clear that have some, by the CPU, 32 bits at a time
+; (the AGA blitter writes 16), and notes them empty.
 SmBClr		movem.l	d0-d7/a0-a2,-(sp)
 		moveq	#0,d0			; (statistics)
 .st		btst	d0,d7
@@ -2510,12 +2802,22 @@ SmBClr		movem.l	d0-d7/a0-a2,-(sp)
 		cmp.w	#SM_BANDS,d0
 		blo.b	.st
 		bsr	FixBlitIdle
-		lea	sv_wpl(a3),a2
+		move.l	sv_wcp(a3),a2
 		move.l	sv_tgt(a3),a1
 		moveq	#0,d2
 		moveq	#4-1,d6
-.pl		move.l	(a2)+,d5		; the plane's bands to clear
-		and.l	d7,d5
+.pl		moveq	#0,d5			; the plane's bands to clear: those to draw
+		moveq	#0,d0			; with pixels (their columns then none)
+.pb		btst	d0,d7
+		beq.b	.pc
+		tst.l	(a2)
+		beq.b	.pc
+		clr.l	(a2)
+		bset	d0,d5
+.pc		addq.l	#4,a2
+		addq.w	#1,d0
+		cmp.w	#SM_BANDS,d0
+		blo.b	.pb
 		moveq	#0,d0
 .n		cmp.w	#SM_BANDS,d0
 		bhs.b	.np
@@ -2712,6 +3014,7 @@ _PL_Smooth	PL_START
 		PL_P	$5d2c0,SmC10		; lea $5afe6,a1
 		PL_P	$1ed0,SmC11		; lea $1cb0.w,a4; move.w #7920,d5
 		PL_P	$44ccc,SmC12		; lea $40904,a1
+		PL_PSS	$40658,SmCount,2	; move.w $40706(pc),d0; beq.w $406f8 (SmFast)
 		PL_P	$49af0,SmC13		; movea.l $936.w,a0; adda.w #8232,a0
 	IFD	SM_NAMETEST
 		PL_P	$2250,SmNameTest	; move.w #14,$73a.w (the boot's roster)

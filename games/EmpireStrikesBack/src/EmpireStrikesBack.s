@@ -125,6 +125,7 @@ _Start						;A0 = resident loader
 		suba.l	a1,a1
 		move.l	_resload(pc),a2
 		jsr	resload_Patch(a2)
+		bsr.w	SmFast
 .Go		jmp	$500.w
 
 

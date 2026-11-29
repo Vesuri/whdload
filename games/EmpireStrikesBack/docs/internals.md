@@ -79,6 +79,12 @@ framerate's (below, `src/EmpireStrikesBackSmooth.s`):
 | $435f2, $43832, $435a0, $43d04, $3f742 | `PL_P` the line, vertical line, plot, horizontal line and clear: recorded |
 | $5c56a, $5c5ac, $5c5f2 | `PL_P` the text colour and the glyphs: recorded |
 | $47de6, $47f0a, $4630a, $494aa, $5bf90, $5c008, $5b428, $2d04, $470fa, $5c1bc, $5d2c0, $1ed0, $44ccc, $49af0 | `PL_P` the sites (code that writes the screen itself): recorded with its registers |
+| $40658 | `PL_PSS SmCount,2` over `move.w $40706(pc),d0; beq.w $406f8`: the countdown read by its address (it runs in the copy, below) |
+
+After the patch list `SmFast` copies the game's code from $3f000 to $45000 (the 3D
+models, the line drawer, the plots), as patched, to ExpMem, and makes the calls into it
+that traces of play, the wave select, the attract and the menus saw run (123 `jsr` and
+`jmp`, absolute long: `SmRelocs`) go to the copy, in the game's code and in the copy.
 
 ## Fast-CPU fixes
 
@@ -182,13 +188,25 @@ main loop's stack); without it, or on a 68000, nothing is patched.
   time: half the time of the four 16-bit blits) and drawn again, with every band of any
   op drawn. Anything else that draws into the game's screens (a direct tick, the
   attract's frames, a draw outside the tick's screen) invalidates their signatures.
-- **Planes.** Each screen also keeps, by plane, the bands its last frame set pixels in;
-  the clear clears a plane's band only if it has some. The replay's lines are clipped
-  and blitted by the slave (as $4397c and $43624, from Fast RAM, with the clip window
-  read once a frame): a line blits the planes its colour sets, and the others (zeros)
-  only where a band it crosses has pixels in that plane. In play nearly every band
-  has, so a line still blits 3.9 planes; the cost went with the game's Chip RAM code and
-  variables (vertical and horizontal lines still go to the game's routines).
+- **Planes.** Each screen also keeps, by plane and band, the columns of 10 pixels its
+  last frame can have set pixels in (in ExpMem, 400 bytes a screen); the clear clears a
+  plane's band only if it has some. The replay's lines are clipped and blitted by the
+  slave (as $4397c and $43624, from Fast RAM, with the clip window read once a frame):
+  a line blits the planes its colour sets, and the others (zeros) only where a column it
+  can set pixels in (in each band it crosses, by its ends, a pixel more each side) has
+  pixels in that plane. By bands alone a line blitted 3.9 planes in play; a recorded
+  play frame (96 lines, simulated): 2.00 zero planes a line by bands, 1.2 by these
+  columns, 0.85 by pixels. Vertical and horizontal lines go to the game's routines.
+- **The game's code in ExpMem.** The 3D code ($3f000-$45000) runs from its copy
+  (above): from Chip RAM each instruction fetch waited for the chip bus. The copy
+  reads and writes the game's data by the game's absolute addresses, so variables in
+  that range ($3f66c, $3fdba, ...) stay the game's; its PC-relative references stay in
+  it. Of those in the range (a linear disassembly), all but four read tables in the
+  data; $43852 and $438fc are the vertical line's opcode copy into itself (it runs only
+  in the copy: the slave's hooks go on into the copy, `SmJF`), $44888 a string, and
+  $40658 a countdown the game writes by its address, now read by it ($40658 above).
+  The ops' keys take the game's addresses (`SmUnF`: the model lines' returns $3fab6,
+  $3fb34).
 - **Glyphs.** The HUD's glyphs are replayed by the slave's own routine: the font at
   $5c658, each plane set or cleared by the colour's bit, as the opcodes $5c56a copies
   from $43a8c do, without copying them or flushing the caches. After the exact frame the
@@ -252,6 +270,19 @@ tick's logic 214; before, 56 lines took 323 lines. The release build over twenty
 ten windows: 36.6 to 50.0, 46). The stock a1200 over four windows: 22.9 to 38.6 (before
 15.6 to 34.5).
 
+With the columns and the 3D code in ExpMem (the release build, 150-field windows of
+wave play from the same wave pick, the build before alongside; the play differs
+between runs): on the a1200-030 twenty windows all 50.0 frames a second (the build
+before 38.5 to 50.0, 46.7 on average), twelve more from another pick 49.2 to 50.0; on
+the stock a1200 eight windows 22.1 to 45.7, seven of them 40.7 or more and none direct
+after the first, at 3.00 fields a tick (before 15.5 to 36.3, up to 90% of ticks direct,
+2.96 to 3.57 fields a tick). The `timing` build's ticks of more than 120 ops on the
+a1200-030: the logic 0.50 raster lines an op, a frame 0.91 (the slow ticks before,
+about 230 to 330 ops: about 0.95 and 1.4, a frame 300 to 630 lines); ticks of about 210
+ops now draw three frames of 225 to 290 lines. With them the `check` build on the
+a1200-030 matched all 8757 exact frames (states 0, 5, $0a, $0b, $0e, $12, $13), the
+`verify` build on the a1200-040 all 2619 exact and all 4216 frames drawn by bands.
+
 Direct mode on the stock a1200 (six windows of 150 fields of wave play each, release
 build, `fields` and `sv_all` from `sm`): the game takes 3.26 fields a tick and shows 23.5
 frames a second; never going direct (SM_LATE out of reach) 3.41 and 25.2; every tick
@@ -261,6 +292,7 @@ windows, none direct.
 
 ## Limitations
 
-The game runs from chip memory as the original. The game is capped at 16.7 frames a
+The game runs from chip memory as the original; with the enhanced framerate its 3D code
+runs from a copy in ExpMem. The game is capped at 16.7 frames a
 second; scenes the A500 drew slower stay slower there. The enhanced framerate covers every
 state; direct mode (after late ticks) runs a scene as without it.
