@@ -415,6 +415,14 @@ clocks a pixel: 25.6 to 26.1 in every build before `_t_bm0`-`_t_bm2`.
 - **FMODE 3 on the 68030** (40-byte rows, a row at a time as from the 68040 on): a Chip
   store took 33.4 clocks instead of 36.4, but the 240 calls made the c2p 22.0 ms instead
   of 20.0.
+- **FMODE 3 in one call** (29.11.2026, not kept): each pass of the c2p checked for a
+  row's end (`cmpa.l a6,a0` and a branch, a6 the next row's end, `$00ff00ff` an
+  immediate instead) and added 4 to the destination there, so full screen was one call
+  at FMODE 3 on every CPU. Clocks a 32-pixel group, both passes, turn or dark room
+  scene: 68030 458 to 448 (31.7 clocks a Chip store instead of 36.4, though the other
+  instructions took longer while the stores waited less), 68020 392 to 405, 68040 152 to
+  159; the small view 68020 30.2 to 31.8 ms. Before this, the same c2p measured 456-459
+  clocks a group on the 68030 in nine captures.
 - **The c2p is at its known speed:** Kalms gives this routine 1.22 frames for 320x256 with
   all DMA off on a Blizzard 1230-IV at 50 MHz, which is 20.6 ms at 288x240. FS-UAE measures
   20.0 ms with the display on. Only fewer bytes to Chip would make it faster.

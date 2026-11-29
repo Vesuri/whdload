@@ -51,17 +51,21 @@ in [resolution-plan.md](resolution-plan.md); how the original draws is in
       no `adda` or `dbf` a pixel: 25.8 to 19.9 clocks a pixel visited (MEASURED), 1.5 to
       2 ms a frame here at 8500-16000 pixels a frame (the count follows the fight).
       `tools/bmcheck.py`: the same lines, registers and flags as the game's loops.
-   6. **The c2p at FMODE 3 below the 68040:** Kalms' loop with a row counter that adds 4
-      to the destination every 9 longs of a plane, so that one call writes 36 of each
-      40-byte row. Estimate: 1.3 ms, from the measured 8% cheaper Chip stores.
-      Anything more needs fewer bytes to Chip, such as 7 planes and 128 colours, which
-      changes the picture.
+   6. **The c2p at FMODE 3 below the 68040** (tried, not kept): Kalms' loop with a check
+      in each pass that adds 4 to the destination at each row's end, so that one call
+      writes 36 of each 40-byte row, on every CPU. The 68030 gained 2% (458 to 448
+      clocks a 32-pixel group, 0.4 ms a frame), but the 68020 lost 3% and the 68040 5%
+      in full screen, and the small view, which still runs the check, 6% on the 68020
+      (MEASURED, [performance](performance.md#where-the-time-can-still-go)). Only a
+      second copy of the c2p for the 68030 would keep the gain. Anything more needs fewer
+      bytes to Chip, such as 7 planes and 128 colours, which changes the picture.
    7. **The set-up code:** the game's wall columns (8.8 ms) and floor spans (7.8 ms), after
       steps 2 and 3. Not yet looked into.
    8. **Small:** skip the game's SuperState/UserState calls (our exec's are RTS) with
       `PL_S`: 0.15 ms, and no Chip read of ExecBase.
 
-   Steps 2-6 together: about 12 ms of the 96-100 ms a frame, 10.0 to about 11.5 fps.
+   Steps 2-5 together, each measured on its own: 8.4-8.9 ms a frame on the 68030
+   (1.4, 3.0, 2.5 and 1.5-2).
    A barrel shot point-blank is not yet scripted.
 3. Plan step 8 is done ([resolution-plan](resolution-plan.md#steps)): the machines, both
    variants, the two-player link and CUSTOM5 off are checked, and the option applies on
