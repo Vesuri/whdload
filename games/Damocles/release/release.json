@@ -1,0 +1,14 @@
+{
+  "archives": [
+    {
+      "input": "Mercenary2.lha",
+      "output": "DamoclesEnhanced-{version}-{date}.lha",
+      "replace": {
+        "Mercenary2-install/Mercenary2.slave": "build:Damocles",
+        "Mercenary2-install/ReadMe": "release/ReadMe"
+      },
+      "add": {},
+      "remove": []
+    }
+  ]
+}
