@@ -401,6 +401,67 @@ K	SET	7
 K	SET	K-1
 	ENDR
 
+_t_wjb
+K	SET	7
+	REPT	8
+	dc.w	K*22
+K	SET	K-1
+	ENDR
+
+; PL_PS at $21a08, $21a30, $21a5a (BitMapObj: a column's rows, over its move.l d5,d6,
+; move.l d5,d1 and move.w d4,-(sp); the game's loops for the three packings follow): the
+; same rows, eight a pass at displacements k * DS_STRIDE, entered as the walls' (no adda
+; or dbf a pixel). d4 + 1 rows (d4 kept), from a6 down; a0 the texture column, d1 its row
+; (16.16 with d6 and the step d2), a4 the pens, texel 0 not drawn. Back past the game's
+; loop (a PL_S from after the jsr to its dbf d3: a normal return, so that a profile's call
+; tree pairs it), the loop's addx last and d4 restored by move: the flags as the game's.
+; Bits 8-15 of d0 end 0, which the game's pen index needs.
+BMCOL	MACRO
+	move.l	d5,d6
+	move.l	d5,d1
+	move.w	d4,-(sp)
+	move.w	d4,d0
+	andi.w	#7,d0
+	lsr.w	#3,d4
+	suba.w	_t_wback(pc,d0.w*2),a6
+	move.w	\2(pc,d0.w*2),d0
+	jmp	.l\@(pc,d0.w)
+.l\@
+K	SET	0
+	REPT	8
+	IFEQ	\1
+	move.b	1(a0,d1.w*2),d0
+	andi.b	#31,d0
+	ENDC
+	IFEQ	\1-1
+	move.w	0(a0,d1.w*2),d0
+	lsr.w	#5,d0
+	andi.w	#31,d0
+	ENDC
+	IFEQ	\1-2
+	move.b	0(a0,d1.w*2),d0
+	lsr.b	#2,d0
+	andi.b	#31,d0
+	ENDC
+	beq.s	*+2+6
+	move.b	(a4,d0.w),K*DS_STRIDE(a6)
+	add.l	d2,d6
+	addx.w	d2,d1
+K	SET	K+1
+	ENDR
+.e\@	lea	8*DS_STRIDE(a6),a6
+	dbf	d4,.l\@
+	move.w	(sp)+,d4
+	rts
+	IFNE	.e\@-.l\@-8*\3
+	FAIL	BMCOL: not \3 bytes a pixel
+	ENDC
+	ENDM
+
+_t_bm0	BMCOL	0,_t_wjs,20
+_t_bm1	BMCOL	1,_t_wjb,22
+_t_bm2	BMCOL	2,_t_wjb,22
+
 _t_wdraw
 	blt.w	.p0
 	beq.w	.p1

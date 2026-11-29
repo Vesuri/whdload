@@ -527,6 +527,12 @@
 	PL_W	$211fc,$4e71
 	PL_P	$2123c,_t_gour
 	PL_P	$2148a,_t_objsort
+	PL_PS	$21c8e,_t_bm0
+	PL_S	$21c94,$1c
+	PL_PS	$21cb6,_t_bm1
+	PL_S	$21cbc,$1e
+	PL_PS	$21ce0,_t_bm2
+	PL_S	$21ce6,$1e
 	PL_W	$21312,$4e71
 	PL_W	$21316,$0c00
 	PL_W	$2131c,$0c00

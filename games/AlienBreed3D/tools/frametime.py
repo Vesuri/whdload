@@ -66,7 +66,9 @@ LOOPS = [
     ('walls', [('slave', ('_t_wdraw', '_t_wsimple'), r'K\*DS_STRIDE\(a3\)')]),
     ('gouraud spans', [('game', 0x20fd0, 0x21016, (0x20fe0, 0x21004)),
                        ('slave', ('_t_gour',), r'move\.b\s+\(a1,d0\.w\),\(a3\)\+')]),
-    ('bitmap columns, a pixel visited', [('game', 0x21a0e, 0x21a82, (0x21a0e, 0x21a36, 0x21a60))]),
+    ('bitmap columns, a pixel visited', [('game', 0x21a0e, 0x21a82, (0x21a0e, 0x21a36, 0x21a60)),
+                                         ('slave', ('_t_bm0', '_t_bm1', '_t_bm2'),
+                                          r'\(a0,d1\.w\*2\),d0')]),
 ]
 
 

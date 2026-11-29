@@ -47,9 +47,10 @@ in [resolution-plan.md](resolution-plan.md); how the original draws is in
       only the depth list's entries in use shifted and ended: 3.0 to 0.5 ms a frame
       (MEASURED). `tools/objcheck.py`: the same objects drawn in the same order as the
       game's ObjDraw.
-   5. **Bitmap columns** (25.9 clocks a pixel visited): our own loops, eight rows a pass
-      at displacements, no `adda` or `dbf` a pixel. Estimate: a quarter less, 2 ms a frame
-      here and about 5 ms in an explosion's frames.
+   5. **Bitmap columns** (done, `_t_bm0`-`_t_bm2`): eight rows a pass at displacements,
+      no `adda` or `dbf` a pixel: 25.8 to 19.9 clocks a pixel visited (MEASURED), 1.5 to
+      2 ms a frame here at 8500-16000 pixels a frame (the count follows the fight).
+      `tools/bmcheck.py`: the same lines, registers and flags as the game's loops.
    6. **The c2p at FMODE 3 below the 68040:** Kalms' loop with a row counter that adds 4
       to the destination every 9 longs of a plane, so that one call writes 36 of each
       40-byte row. Estimate: 1.3 ms, from the measured 8% cheaper Chip stores.

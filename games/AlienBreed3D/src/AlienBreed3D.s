@@ -800,6 +800,12 @@ _pl_v3
 	PL_W	$20f7c,$4e71
 	PL_P	$20fbc,_t_gour		;Gouraud floors: our span loop (hires.s)
 	PL_P	$2120a,_t_objsort	;ObjDraw: each zone's objects from lists (hires.s)
+	PL_PS	$21a08,_t_bm0		;BitMapObj: our column loops (hires.s)
+	PL_S	$21a0e,$1c		;to the game's dbf d3 at $21a2a
+	PL_PS	$21a30,_t_bm1
+	PL_S	$21a36,$1e		;to the game's dbf d3 at $21a54
+	PL_PS	$21a5a,_t_bm2
+	PL_S	$21a60,$1e		;to the game's dbf d3 at $21a7e
 	PL_W	$21092,$4e71		;water: rows of 256 pens (no add.w d0,d0),
 	PL_W	$21096,$0c00		;the last row 12 (signed: the original's d0*2 goes
 					;negative from $4000 and reads before brightentab)

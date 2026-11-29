@@ -483,6 +483,11 @@ draws, with black's pen (pen 0 is the border, which the damage flash turns red).
   while it draws; at each level's load the lists are built afresh), then inserts the
   zone's objects by depth as the game does, shifting only the entries in use. A zone or
   object count past the lists' range (1024 zones, 2048 objects) takes the game's walk.
+- **Bitmap columns** (BitMapObj $21a08, $21a30, $21a5a, one for each packing, `PL_PS`,
+  and a `PL_S` past the game's loop to its `dbf d3`): ours (`_t_bm0`-`_t_bm2`), 8 rows a
+  pass at displacements k * `DS_STRIDE`, entered as the wall strips' from the same
+  tables (`_t_wjb` for the 22-byte rows of packings 1 and 2), with no `adda` or `dbf` a
+  pixel. Texel 0 is not drawn, as in the game.
 - **Gouraud spans** (`gouraudfloor` $20fbc, `PL_P`): ours (`_t_gour`), the game's stepping
   in two unrolled tracks of four pixels, one for each step, where a pixel's carry
   branches to the other track's next pixel: one branch a pixel in place of the game's
