@@ -404,7 +404,7 @@ clocks a pixel: 25.6 to 26.1 in every build before `_t_bm0`-`_t_bm2`.
   slave, the music player, the stacks, the lists, the c2p's scratch and the textures. The
   only Chip-bus time outside the c2p is 0.8 ms a frame: the music player's Paula writes
   (0.55 ms) and the game reading ExecBase at $4 around its no-op SuperState/UserState calls
-  (0.12 ms, $6e4a and $6e84).
+  (0.12 ms, $6e4a and $6e84; with the option no longer, 29.11.2026: `_p_exec6`).
 - **Caches:** CACR stays $2111 on the 68030: instruction cache and burst, data cache, write
   allocation. Every level's start has the same value. The game's own CACR writes did not
   run in this scene or any level's start (`SimpleFloorLine` $1f3d8, the bump-map floors'

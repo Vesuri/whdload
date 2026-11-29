@@ -477,6 +477,12 @@ draws, with black's pen (pen 0 is the border, which the damage flash turns red).
   `move.b (a1,d0.w),(a3)+`, one instruction in place of the store and the `addq`.
   Rewritten in place: each loop is a word shorter, its branches are retargeted, and a
   `nop` past each pair takes the spare word, so every entry stays where it was.
+- **The zone loop's exec calls** ($6e46 and $6e82, `PL_PS` and `PL_S`): the game calls
+  SuperState and UserState around each zone's graphics (57 a frame), after reading
+  ExecBase from $4 in Chip each time. Our exec has both as RTS, so the calls and the
+  d0/a0 saves around them are skipped, and `_p_exec6` loads a6 with the ExecBase the
+  slave keeps (`_p_execbase`). The saved stack pointer is still stored and loaded, so
+  the registers and flags are the game's.
 - **The object search** (`ObjDraw` $2120a, `PL_P`, `_t_objsort`): the game walks every
   object for each zone drawn (32 a frame). Ours puts the objects in zone lists, in their
   order, once a frame (when `fromPt` changes; the game sets the rooms in its logic, not

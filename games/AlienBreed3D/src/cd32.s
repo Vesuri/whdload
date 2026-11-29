@@ -12,6 +12,11 @@
 	PL_PS	$32f2,_p_show
 	PL_PS	$3e7a,_p_show
 	PL_PS	$902a,_p_show
+	PL_PS	$6cea,_p_exec6
+	PL_S	$6cf0,6
+	PL_S	$6cfc,4
+	PL_PS	$6d26,_p_exec6
+	PL_S	$6d32,6
 	PL_W	$4138,1*DS_STRIDE
 	PL_W	$41de,1*DS_STRIDE
 	PL_W	$5732,1*DS_STRIDE

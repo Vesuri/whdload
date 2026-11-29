@@ -157,6 +157,10 @@ _start
 	move.w	#19196,(a0)+
 	dbf	d0,.exec
 	move.l	a0,($4).w
+	IFND	ORIGINAL
+	lea	_p_execbase(pc),a1
+	move.l	a0,(a1)
+	ENDC
 	move.w	#20217,-198(a0)
 	pea	_allocmem(pc)
 	move.l	(sp)+,-196(a0)
@@ -491,6 +495,10 @@ _p_waitfade			;the menu's fades: the same, then to line $20. Each step writes
 .l20	cmpi.b	#$20,$dff006	;copper loads them in its first lines: from line 0 the copper
 	blo.s	.l20		;read most colours' old high and new low nibbles (off by 16
 	rts			;for a frame where a step carried, a speckle in dark colours)
+_p_exec6			;ExecBase into a6, as the game's movea.l 4.w,a6 but not from
+	movea.l	_p_execbase(pc),a6	;Chip
+	rts
+_p_execbase	dc.l	0
 ; Line-a (WHDLF_EmulLineA; the vector $28, set before the game starts): the projections'
 ; divs.w Dz,Dn before their centre's addi.w, each a PL_W $a000|n<<9|z: the polygon
 ; objects' vertices in both displays, 22 more with Enhanced resolution. The original's
@@ -683,6 +691,11 @@ _pl_v3
 	PL_PS	$32d2,_p_show		;each swap: the frame onto a screen
 	PL_PS	$3e42,_p_show
 	PL_PS	$8e5e,_p_show
+	PL_PS	$6e46,_p_exec6		;the zone loop's SuperState and UserState, which our
+	PL_S	$6e4c,6			;exec has as RTS: a6 = ExecBase without the Chip
+	PL_S	$6e58,4			;read, no calls and no d0/a0 saves (the saved
+	PL_PS	$6e82,_p_exec6		;stack pointer still stored and loaded)
+	PL_S	$6e8e,6
 	INCLUDE	stride.s		;lines of DS_STRIDE bytes (display.s)
 	PL_L	$6910,60*DS_STRIDE	;water tint: adda.l #24960, 60 lines
 	PL_W	$1935e,DS_STRIDE	;sky: adda.w #416, its first row

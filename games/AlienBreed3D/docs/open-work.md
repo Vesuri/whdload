@@ -61,8 +61,9 @@ in [resolution-plan.md](resolution-plan.md); how the original draws is in
       bytes to Chip, such as 7 planes and 128 colours, which changes the picture.
    7. **The set-up code:** the game's wall columns (8.8 ms) and floor spans (7.8 ms), after
       steps 2 and 3. Not yet looked into.
-   8. **Small:** skip the game's SuperState/UserState calls (our exec's are RTS) with
-      `PL_S`: 0.15 ms, and no Chip read of ExecBase.
+   8. **The zone loop's exec calls** (done, `_p_exec6`): no SuperState/UserState calls
+      (our exec's are RTS) and ExecBase from the slave, not $4 in Chip: 0.32 to 0.22 ms
+      a frame (MEASURED, 57 zones a frame).
 
    Steps 2-5 together, each measured on its own: 8.4-8.9 ms a frame on the 68030
    (1.4, 3.0, 2.5 and 1.5-2).
