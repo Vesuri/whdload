@@ -6,7 +6,8 @@ A direct slave, no Kickstart, quit key Backspace. The shipped v1.3 (`src/origina
 variant `Damocles-original`) has a WHDLoad 10 header (`WHDLF_Disk|WHDLF_NoError`,
 `ws_BaseMemSize` $80000, no ExpMem); the performance slave (`src/Damocles.s`) has a
 WHDLoad 17 header with `ws_config` `C5:B:Enhanced framerate` and an optional ExpMem block
-of $1000 bytes (fast memory when fitted). Both set the stack to $1800, ask for the attention
+of $A000 bytes (fast memory when fitted): the stack ($1000), the presentations' restore
+buffer ($6000) and the object histories ($3000). Both set the stack to $1800, ask for the attention
 flags (and Custom1, Custom5), and load the title picture ($7d80 bytes from disk offset 0) to
 $4000. They install their own level 2 handler (`_Int68`, the keyboard), copy four planes
 (interleaved by word from $4080) to $48000 and 16 colours from $4004, show them through
@@ -49,6 +50,7 @@ The performance slave adds (B1..B4, L1, P1):
 | $5953c | `jsr _logicgate` over `move.w $7E1A.w,d7` / `addq.w #2,d7` (run by the gate): the logic gate, with the replay pace (bit 24) | bit 3 |
 | $5953c; $59a56 | `jsr _presentgate` instead; `jsr _pubcount; nop; nop` over `addq.w #1,$7AE8.w` / `move.w $5162C.l,d1` | bits 4 and 14, ExpMem |
 | $59670, $5973c, $59774, $59798, $56358; $52ce4, $52b84 | the walking path's view hooks (`_nativewalk` with `bra.s $59692`, `_nativecollision`, `_rollbackcamera`, `_endwalk`, `_collisiontail`); `jmp` to the `_VIEWDRAW` wrappers at the object pass and the scene setup | bits 4 and 14, ExpMem |
+| $52ce4; $53190 | `jmp _objectdraw` (entered through the view wrapper); `jmp _objectmodel` over `adda.l (a4,d0.w),a4` / `move.w (a4),d7` | bits 4, 11 and 14, ExpMem in fast memory, 68020+ |
 | $59824, $5994e, $59900, $5991e, $599a4; $5987c; $599a0 | the vehicle and space paths' view hooks (`_nativevehicle` with `bra.s $59864`, `_nativespace` with `bra.s $5995C`, `_nativecollision`, `_endvehicle` twice); `nop; nop` over the vehicle's `bsr.w $55D9C`; the space scene's `jsr` operand to `_spacescene` | bits 4, 12 and 14, ExpMem |
 
 `<n>` is `'0' + $55027/2 - 1`, the game's save slot. `_Keyboard` reads the CIA-A serial
@@ -271,6 +273,29 @@ L1. Release `Custom5=0`: 45 frames on the A500's walk.
 
 Not covered by a route: vehicles inside buildings (the interior branch, $4FD84 and
 $59A8C) and flight under the player's control.
+
+## Objects (plan P3)
+
+With bit 11 (68020 and up, ExpMem in fast memory) the object pass ($52CE4) keeps a pose
+history for every visible object: `_objectdraw` records, after each logic pass, the pose
+of each entry in the visible list ($7D19, $7B4E entries) from the object tables (X, Y, Z
+$63A8/$67A8/$6BA8, location and flags $6FA8/$73A8, heading byte $77A8 for slots 0..22),
+40 bytes an object in 12 KB of ExpMem after the restore buffer. `_objectmodel` (at the
+model's pose, $53190, after its distance and selection test) draws a moving object between
+its last two poses at the view's alpha; static ones stay native. In vehicles and flight
+`_objectsortstage` also writes the drawn positions into the live tables for the pass's
+depth sort and restores them after it. New and moved poses, location and scene changes,
+and large jumps snap; a projectile (slots 8..15, life $612A, velocities $614A, $616A and
+$618A) starts one velocity step back so its first presentations move too, and one
+spawned since the last recording is drawn empty in presentations. The player's stand-in,
+slot 29, follows the camera instead. A native frame that shows the committed pose (no
+presentations in its pass's wait, P1) draws its objects at their current pose.
+
+VERIFY `Custom1` $100D918 (P4 and bit 11), CACHE, `a1200-060`: 374 restores on the walk and
+5,041 over the opening pass, and the opening replay is the same pass for pass; frames on
+the walk are unchanged (500; `a1200` 84, `a1200-030` 106, `a1200-040` 125). No route has
+a moving object yet (no traffic; fire on foot spawns nothing; vehicles and weapons need
+progress), so the interpolation of moving objects is not exercised.
 
 ## Limitations
 

@@ -19,12 +19,15 @@
 SAVESIZE	= $1cd8				;one saved game
 STACKSIZE	= $1000				;bit 2: the supervisor stack
 RESTOREMEM	= $6000				;bits 4/14: _restore_ranges, 24,488 bytes
-EXPSIZE		= STACKSIZE+RESTOREMEM		;ws_ExpMem, whole 4 KB pages
+OBJECTMEM	= $3000				;bit 11: 256 pose histories (40 bytes each), page rounded
+OBJECTSAVE	= 256*40			;then live positions replaced for the depth sort
+OBJECTSAVES	= (OBJECTMEM-OBJECTSAVE)/14
+EXPSIZE		= STACKSIZE+RESTOREMEM+OBJECTMEM	;ws_ExpMem, whole 4 KB pages
 DELAYLINES	= 14063				;45 PAL fields: $50A24 on the A500
 ; Custom1 bits (Mercenary 3's numbers, docs/plan.md "Bits"). FIXES are on in both
 ; settings; Custom5 (Enhanced framerate) selects ACCEPTED.
 FIXES		= 1<<15
-ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<8|1<<12|1<<14|1<<15|1<<24
+ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<8|1<<11|1<<12|1<<14|1<<15|1<<24
 
 ;======================================================================
 
@@ -503,7 +506,8 @@ _presentinit	btst	#4,_custom1+3(pc)
 		lea	_viewtransporthooks(pc),a1
 		bra.s	.next
 	;the object pass and the scene setup draw with the presented pose
-.geometry	lea	$52ce4,a0
+.geometry	bsr.w	_objectinit		;its jmp first: the view wrapper enters it
+		lea	$52ce4,a0
 		lea	_viewobjects_call+2(pc),a1
 		lea	_viewobjects(pc),a2
 		lea	_objectnative(pc),a3
@@ -533,6 +537,448 @@ _viewscenechip	tst.w	$7aaa.w
 		beq.s	.zero
 		jmp	$52b8a
 .zero		jmp	$52b9a
+
+;----------------------------------------------------------------------
+; Custom1 bit 11: objects (Mercenary 3's P2 with P11's depth order). The object pass
+; $52CE4 records every visible object's pose (the list $7D19, $7B4E entries; X, Y, Z
+; $63A8/$67A8/$6BA8, location and flags $6FA8/$73A8, heading $77A8) after each logic pass,
+; and every frame draws them between their last two poses at the view's alpha, as the
+; player. Logic passes draw the previous pose too, so presentations never rewind. History
+; per object: previous XYZ, current XYZ, location, flags, generation, previous/current
+; heading bytes, changed flag, padding (40 bytes), in ExpMem after the restore buffer.
+; Damocles' slots: the player's stand-in is 29 (Mercenary 3: 10), the projectiles 8..15
+; (50..63; life $612A, velocities $614A/$616A/$618A, $20 apart), headings 0..22 ($7804
+; after the table is a variable; Mercenary 3: 1..27).
+PROXYSLOT	= 29*4
+SHOTFIRST	= 8*4
+SHOTLAST	= 15*4
+HEADSLOTS	= 23*4
+
+_objectinit	btst	#3,_custom1+2(pc)
+		beq.w	.done
+		move.l	_restore_buffer(pc),d0
+		beq.w	.done
+		move.l	_expmem(pc),d0
+		cmpi.l	#$200000,d0
+		blo.w	.done
+		move.w	_attnflags+2(pc),d1
+		btst	#AFB_68020,d1
+		beq.w	.done
+		addi.l	#STACKSIZE+RESTOREMEM,d0
+		lea	_object_buffer(pc),a0
+		move.l	d0,(a0)
+		movea.l	d0,a0
+		move.w	#OBJECTMEM/4-1,d1
+.clear		clr.l	(a0)+
+		dbra	d1,.clear
+		move.w	#$4ef9,$52ce4
+		lea	_objectdraw(pc),a0
+		move.l	a0,$52ce6
+	;the model's pose, after its distance and selection test: adda.l (a4,d0.w),a4 /
+	;move.w (a4),d7 at $53190
+		move.w	#$4ef9,$53190
+		lea	_objectmodel(pc),a0
+		move.l	a0,$53192
+.done		rts
+_object_buffer	dc.l	0
+_object_generation dc.w	0
+_object_scene	dc.l	-1
+_object_active	dc.w	0
+_object_alpha	dc.w	0
+_object_saved	dc.w	0
+
+_objectdraw	move.w	sr,-(sp)
+		movem.l	d0-d7/a0-a6,-(sp)
+		lea	_inpresent(pc),a6
+		lea	_object_active(pc),a0
+		clr.w	(a0)
+		move.w	$7aae.w,d0
+		cmp.w	$7a8e.w,d0
+		bne.w	.reset
+		cmpi.w	#1,d0
+		bne.s	.transport
+		tst.w	$7b34.w			;walking in an enclosed room
+		bpl.w	.reset
+		bra.s	.modeok
+.transport	btst	#4,_custom1+2(pc)
+		beq.w	.reset
+		cmpi.w	#2,d0
+		bhi.w	.reset
+.modeok		move.w	_object_generation(pc),d5
+		tst.w	(a6)
+		bne.s	.time
+		addq.w	#1,d5
+		bne.s	.generation
+	;on the wrap every visible object snaps
+		lea	_object_scene(pc),a0
+		move.l	#-1,(a0)
+		movea.l	_object_buffer(pc),a0
+		move.w	#255,d0
+.wrap		clr.w	32(a0)
+		lea	40(a0),a0
+		dbra	d0,.wrap
+		moveq	#1,d5
+.generation	lea	_object_generation(pc),a0
+		move.w	d5,(a0)
+.time		move.w	_viewalpha(pc),d6
+		move.w	_pstate+4(pc),d7
+		tst.w	(a6)
+		bne.s	.clamp
+		move.w	_staged(pc),d1
+		bne.s	.clamp
+		move.w	d7,d6			;a native frame of the committed pose (P1)
+.clamp		cmp.w	d7,d6
+		bls.s	.ratio
+		move.w	d7,d6
+.ratio		lea	_object_alpha(pc),a0
+		move.w	d6,(a0)
+		lea	_object_active(pc),a0
+		move.w	#1,(a0)
+		lea	$7d19.w,a3
+		move.w	$7b4e.w,d4
+		beq.w	.draw
+		subq.w	#1,d4
+.next		moveq	#0,d0
+		move.b	(a3)+,d0
+		beq.w	.skip			;the player/world marker
+		cmpi.w	#PROXYSLOT/4,d0		;the player's stand-in follows the camera
+		beq.w	.skip
+		move.w	d0,d1
+		mulu.w	#40,d1
+		movea.l	_object_buffer(pc),a1
+		adda.l	d1,a1
+		add.w	d0,d0
+		add.w	d0,d0
+		movea.w	d0,a0			;object index * 4
+		tst.w	(a6)
+		bne.w	.skip
+		move.l	12(a1),(a1)
+		move.l	16(a1),4(a1)
+		move.l	20(a1),8(a1)
+		move.b	35(a1),34(a1)
+		move.l	$63a8(a0),12(a1)
+		move.l	$67a8(a0),16(a1)
+		move.l	$6ba8(a0),20(a1)
+		moveq	#0,d1
+		cmpi.w	#HEADSLOTS,d0
+		bhs.s	.heading
+		move.b	$77a8(a0),d1
+.heading	move.b	d1,35(a1)
+		move.l	$73a8(a0),d1
+		clr.b	d1			;the last byte is the changing spatial cell
+		cmp.l	24(a1),d1
+		bne.s	.snap
+		move.l	$6fa8(a0),d2
+		cmp.l	28(a1),d2
+		bne.s	.snap
+		move.w	d5,d2
+		subq.w	#1,d2
+		cmp.w	32(a1),d2
+		bne.s	.snap
+		move.l	$7ac4.w,d2
+		cmp.l	_object_scene(pc),d2
+		bne.s	.snap
+	;large jumps snap, wrapped world coordinates too; objects moving with the camera
+	;in vehicles and flight take the camera's limit
+		move.l	#32767,d1
+		cmpi.w	#1,$7aae.w
+		beq.s	.walklimit
+		move.l	#VEHICLELIMIT,d1
+.walklimit	moveq	#0,d2
+.validate	move.l	12(a1,d2.w),d3
+		sub.l	(a1,d2.w),d3
+		bpl.s	.magnitude
+		neg.l	d3
+		bmi.s	.snap
+.magnitude	cmp.l	d1,d3
+		bgt.s	.snap
+		addq.w	#4,d2
+		cmpi.w	#12,d2
+		bne.s	.validate
+		bra.s	.record
+.snap		movem.l	12(a1),d1-d3
+		movem.l	d1-d3,(a1)
+		move.b	35(a1),34(a1)
+	;projectiles ($504D4) first appear one pass after spawning, already one velocity
+	;step on: in the same scene start them one step back. Life $7FFF is static.
+		cmpi.w	#SHOTFIRST,d0
+		blo.s	.record
+		cmpi.w	#SHOTLAST,d0
+		bhi.s	.record
+		move.w	$612a(a0),d1
+		beq.s	.record
+		cmpi.w	#$7fff,d1
+		beq.s	.record
+		move.l	$7ac4.w,d1
+		cmp.l	_object_scene(pc),d1
+		bne.s	.record
+		lea	$614a(a0),a2
+		moveq	#2,d2
+.check		move.l	(a2),d1
+		addi.l	#32767,d1
+		cmpi.l	#2*32767,d1
+		bhi.s	.record
+		lea	$20(a2),a2
+		dbra	d2,.check
+		lea	$614a(a0),a2
+		movea.l	a1,a4
+		moveq	#2,d2
+.step		move.l	(a2),d1
+		sub.l	d1,(a4)+
+		lea	$20(a2),a2
+		dbra	d2,.step
+.record		move.l	$73a8(a0),d1
+		clr.b	d1
+		move.l	d1,24(a1)
+		move.l	$6fa8(a0),28(a1)
+		move.w	d5,32(a1)
+		clr.w	36(a1)
+		move.l	(a1),d1			;static objects need no staging
+		cmp.l	12(a1),d1
+		bne.s	.changed
+		move.l	4(a1),d1
+		cmp.l	16(a1),d1
+		bne.s	.changed
+		move.l	8(a1),d1
+		cmp.l	20(a1),d1
+		bne.s	.changed
+		move.b	34(a1),d1
+		cmp.b	35(a1),d1
+		beq.s	.skip
+.changed	move.w	#1,36(a1)
+.skip		dbra	d4,.next
+		tst.w	(a6)
+		bne.s	.draw
+		lea	_object_scene(pc),a0
+		move.l	$7ac4.w,(a0)
+		bra.s	.draw
+.reset		lea	_object_scene(pc),a0
+		move.l	#-1,(a0)
+.draw		move.w	_object_active(pc),d0
+		beq.s	.native
+		cmpi.w	#1,$7aae.w		;walking: nothing moves with the camera
+		beq.s	.native
+		bsr.w	_objectsortstage
+.native		movem.l	(sp)+,d0-d7/a0-a6
+		move.w	(sp)+,ccr
+		bsr.w	_objectnative
+		move.w	sr,-(sp)
+		movem.l	d0-d7/a0-a6,-(sp)
+		bsr.w	_objectsortrestore
+		lea	_object_active(pc),a0
+		clr.w	(a0)
+		movem.l	(sp)+,d0-d7/a0-a6
+		move.w	(sp)+,ccr
+		rts
+
+; The pass sorts objects by distance from the drawn camera, so the order must use the
+; drawn object positions too, or an object moving with the camera sorts a pass away from
+; it. Write each recorded object's drawn position into the live tables for the sort and the
+; models, saving the live one, restored after the pass. Vehicles, flight and space only.
+_objectsortstage
+		movea.l	_object_buffer(pc),a4
+		lea	OBJECTSAVE(a4),a2
+		moveq	#0,d3
+		move.w	_object_alpha(pc),d6
+		move.w	_pstate+4(pc),d7
+		beq.w	.end
+		sub.w	d7,d6			;scale back from the current pose
+		move.w	_object_generation(pc),d5
+		lea	$7d19.w,a3
+		move.w	$7b4e.w,d4
+		beq.w	.end
+		subq.w	#1,d4
+.next		moveq	#0,d0
+		move.b	(a3)+,d0
+		beq.w	.skip
+		cmpi.w	#PROXYSLOT/4,d0
+		beq.w	.skip
+		move.w	d0,d1
+		mulu.w	#40,d1
+		lea	(a4,d1.l),a1
+		cmp.w	32(a1),d5
+		bne.w	.skip			;not recorded on this timeline
+		add.w	d0,d0
+		add.w	d0,d0
+		movea.w	d0,a0
+		tst.w	36(a1)
+		bne.s	.moving
+		move.l	$63a8(a0),d1
+		cmp.l	12(a1),d1
+		bne.s	.moving
+		move.l	$67a8(a0),d1
+		cmp.l	16(a1),d1
+		bne.s	.moving
+		move.l	$6ba8(a0),d1
+		cmp.l	20(a1),d1
+		beq.w	.skip
+.moving		cmpi.w	#OBJECTSAVES,d3
+		bhs.w	.end
+		move.w	a0,(a2)
+		move.l	$63a8(a0),2(a2)
+		move.l	$67a8(a0),6(a2)
+		move.l	$6ba8(a0),10(a2)
+		lea	$63a8(a0),a5
+		moveq	#0,d1
+		moveq	#0,d2
+.axis		move.l	12(a1,d2.w),d0
+		sub.l	(a1,d2.w),d0
+		bsr.w	_scalelong
+		add.l	12(a1,d2.w),d0
+		cmp.l	(a5),d0
+		beq.s	.same
+		move.l	d0,(a5)
+		moveq	#1,d1
+.same		lea	$400(a5),a5
+		addq.w	#4,d2
+		cmpi.w	#12,d2
+		bne.s	.axis
+		tst.w	d1
+		beq.w	.skip
+		lea	14(a2),a2
+		addq.w	#1,d3
+.skip		dbra	d4,.next
+.end		lea	_object_saved(pc),a0
+		move.w	d3,(a0)
+		rts
+_objectsortrestore
+		move.w	_object_saved(pc),d3
+		beq.s	.done
+		movea.l	_object_buffer(pc),a2
+		lea	OBJECTSAVE(a2),a2
+		subq.w	#1,d3
+.restore	movea.w	(a2)+,a0
+		move.l	(a2)+,$63a8(a0)
+		move.l	(a2)+,$67a8(a0)
+		move.l	(a2)+,$6ba8(a0)
+		dbra	d3,.restore
+		lea	_object_saved(pc),a0
+		clr.w	(a0)
+.done		rts
+
+; Stage the model's geometry, restored before it returns; the distance order and the
+; nearest-object result before it saw _objectsortstage's positions. a0 = index * 4.
+_objectmodel	movem.l	d0/a1,-(sp)
+		move.w	_object_active(pc),d0
+		beq.w	.native
+		move.w	a0,d0
+		beq.w	.native
+		cmpi.w	#PROXYSLOT,d0
+		beq.s	.native
+		cmpi.w	#255*4,d0
+		bhi.s	.native
+		mulu.w	#10,d0
+		movea.l	_object_buffer(pc),a1
+		adda.l	d0,a1
+		move.w	_object_generation(pc),d0
+		cmp.w	32(a1),d0
+		bne.s	.unrecorded
+		tst.w	36(a1)
+		bne.s	.moving
+	;objects move after the drawing ($504D4): a pose recorded as static may already
+	;be a pass ahead, so draw the recorded one
+		move.l	$63a8(a0),d0
+		cmp.l	12(a1),d0
+		bne.s	.moving
+		move.l	$67a8(a0),d0
+		cmp.l	16(a1),d0
+		bne.s	.moving
+		move.l	$6ba8(a0),d0
+		cmp.l	20(a1),d0
+		bne.s	.moving
+		cmpa.w	#HEADSLOTS,a0
+		bhs.s	.native
+		move.b	$77a8(a0),d0
+		cmp.b	35(a1),d0
+		beq.s	.native
+.moving		movem.l	(sp)+,d0/a1
+		bra.s	.stage
+; A projectile spawned after the last pass's recording is not on the drawn timeline yet
+; (its live pose is a pass ahead): presentations draw it as an empty model (opcode 0
+; returns, $531AC), after the committed selection test.
+.unrecorded	move.w	_inpresent(pc),d0
+		beq.s	.native
+		move.w	a0,d0
+		cmpi.w	#SHOTFIRST,d0
+		blo.s	.native
+		cmpi.w	#SHOTLAST,d0
+		bhi.s	.native
+		move.w	$612a(a0),d0
+		beq.s	.native
+		cmpi.w	#$7fff,d0
+		beq.s	.native
+		movem.l	(sp)+,d0/a1
+		rts
+.native		movem.l	(sp)+,d0/a1
+		bra.w	_modelnative
+.stage		suba.w	#20,sp			;object pointer, XYZ, heading word, active word
+		move.w	sr,-(sp)
+		movem.l	d0-d7/a0-a6,-(sp)
+		lea	62(sp),a5
+		clr.w	18(a5)
+		move.w	a0,d0
+		mulu.w	#10,d0
+		movea.l	_object_buffer(pc),a1
+		adda.l	d0,a1
+		move.w	_object_alpha(pc),d6
+		move.w	_pstate+4(pc),d7
+		tst.w	d7
+		beq.w	.draw
+		cmp.w	d7,d6			;caught up: the recorded pose
+		bls.s	.alpha
+		move.w	d7,d6
+.alpha		move.l	a0,(a5)
+		move.l	$63a8(a0),4(a5)
+		move.l	$67a8(a0),8(a5)
+		move.l	$6ba8(a0),12(a5)
+		move.w	#1,18(a5)
+		moveq	#0,d2
+		lea	$63a8(a0),a2
+		move.w	d6,d5
+		sub.w	d7,d6			;scale back from the current pose, as the camera
+.position	move.l	12(a1,d2.w),d0
+		sub.l	(a1,d2.w),d0
+		bsr.w	_scalelong
+		add.l	12(a1,d2.w),d0
+		move.l	d0,(a2)
+		lea	$400(a2),a2
+		addq.w	#4,d2
+		cmpi.w	#12,d2
+		bne.s	.position
+		cmpa.w	#HEADSLOTS,a0
+		bhs.s	.draw
+		move.b	$77a8(a0),16(a5)
+		move.w	d5,d6
+		moveq	#0,d1
+		move.b	35(a1),d1
+		sub.b	34(a1),d1
+		ext.w	d1
+		muls.w	d6,d1
+		divs.w	d7,d1
+		add.b	34(a1),d1
+		move.b	d1,$77a8(a0)
+.draw		movem.l	(sp)+,d0-d7/a0-a6
+		move.w	(sp)+,ccr
+		bsr.w	_modelnative
+		move.w	sr,-(sp)
+		movem.l	d0/a0-a1,-(sp)
+		lea	14(sp),a1
+		tst.w	18(a1)
+		beq.s	.done
+		movea.l	(a1),a0
+		move.l	4(a1),$63a8(a0)
+		move.l	8(a1),$67a8(a0)
+		move.l	12(a1),$6ba8(a0)
+		cmpa.w	#HEADSLOTS,a0
+		bhs.s	.done
+		move.b	16(a1),$77a8(a0)
+.done		movem.l	(sp)+,d0/a0-a1
+		move.w	(sp)+,ccr
+		adda.w	#20,sp
+		rts
+_modelnative	adda.l	(a4,d0.w),a4
+		move.w	(a4),d7
+		jmp	$53196
 
 ; The walking path $59670..$5979F: the sky heading and camera (Mercenary 3's $5A40A), the
 ; collision call, the camera after a collision rollback, and the object pass at the end

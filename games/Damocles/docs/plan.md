@@ -181,15 +181,21 @@ Mercenary 3's `DOORBYTES` (`$1640..$1AEF`) becomes about `$1640..$1E3F`. Confirm
 layout first.
 - Check: walls and doors in per-field captures off and on, and restore hashes.
 
-**P3. Objects** (bit 11, Mercenary 3's P2 with P11's depth order: `_objectinit`,
-`_objectdraw`, `_objectmodel`, `_objectsortstage`, `_objectsortrestore`). The object
-arrays are `$63A8`/`$67A8`/`$6BA8` (headings `$77A8`), the projectiles `$612A`, `$614A`,
-`$616A` and `$618A`, the nearest object `$7B42`/`$7B46`, and the object pass `$52CE4`.
-Mercenary 3's staging site (`$53F86`) has no paired instruction, so place it in the
-corresponding Damocles code (about `$53190`). The moved-object and spawn routines need
-the same check (Mercenary 3's `$509F2`, `$50B62` → `$505A8`, `$504D4`).
-- Check: restore hashes near moving objects and shots, and per-field captures showing no
-  rewinds.
+**P3. Objects** ✓ (bit 11, Mercenary 3's P2 with P11's depth order: `_objectinit`,
+`_objectdraw`, `_objectmodel`, `_objectsortstage`, `_objectsortrestore`). The object pass
+`$52CE4` records the visible objects' poses (list `$7D19`, count `$7B4E`; tables `$63A8`,
+`$67A8`, `$6BA8`, `$6FA8`, `$73A8`, headings `$77A8`) and every frame draws them between
+their last two; the model hook is `$53190` (`adda.l (a4,d0.w),a4` / `move.w (a4),d7`, the
+place of Mercenary 3's unpaired `$53F86`). Adapted: the player's stand-in is slot 29
+(Mercenary 3: 10), the projectiles are slots 8..15 with their tables `$20` apart (50..63,
+`$38`; moved by `$504D4`), headings stop at slot 22 (`$7804` is a variable), the rooms
+test is the walking path's only, and a native frame that shows the committed pose (P1's
+unstaged frames) draws its objects at their current pose. 12 KB more ExpMem
+(`OBJECTMEM`); 68020 and up with ExpMem in fast memory, as Mercenary 3.
+- Checked: restore hashes on the walk (374) and the opening (5,041), the opening replay
+  pass for pass, no frame lost on the routine machines. Not exercised: no route has a
+  moving object. Damocles has no traffic, fire on foot spawns nothing, and vehicles and
+  weapons need progress in play (a saved game).
 
 **P4. Vehicles, flight and space** ✓ (bit 12, Mercenary 3's P3 with P10 and P11:
 `_presenttransport`, `_nativevehicle`, `_nativespace`, `_endvehicle`, `_spacescene`,
@@ -215,10 +221,12 @@ presentations over the opening restore exactly; the opening runs at 22.8 fps on 
   autopilot. Lifts were not found.
 
 **P5. Camera-attached models** (bits 22 and 23, Mercenary 3's P7 and P8: `_cockpitsites`,
-`_angle7152..7156`, `_camvertexexact`). The model code's angle sites are `$532B8` and
-`$532EC`, and a third near `$53328`. First find whether any Damocles model is drawn
-attached to the camera (Mercenary 3's was the passenger ship's cockpit). If none is, this
-step closes with nothing to port.
+`_angle7152..7156`, `_camvertexexact`). The model code's angle sites are `$532B8`
+(`$7ABE`), `$532EC` and `$53328`. Damocles has the path: the player's own stand-in (slot
+29) sets the model's mode byte to 1 at `$530EC`, which turns it with the camera angles at
+`$532B8` (Mercenary 3's own-vehicle cockpit). Neither the opening nor the walk runs it
+(a breakpoint probe), so this waits, like P2, for a route: in a vehicle whose model is
+drawn with the camera, which needs progress in play.
 
 Mercenary 3's P9 (traffic at the A500's speed, bit 25) has no counterpart: Damocles has
 no traffic.
@@ -290,6 +298,6 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 - [x] D0 [x] D1 [x] D2
 - [x] B1 [x] B2 [x] B3 [x] B4
 - [x] L1
-- [x] P1 [ ] P2 [ ] P3 [x] P4 [ ] P5
+- [x] P1 [ ] P2 [x] P3 [x] P4 [ ] P5
 - [ ] M1 [ ] M2 [ ] R1 [ ] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
 - [ ] X1
