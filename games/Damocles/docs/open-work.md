@@ -13,8 +13,9 @@ in ExpMem). The [comparison](comparison.md) with Mercenary 3
 is done, and `tools/m3map.py` maps Mercenary 3's patch sites onto Damocles (plan D0). The
 harness runs the opening and walk routes (D1), and the baseline is measured (D2, in
 [internals](internals.md#baseline-plan-d2-the-shipped-slave)). The slave steps B1..B4 are
-done ([internals](internals.md#the-performance-slave-plan-b)), and so is L1, the logic gate
-and the opening's pace ([internals](internals.md#the-logic-gate-plan-l1)). Next is P1.
+done ([internals](internals.md#the-performance-slave-plan-b)), and so are L1, the logic gate
+and the opening's pace ([internals](internals.md#the-logic-gate-plan-l1)), and P1, walking
+presentation frames ([internals](internals.md#presentation-frames-plan-p1)). Next is P2.
 
 ## Findings that shape the work
 
@@ -74,12 +75,12 @@ and the opening's pace ([internals](internals.md#the-logic-gate-plan-l1)). Next 
 
 ## To investigate before deciding
 
-- **Enclosed rooms** (P1). In Mercenary 3, while the room word (`$71CC`, here `$7B34`) is
-  not negative, the slave draws no presentation frames: only the native frame of each
-  logic pass is shown, so rooms drop to 12.5 fps. Skipped with it are the staging bitmap,
-  object, door and player interpolation (`_presentgate`, `_present`, `_stageclear`,
-  `_stagepublish`, `_objectdraw`, `_doorstage`, `_interpolateplayer`). The user
-  (30.11.2026): investigate why first; if it is a bug in Mercenary 3, fix it there too.
+- **Enclosed rooms** (P2). In Mercenary 3, while the room word (`$71CC`, here `$7B34`) is
+  not negative, the slave draws no presentation frames, so rooms drop to 12.5 fps. The
+  reason (P1): its `_present` has no room drawing and its interpolation skips the
+  room-local camera, a missing feature rather than a bug, so there is nothing to fix in
+  Mercenary 3's existing code. Damocles adds them in P2 (the user, 30.11.2026:
+  investigate why first; if it is a bug in Mercenary 3, fix it there too).
 
 ## To investigate
 

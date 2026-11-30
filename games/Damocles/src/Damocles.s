@@ -18,12 +18,13 @@
 
 SAVESIZE	= $1cd8				;one saved game
 STACKSIZE	= $1000				;bit 2: the supervisor stack
-EXPSIZE		= STACKSIZE			;ws_ExpMem, whole 4 KB pages
+RESTOREMEM	= $6000				;bits 4/14: _restore_ranges, 24,264 bytes
+EXPSIZE		= STACKSIZE+RESTOREMEM		;ws_ExpMem, whole 4 KB pages
 DELAYLINES	= 14063				;45 PAL fields: $50A24 on the A500
 ; Custom1 bits (Mercenary 3's numbers, docs/plan.md "Bits"). FIXES are on in both
 ; settings; Custom5 (Enhanced framerate) selects ACCEPTED.
 FIXES		= 1<<15
-ACCEPTED	= 1<<1|1<<2|1<<3|1<<15|1<<24
+ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<8|1<<14|1<<15|1<<24
 
 ;======================================================================
 
@@ -193,6 +194,7 @@ _Start						;A0 = resident loader
 		bsr.w	_CacheSafe
 		bsr.w	_Stack
 		bsr.w	_Gate
+		bsr.w	_presentinit
 
 	;68040 and up: four jsr targets through vectors at $c0-$cc
 		move.w	_attnflags+2(pc),d0
@@ -341,14 +343,14 @@ _Stack		btst	#2,_custom1+3(pc)
 
 ;----------------------------------------------------------------------
 ; Custom1 bit 3: the logic gate. The main-loop head $5953C (move.w $7E1A.w,d7 /
-; addq.w #2,d7) becomes jsr _LogicGate, which runs the two instructions itself.
+; addq.w #2,d7) becomes jsr _logicgate, which runs the two instructions itself.
 ; The NTSC Disk.1 counts 600 fields where the PAL one counts 500 ($5096A): its replay
 ; pace is the PAL one in real time.
 
 _Gate		btst	#3,_custom1+3(pc)
 		beq.s	.done
 		move.w	#$4eb9,$5953c
-		lea	_LogicGate(pc),a0
+		lea	_logicgate(pc),a0
 		move.l	a0,$5953e
 		cmp.w	#600,$5096c
 		bne.s	.done
@@ -361,8 +363,13 @@ _Gate		btst	#3,_custom1+3(pc)
 ; true count, which the game still clamps to 4..8 ticks. The first pass, also after
 ; another mode, keeps the native count. After Mercenary 3's _logicgate (L1).
 
-_LogicGate	movem.l	d0-d2/a0,-(sp)
-		bsr.w	_ReplayGate
+_logicgate	movem.l	d0-d2/a0,-(sp)
+		bsr.s	_gatepass
+		movem.l	(sp)+,d0-d2/a0
+		move.w	$7e1a.w,d7
+		addq.w	#2,d7
+		rts
+_gatepass	bsr.w	_replaygate		;uses d0-d2/a0
 		bne.s	.done
 		lea	_logicstamp(pc),a0
 		move.w	$7a8e.w,d0
@@ -389,10 +396,7 @@ _LogicGate	movem.l	d0-d2/a0,-(sp)
 		move.w	#1,2(a0)
 		bra.s	.done
 .other		clr.w	2(a0)
-.done		movem.l	(sp)+,d0-d2/a0
-		move.w	$7e1a.w,d7
-		addq.w	#2,d7
-		rts
+.done		rts
 
 ; Custom1 bit 24: the opening is recorded input replayed per pass ($7A0C). Its course
 ; does not depend on the pass lengths, but the clock at the landing does: in space it runs
@@ -402,7 +406,7 @@ _LogicGate	movem.l	d0-d2/a0,-(sp)
 ; passes go to the logic gate (surface flight at 4). Z clear when it paced the pass.
 PACESPACE	= 3<<16				;fields, 16.16
 
-_ReplayGate	lea	_replaystamp(pc),a0
+_replaygate	lea	_replaystamp(pc),a0
 		tst.w	$7a0c.w
 		beq.s	.no
 		btst	#0,_custom1(pc)
@@ -438,6 +442,681 @@ _ReplayGate	lea	_replaystamp(pc),a0
 .no		clr.w	4(a0)
 		moveq	#0,d0
 		rts
+
+;----------------------------------------------------------------------
+; Custom1 bits 4, 8 and 14: walking presentation frames (Mercenary 3's P1 with P4, S1 and
+; S2: docs/internals.md, "Presentation frames"). Logic passes stay native, four fields
+; apart. In the spare fields between them the slave redraws the view from saved state and
+; restores the state after it (_restore_ranges, in ExpMem after the stack). One delayed
+; camera timeline serves both: every frame, native or not, shows the player interpolated
+; between the last two passes at the fields since the pass began (sampled after the
+; publication's field wait), so the display runs one pass behind the logic.
+_presentinit	btst	#4,_custom1+3(pc)
+		beq.w	.done
+		move.w	#$4eb9,$5953c		;without the buffer or bit 14: the gate only
+		lea	_logicgate(pc),a0
+		move.l	a0,$5953e
+		btst	#6,_custom1+2(pc)
+		beq.w	.done
+		move.l	_expmem(pc),d0
+		beq.w	.done
+		add.l	#STACKSIZE,d0
+		lea	_restore_buffer(pc),a0
+		move.l	d0,(a0)
+		lea	_cliplimit(pc),a1
+		lea	_restore_slave(pc),a0
+		move.l	a1,(a0)
+		lea	_presentgate(pc),a0
+		move.l	a0,$5953e
+	;the publication $59A56: addq.w #1,$7AE8.w / move.w $5162C.l,d1 (ten bytes)
+		move.w	#$4eb9,$59a56
+		lea	_pubcount(pc),a0
+		move.l	a0,$59a58
+		move.l	#$4e714e71,$59a5c
+	;the walking path's view hooks: jsr, then a branch or nop word (0: none)
+		lea	_viewhooks(pc),a1
+.next		move.l	(a1)+,d0
+		beq.s	.geometry
+		movea.l	d0,a0
+		move.w	#$4eb9,(a0)+
+		move.w	(a1)+,d0
+		lea	_viewhooks(pc),a2
+		adda.w	d0,a2
+		move.l	a2,(a0)+
+		move.w	(a1)+,d0
+		beq.s	.next
+		move.w	d0,(a0)
+		bra.s	.next
+	;the object pass and the scene setup draw with the presented pose
+.geometry	lea	$52ce4,a0
+		lea	_viewobjects_call+2(pc),a1
+		lea	_viewobjects(pc),a2
+		lea	_objectnative(pc),a3
+		bsr.s	_viewhook
+		lea	$52b84,a0
+		lea	_viewscene_call+2(pc),a1
+		lea	_viewscene(pc),a2
+		lea	_viewscenechip(pc),a3
+		bsr.s	_viewhook
+.done		rts
+
+; a0 = routine, a1 = the operand of its _VIEWDRAW call, a2 = the wrapper, a3 = the native
+; entry for a routine still in chip memory (its first six bytes, then the rest)
+_viewhook	cmpi.w	#$4e75,(a0)
+		beq.s	.done
+		cmpi.w	#$4ef9,(a0)
+		bne.s	.chip
+		movea.l	2(a0),a3
+.chip		move.l	a3,(a1)
+		move.w	#$4ef9,(a0)+
+		move.l	a2,(a0)
+.done		rts
+_objectnative	clr.w	$7882.w
+		move.w	#$7fff,$7b42.w
+		jmp	$52cee
+_viewscenechip	tst.w	$7aaa.w
+		beq.s	.zero
+		jmp	$52b8a
+.zero		jmp	$52b9a
+
+; The walking path $59670..$5979F: the sky heading and camera (Mercenary 3's $5A40A), the
+; collision call, the camera after a collision rollback, and the object pass at the end
+; (Mercenary 3 hooks the jsr $509F2 after it, which Damocles doesn't have).
+_viewhooks	dc.l	$59670
+		dc.w	_nativewalk-_viewhooks,$6000+($59692-($59670+8))
+		dc.l	$5973c
+		dc.w	_nativecollision-_viewhooks,$4e71
+		dc.l	$59774
+		dc.w	_rollbackcamera-_viewhooks,$4e71
+		dc.l	$59798
+		dc.w	_endwalk-_viewhooks,$4e71
+		dc.l	$56358
+		dc.w	_collisiontail-_viewhooks,0
+		dc.l	0
+
+_viewalpha	dc.w	0
+_viewready	dc.w	0
+_staged		dc.w	0			;the camera is a staged pose's
+_viewpose	dcb.l	14,0			;pose $7AAE, navigation $799A, room $79A8
+_collisiononly	dc.w	0
+_drawcollision	dc.w	0
+
+_viewtime	move.w	$516cc,d6
+		sub.w	_pstate(pc),d6
+		move.w	_pstate+4(pc),d7
+		cmp.w	d7,d6
+		bls.s	.clamped
+		move.w	d7,d6
+.clamped	lea	_viewalpha(pc),a0
+		move.w	d6,(a0)
+		rts
+
+; Stage the player, derive the camera, then put the committed pose back before
+; returning to the game. d6/d7 is the alpha frozen at the publication. Without
+; presentations in this pass's wait (_pstate+10), or when the pass took its whole length
+; (alpha = ticks), the frame shows the committed pose: only remember it, and leave the
+; committed camera in place (_staged clear). Staging alone would delay the view and add
+; no frame (a machine whose passes take four fields or more).
+_viewcamera	lea	_staged(pc),a0
+		clr.w	(a0)
+		move.w	_pstate+10(pc),d6
+		beq.w	_rememberview
+		move.w	_viewalpha(pc),d6
+		cmp.w	_pstate+4(pc),d6
+		bne.s	.stage
+		bra.w	_rememberview
+.stage		move.w	#1,(a0)
+		movem.l	$7aae.w,d0-d7
+		movem.l	d0-d7,-(sp)
+		movem.l	$799a.w,d0-d2
+		movem.l	d0-d2,-(sp)
+		movem.l	$79a8.w,d0-d2
+		movem.l	d0-d2,-(sp)
+		move.w	_viewalpha(pc),d6
+		move.w	_pstate+4(pc),d7
+		bsr.w	_interpolateplayer
+		bsr.w	_rememberview
+		bsr.s	_deriveview
+		movem.l	(sp)+,d0-d2
+		movem.l	d0-d2,$79a8.w
+		movem.l	(sp)+,d0-d2
+		movem.l	d0-d2,$799a.w
+		movem.l	(sp)+,d0-d7
+		movem.l	d0-d7,$7aae.w
+		rts
+
+; The camera inputs from the pose, as the main loop derives them ($593F6, $59670, $59010).
+_deriveview	cmpi.w	#2,$7aae.w
+		beq.s	.space
+		tst.w	$7aae.w
+		bne.s	.camera
+		move.w	$7aba.w,d1
+		asr.w	#2,d1
+		addi.w	#256,d1
+		andi.w	#$3ff,d1
+		move.w	d1,$7a22.w
+		move.w	d1,$42c70
+		move.w	$7ab2.w,d0
+		asr.w	#2,d0
+		andi.w	#$3ff,d0
+		move.w	d0,$7a1e.w
+.camera		jsr	$58ffc
+		jsr	$59106
+		jsr	$55d9c
+		move.w	$7a1e.w,d0
+		movea.l	$7aa6.w,a1
+		add.w	$62ea(a1),d0
+		andi.w	#$3ff,d0
+		move.w	d0,$42c6c
+		rts
+.space		jsr	$59010
+		jsr	$55d9c
+		jmp	$42d14			;the space rotation matrix
+
+_nativewalk	lea	_drawcollision(pc),a0
+		clr.w	(a0)
+		lea	_staged(pc),a0
+		clr.w	(a0)
+		lea	_viewready(pc),a0
+		move.w	#1,(a0)
+		bra.w	_deriveview
+
+; The publication has finished its field wait: sample the alpha once here, so crossing a
+; field while the camera is prepared cannot change the interval.
+_publishedview	move.w	sr,-(sp)
+		movem.l	d0-d7/a0-a6,-(sp)
+		move.w	_viewready(pc),d0
+		beq.s	.done
+		bsr.w	_viewtime
+		move.w	_inpresent(pc),d0
+		beq.s	.native
+		bsr.w	_interpolateplayer
+		bsr.w	_rememberview
+		bsr.w	_deriveview
+		bra.s	.done
+.native		bsr.w	_viewcamera
+.done		movem.l	(sp)+,d0-d7/a0-a6
+		move.w	(sp)+,ccr
+		rts
+_rollbackcamera	bra.w	_viewcamera
+
+; In place of bsr.w $52CE4 / bra.w $5953C: the object pass, then the committed camera
+; for the next pass's logic.
+_endwalk	jsr	$52ce4
+		lea	_viewready(pc),a0
+		clr.w	(a0)
+		move.w	_staged(pc),d0
+		beq.s	.committed
+		bsr.w	_deriveview
+.committed	addq.l	#4,sp
+		jmp	$5953c
+
+; The collision routine $55F2E draws the buildings it tests ($56352): decide with the
+; committed camera, draw with the presented one.
+_nativecollision
+		lea	_drawcollision(pc),a0
+		clr.w	(a0)
+		move.w	_staged(pc),d0
+		beq.s	.committed
+		bsr.w	_deriveview
+.committed	lea	_collisiononly(pc),a0
+		move.w	#1,(a0)
+		jsr	$55f2e
+		lea	_collisiononly(pc),a0
+		clr.w	(a0)
+		bsr.w	_viewcamera
+		bsr.s	_drawbuildings
+		move.b	$794a.w,d0
+		rts
+; Over cmpi.w #$8000,d3 / beq.s (rts) at $56358; the loop's back edge enters at $56356.
+_collisiontail	addq.l	#4,sp
+		move.w	_collisiononly(pc),d0
+		bne.s	.done
+		cmpi.w	#-32768,d3
+		beq.s	.return
+		jmp	$5635e
+.done		lea	_drawcollision(pc),a0
+		move.w	#1,(a0)
+.return		rts
+_drawbuildings	move.w	_drawcollision(pc),d0
+		beq.s	.done
+		jmp	$56352
+.done		rts
+
+; Model and secondary-view code reads the live pose: give it the camera's world,
+; navigation and room-local pose, restored before the game's logic runs.
+_rememberview	lea	_viewpose(pc),a0
+		movem.l	$7aae.w,d0-d7
+		movem.l	d0-d7,(a0)
+		movem.l	$799a.w,d0-d2
+		movem.l	d0-d2,32(a0)
+		movem.l	$79a8.w,d0-d2
+		movem.l	d0-d2,44(a0)
+		lea	_viewready(pc),a0
+		move.w	#1,(a0)
+		rts
+
+_VIEWDRAW	MACRO
+		suba.w	#56,sp
+		move.w	sr,-(sp)
+		movem.l	d0-d7/a0-a1,-(sp)
+		lea	42(sp),a1
+		movem.l	$7aae.w,d0-d7
+		movem.l	d0-d7,(a1)
+		movem.l	$799a.w,d0-d2
+		movem.l	d0-d2,32(a1)
+		movem.l	$79a8.w,d0-d2
+		movem.l	d0-d2,44(a1)
+		move.w	_viewready(pc),d0
+		beq.s	.native
+		lea	_viewpose(pc),a0
+		movem.l	(a0),d0-d7
+		movem.l	d0-d7,$7aae.w
+		movem.l	32(a0),d0-d2
+		movem.l	d0-d2,$799a.w
+		movem.l	44(a0),d0-d2
+		movem.l	d0-d2,$79a8.w
+.native		movem.l	(sp)+,d0-d7/a0-a1
+		move.w	(sp)+,ccr
+\1		jsr	0
+		move.w	sr,-(sp)
+		movem.l	d0-d7/a0,-(sp)
+		lea	38(sp),a0
+		movem.l	(a0),d0-d7
+		movem.l	d0-d7,$7aae.w
+		movem.l	32(a0),d0-d2
+		movem.l	d0-d2,$799a.w
+		movem.l	44(a0),d0-d2
+		movem.l	d0-d2,$79a8.w
+		movem.l	(sp)+,d0-d7/a0
+		move.w	(sp)+,ccr
+		adda.w	#56,sp
+		rts
+		ENDM
+_viewobjects	_VIEWDRAW _viewobjects_call
+_viewscene	_VIEWDRAW _viewscene_call
+
+; The presented pose: the last pass's pose ($7AAE: mode, X, Y, Z longs, the angles at
+; +16..+20, the floor and model words at +22/+24) moved back toward the one before it
+; (_previous) by d6 - d7 of d7 fields. Mode, floor or model changes, rooms ($7B34 not
+; negative) and jumps (a height change over 1,024, a horizontal one over 16,383) snap.
+_interpolateplayer
+		move.w	_pstate+2(pc),d0
+		beq.w	.done
+		tst.w	$7b34.w
+		bpl.w	.done
+		lea	_previous(pc),a0
+		lea	$7aae.w,a1
+		move.l	(a1),d0
+		cmp.l	(a0),d0
+		bne.w	.done
+		move.l	22(a1),d0
+		cmp.l	22(a0),d0
+		bne.w	.done
+		move.l	24(a1),d0
+		cmp.l	24(a0),d0
+		bne.w	.done
+		sub.w	d7,d6
+		cmpi.w	#1,(a1)
+		bne.s	.vehicle
+		move.l	8(a1),d0
+		sub.l	8(a0),d0
+		bpl.s	.height
+		neg.l	d0
+.height		cmpi.l	#1024,d0
+		bgt.w	.done
+		move.l	#16383,d3
+		bra.s	.limit
+.vehicle	btst	#4,_custom1+2(pc)
+		beq.w	.done
+		move.l	#VEHICLELIMIT,d3
+.limit		moveq	#2,d5
+		moveq	#4,d4
+.validate	move.l	(a1,d4.w),d0
+		sub.l	(a0,d4.w),d0
+		asl.l	#4,d0
+		asr.l	#4,d0
+		cmp.l	d3,d0
+		bgt.w	.done
+		neg.l	d0
+		cmp.l	d3,d0
+		bgt.w	.done
+		addq.w	#4,d4
+		dbra	d5,.validate
+		moveq	#2,d5
+		moveq	#4,d4
+.position	move.l	(a1,d4.w),d0
+		sub.l	(a0,d4.w),d0
+		bsr.w	_scalelong
+		add.l	d0,(a1,d4.w)
+		cmpi.w	#1,(a1)
+		bne.s	.spaceposition
+		btst	#0,_custom1+1(pc)	;bit 16 (P2): the room-local XYZ words
+		beq.s	.next
+		lea	$79a4.w,a2
+		add.w	d0,(a2,d4.w)
+		bra.s	.next
+.spaceposition	cmpi.w	#2,(a1)
+		bne.s	.next
+		lea	$7996.w,a2		;space: the navigation pose too
+		add.l	d0,(a2,d4.w)
+.next		addq.w	#4,d4
+		dbra	d5,.position
+		moveq	#2,d5
+.angle		move.w	(a1,d4.w),d0
+		sub.w	(a0,d4.w),d0
+		addi.w	#$200,d0
+		andi.w	#$3ff,d0
+		subi.w	#$200,d0
+		muls.w	d6,d0
+		divs.w	d7,d0
+		add.w	d0,(a1,d4.w)
+		andi.w	#$3ff,(a1,d4.w)
+		addq.w	#2,d4
+		dbra	d5,.angle
+.done		rts
+
+VEHICLELIMIT	= $ffffff
+
+; d0.l = d0.l * d6.w / d7.w, truncated toward zero. |d0| < 2^27, |d6| <= d7, 0 < d7 <= 8.
+_scalelong	movem.l	d1-d3,-(sp)
+		moveq	#0,d3
+		tst.l	d0
+		bpl.s	.positive
+		neg.l	d0
+		not.w	d3
+.positive	move.w	d6,d1
+		bpl.s	.factor
+		neg.w	d1
+		not.w	d3
+.factor		move.l	d0,d2
+		swap	d2
+		mulu.w	d1,d2
+		mulu.w	d1,d0
+		swap	d2
+		clr.w	d2
+		add.l	d2,d0
+		move.l	d0,d2
+		clr.w	d2
+		swap	d2
+		divu.w	d7,d2
+		move.w	d2,d1
+		move.w	d0,d2
+		divu.w	d7,d2
+		swap	d1
+		move.w	d2,d1
+		move.l	d1,d0
+		tst.w	d3
+		beq.s	.done
+		neg.l	d0
+.done		movem.l	(sp)+,d1-d3
+		rts
+
+; The head of each pass in place of _logicgate. Walking passes ($7AAE = $7A8E = 1, not a
+; replay) start four fields apart; while waiting, a presentation is drawn when there is
+; time for one (with one field left only if the last one fitted a field) and the player
+; is outside ($7B34 negative). Other passes go to the logic gate.
+_presentgate	move.w	sr,-(sp)
+		movem.l	d0-d7/a0-a6,-(sp)
+		lea	_viewready(pc),a0
+		clr.w	(a0)
+		lea	_pstate(pc),a5
+		clr.w	10(a5)
+		move.w	#4,8(a5)
+		move.w	$7aae.w,d0
+		cmp.w	$7a8e.w,d0
+		bne.w	.other
+		cmpi.w	#1,d0
+		bne.w	.other
+		tst.w	$7a0c.w
+		bne.w	.other
+		cmp.w	_previous(pc),d0
+		bne.s	.first
+		tst.w	2(a5)
+		beq.s	.first
+.check		move.w	$516cc,d0
+		sub.w	(a5),d0
+		cmp.w	8(a5),d0
+		bhs.s	.ready
+		addq.w	#1,d0
+		cmp.w	8(a5),d0
+		bne.s	.screen
+		cmpi.w	#1,6(a5)
+		bhi.s	.waitfield
+.screen		tst.w	$7b34.w
+		bmi.s	.render
+.waitfield	move.w	$516cc,d0
+.wait		cmp.w	$516cc,d0
+		beq.s	.wait
+		bra.s	.check
+.render		move.w	$516cc,-(sp)
+		bsr.w	_present
+		lea	_pstate(pc),a5
+		move.w	$516cc,d0
+		sub.w	(sp)+,d0
+		move.w	d0,6(a5)
+		move.w	#1,10(a5)
+		bra.s	.check
+.first		move.w	$5162e,d0
+		bra.s	.accept
+.ready		move.w	d0,$5162e
+.accept		move.w	$516cc,(a5)
+		move.w	#1,2(a5)
+		lea	_logicstamp(pc),a0
+		clr.w	2(a0)
+		cmpi.w	#4,d0
+		bge.s	.minok
+		moveq	#4,d0
+.minok		cmpi.w	#8,d0
+		ble.s	.maxok
+		moveq	#8,d0
+.maxok		move.w	d0,4(a5)
+		lea	$7aae.w,a0
+		lea	_previous(pc),a1
+		movem.l	(a0),d0-d7
+		movem.l	d0-d7,(a1)
+		bra.s	.done
+.other		bsr.w	_gatepass
+		lea	_pstate(pc),a5
+		clr.w	2(a5)
+.done		movem.l	(sp)+,d0-d7/a0-a6
+		move.w	(sp)+,ccr
+		move.w	$7e1a.w,d7
+		addq.w	#2,d7
+		rts
+
+_pstate		dc.w	0,0,4,2,4,0		;stamp, valid, ticks, last cost, pass fields, presented
+_previous	dcb.l	8,0			;the pose block $7AAE of the last pass
+
+; The pass counter $7AE8 counts logic passes only; VERIFY counts publications.
+		IFD VERIFY
+		dc.b	'DMPUB001'
+_presentcount	dc.w	0
+		ENDC
+_inpresent	dc.w	0
+_pubcount	move.l	a0,-(sp)
+		lea	_inpresent(pc),a0
+		IFD VERIFY
+		addq.w	#1,-2(a0)
+		ENDC
+		tst.w	(a0)
+		bne.s	.presentation
+		addq.w	#1,$7ae8.w
+.presentation	move.l	(sp)+,a0
+		bsr.w	_publishedview
+		move.w	$5162c,d1
+		rts
+
+; The walking path's drawing ($59670..$5979B) from the staged pose: camera, sights,
+; publication, clear, palette, scene, the collision routine's buildings, the objects.
+_present
+		IFD VERIFY
+		bsr.w	_verify_before
+		ENDC
+		bsr.w	_savepresent
+		lea	_inpresent(pc),a0
+		move.w	#1,(a0)
+		lea	_viewready(pc),a0
+		move.w	#1,(a0)
+		jsr	$58ffc
+		move.w	$7a1e.w,d0
+		movea.l	$7aa6.w,a1
+		add.w	$62ea(a1),d0
+		andi.w	#$3ff,d0
+		move.w	d0,$42c6c
+		jsr	$59106
+		jsr	$55d9c
+		jsr	$511ee			;the sights
+		jsr	$599d0			;the publication
+		jsr	$59db8			;clear
+		jsr	$42d14
+		jsr	$42d18
+		movea.l	$7c18.w,a0
+		move.w	$7c86.w,$10(a0)
+		move.w	$7a1a.w,d0
+		tst.w	$78a6.w
+		beq.s	.palette
+		move.w	$7c88.w,d0
+.palette	move.w	d0,$20(a0)
+		move.w	$7aee.w,$1c(a0)
+		move.w	#$ca8,$1e(a0)
+		move.w	#$864,$1a(a0)
+		jsr	$4ff40
+		jsr	$52b84			;the scene setup
+		bsr.w	_drawbuildings
+		jsr	$545ec
+		jsr	$56420
+		jsr	$52ce4			;the objects
+		lea	_viewready(pc),a0
+		clr.w	(a0)
+		bsr.w	_restorepresent
+		lea	_inpresent(pc),a0
+		clr.w	(a0)
+		IFD VERIFY
+		bsr.w	_verify_after
+		ENDC
+		rts
+
+_savepresent	lea	_restore_ranges(pc),a2
+		movea.l	_restore_buffer(pc),a1
+.next		move.l	(a2)+,d0
+		beq.s	.done
+		movea.l	d0,a0
+		move.w	(a2)+,d0
+		btst	#0,_custom1+2(pc)
+		beq.s	.words
+		bsr.s	_copylongs
+		bra.s	.next
+.words		move.w	(a0)+,(a1)+
+		dbra	d0,.words
+		bra.s	.next
+.done		rts
+_restorepresent	lea	_restore_ranges(pc),a2
+		movea.l	_restore_buffer(pc),a0
+.next		move.l	(a2)+,d0
+		beq.s	.done
+		movea.l	d0,a1
+		move.w	(a2)+,d0
+		btst	#0,_custom1+2(pc)
+		beq.s	.words
+		bsr.s	_copylongs
+		bra.s	.next
+.words		move.w	(a0)+,(a1)+
+		dbra	d0,.words
+		bra.s	.next
+.done		rts
+
+; Bit 8: range lengths are words minus one; 32 bytes a loop, then longs and a last word.
+; The gate saves every register used here.
+_copylongs	addq.w	#1,d0
+		move.w	d0,d1
+		lsr.w	#4,d0
+		beq.s	.pairs
+		subq.w	#1,d0
+.bulk		movem.l	(a0)+,d2-d7/a3-a4
+		movem.l	d2-d7/a3-a4,(a1)
+		lea	32(a1),a1
+		dbra	d0,.bulk
+.pairs		move.w	d1,d0
+		andi.w	#15,d0
+		lsr.w	#1,d0
+		beq.s	.tail
+		subq.w	#1,d0
+.loop		move.l	(a0)+,(a1)+
+		dbra	d0,.loop
+.tail		btst	#0,d1
+		beq.s	.done
+		move.w	(a0)+,(a1)+
+.done		rts
+
+		IFD VERIFY
+_verify_before	nop
+		rts
+		dc.b	'DMBEFORE'
+_verify_after	nop
+		rts
+		dc.b	'DMAFTER!'
+		ENDC
+
+; What the walking path's drawing stores (tools/write_audit.py --window over the walk
+; route), whole for the scratch $340..$5F3F as in Mercenary 3, merged over gaps without
+; live state, and the pose blocks the interpolation stages. Live and not restored: the
+; display pointers ($42C00, $7C16..$7C1B), the copper lists' colours ($8ED4..$8F97), the
+; bitmaps, the stack and what the interrupts write (write_audit.py --irq: the clock
+; $793C, $787A, $7886, $7B98..$7BA3, $7BE6, $7BF6, $62EA..$6369).
+_restore_ranges
+		dc.l	$c0
+		dc.w	$7			;$000c0..$000cf
+		dc.l	$340
+		dc.w	$2dff			;$00340..$05f3f
+		dc.l	$7882
+		dc.w	$0			;$07882..$07883
+		dc.l	$797e
+		dc.w	$1f			;$0797e..$079bd
+		dc.l	$79f0
+		dc.w	$2f			;$079f0..$07a4f
+		dc.l	$7a8e
+		dc.w	$61			;$07a8e..$07b51
+		dc.l	$7b86
+		dc.w	$5			;$07b86..$07b91
+		dc.l	$7be2
+		dc.w	$0			;$07be2..$07be3
+		dc.l	$7c86
+		dc.w	$0			;$07c86..$07c87
+		dc.l	$b21c
+		dc.w	$0			;$0b21c..$0b21d
+		dc.l	$c988
+		dc.w	$1b			;$0c988..$0c9bf
+		dc.l	$cd34
+		dc.w	$0			;$0cd34..$0cd35
+		dc.l	$3e414
+		dc.w	$b			;$3e414..$3e42b
+		dc.l	$42c04
+		dc.w	$38			;$42c04..$42c75
+		dc.l	$459ba
+		dc.w	$7			;$459ba..$459c9
+		dc.l	$4f072
+		dc.w	$a			;$4f072..$4f087
+		dc.l	$4f316
+		dc.w	$4			;$4f316..$4f31f
+		dc.l	$4f364
+		dc.w	$1			;$4f364..$4f367
+		dc.l	$5162c
+		dc.w	$1			;$5162c..$5162f
+		dc.l	$52caa
+		dc.w	$1			;$52caa..$52cad
+		dc.l	$52fd0
+		dc.w	$8			;$52fd0..$52fe1
+		dc.l	$53a8e
+		dc.w	$4			;$53a8e..$53a97
+		dc.l	$53cb0
+		dc.w	$1			;$53cb0..$53cb3
+		dc.l	$5b2e4
+		dc.w	$b			;$5b2e4..$5b2fb
+_restore_slave	dc.l	0			;_cliplimit.._octant (B2), set at install
+		dc.w	3
+		dc.l	0
+_restore_buffer	dc.l	0
 
 ;----------------------------------------------------------------------
 ; Custom1 bit 1, AGA: 64-bit bitplane fetch. The game's two copper lists that set the

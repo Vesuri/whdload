@@ -23,14 +23,14 @@ from amigaxdev.input import Input
 import addresses as A
 import routes
 from fps import prepare_route, run_route
-from route_runtime import (deadline, delta, long, output_path, session, signed32, timeouts,
-                           word)
+from route_runtime import (deadline, delta, frames, long, output_path, session, signed32,
+                           timeouts, word)
 
 
 def read(g):
     return dict(x=signed32(long(g, A.X)), y=signed32(long(g, A.Y)), z=signed32(long(g, A.Z)),
                 heading=word(g, A.ANGLES[2]), clock=signed32(long(g, A.CLOCK)),
-                frames=word(g, A.PASSES), vertb=word(g, A.VERTB), mode=word(g, A.MODE),
+                frames=frames(g), passes=word(g, A.PASSES), vertb=word(g, A.VERTB), mode=word(g, A.MODE),
                 dt=word(g, A.ELAPSED))
 
 

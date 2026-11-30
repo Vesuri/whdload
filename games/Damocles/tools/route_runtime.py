@@ -92,8 +92,27 @@ def long(g, address):
     return values(g, address, 1, 'w')[0]
 
 
+def frames(g):
+    """Published frames: VERIFY's publication counter with presentations (P1), else the
+    pass counter $7AE8, which then counts logic passes only."""
+    return word(g, getattr(g, 'publication_counter', A.PASSES))
+
+
+def find_publication_counter(g):
+    """P1's publication hook at $59A56 (jsr _pubcount) has 'DMPUB001' and the VERIFY
+    counter just before _inpresent; never guess from the CPU type."""
+    if word(g, A.FRAME) != 0x4eb9:
+        return
+    target = long(g, A.FRAME + 2)
+    if word(g, target) != 0x2f08 or word(g, target + 2) != 0x41fa:
+        raise RuntimeError('unrecognized publication hook')
+    signature = b''.join(word(g, target - 12 + i).to_bytes(2, 'big') for i in range(0, 8, 2))
+    if signature == b'DMPUB001':
+        g.publication_counter = target - 4
+
+
 def snapshot(g):
-    return dict(frames=word(g, A.PASSES), vertb=word(g, A.VERTB),
+    return dict(frames=frames(g), vertb=word(g, A.VERTB),
                 stamp=word(g, A.STAMP), dt=word(g, A.ELAPSED))
 
 
@@ -208,6 +227,7 @@ def session(boot_timeout):
             g.cmd(f'break *{A.ENTRY:#x}')
             at_breakpoint(g, A.ENTRY, boot_timeout)
             g.cmd('delete')
+            find_publication_counter(g)
             anchor_state = snapshot(g)
         print(f'anchored at the entry ${A.ENTRY:X}', flush=True)
         run_dir = Path(server.run_dir)
@@ -221,7 +241,9 @@ def session(boot_timeout):
                     emulator_sha256=sha256(os.environ['FSUAE']),
                     whdload_sha256=sha256(os.environ['WHDLOAD_BINARY']),
                     machine=settings, anchor=f'{A.ENTRY:#x}', anchor_state=anchor_state,
-                    field_rate=field_rate(), boot_timeout=boot_timeout)
+                    field_rate=field_rate(), boot_timeout=boot_timeout,
+                    frame_counter=('publications (VERIFY)' if hasattr(g, 'publication_counter')
+                                   else 'logic passes ($7AE8)'))
         g.run_dir = run_dir
         yield g, meta
     finally:

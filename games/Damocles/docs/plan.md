@@ -141,7 +141,7 @@ supervisor stack at the end of the ExpMem block (operands `$59486`, `$5949A`, `$
 ### L. Native world speed
 
 **L1. Logic gate** ✓ (bits 3 and 24, Mercenary 3's L1 and P3's replay pacing:
-`_LogicGate`, `_ReplayGate`). A six-byte `jsr _LogicGate` replaces the head `$5953C`
+`_logicgate`, `_replaygate`). A six-byte `jsr _logicgate` replaces the head `$5953C`
 (`move.w $7E1A.w,d7` / `addq.w #2,d7`), and the gate runs those two instructions itself.
 In walking mode, and in vehicles and space while the live mode matches, passes start at
 least four fields apart, with the true count in `$5162E`. Replayed space passes are paced
@@ -153,32 +153,29 @@ seconds (the shipped slave: 3,000). Options off are unchanged.
 
 ### P. Presentation frames
 
-**P1. Walking presentation frames with interpolation** (bits 4, 8 and 14; Mercenary 3's
+**P1. Walking presentation frames with interpolation** ✓ (bits 4, 8 and 14; Mercenary 3's
 P1 with P4, S1 and S2: `_presentgate`, `_present`, `_interpolateplayer`, `_pubcount`,
-`_publishedview`, `_rememberview`, `_restore_ranges`, `_restore_projection`). Logic passes
-stay native. Between them the slave draws and publishes presentation frames from the
-saved state, with one alpha after the publication wait and the display one pass behind,
-and the restore buffer in ExpMem, copied in bulk. It also brings over:
-- the admission rule: with one field left, redraw only if the last presentation fitted a
-  field;
-- the sights (`$511EE`) drawn before every publication, and the collision routine's
-  drawing tail (`$56352`, hook `$56358`) drawn without its decisions;
-- the publication counter split (`$59A56`: `addq.w #1,$7AE8.w` / `move.w $5162C.l,d1`).
-
-The restore set comes from a ported `write_audit.py` over Damocles' routes, not from
-Mercenary 3's list. The scratch runs to `$5F3F` and the in-image buffers sit at
-`$83DC..$B21C`, so the set is larger than Mercenary 3's 17,912 bytes. Exclude display
-state and live interrupt updates (the clock digits and sound state; find Damocles' own).
-- Enclosed rooms (`$7B34`): Mercenary 3 skips presentations there and draws them at
-  12.5 fps, with no recorded reason (its open-work "To investigate"). Find the reason
-  here first (user: if it is a bug in Mercenary 3, fix it there too). Without one, draw
-  presentation frames in rooms too, with the restore hash passing there.
-- Check: restore hashes over the walk and building routes, world speed, the opening replay
-  (still drawn natively until P3), options off, and play: smooth turning and stops in
-  per-field screenshots. Measure on the routine machines.
+`_publishedview`, `_viewcamera`, `_rememberview`, `_restore_ranges`). Walking logic passes
+stay native; in the spare fields the slave draws and publishes presentation frames from
+the saved state (the admission rule, the sights, the collision routine's buildings, the
+publication counter split), on one delayed camera timeline with the native frames, and
+restores 24,264 bytes from ExpMem. Adapted: Mercenary 3's `_endwalk` hooks a `jsr $509F2`
+Damocles doesn't have, so it takes over `$59798`; replays and the other modes go to the
+L1 gate; and native frames are staged only when presentations ran in the pass's wait
+(staging alone cost the 030 a frame in 106). New tools: `write_audit.py --window` and
+`--irq` (the restore set), `presentation_check.py`; `fps.py` counts VERIFY's publications.
+Measured ([internals](internals.md#presentation-frames-plan-p1)): `a1200-060` 12.5 → 50 fps,
+no change on the routine machines (no spare field yet; the 68040's passes leave one), 374
+restores pass, world speed and the opening are unchanged.
+- Enclosed rooms (`$7B34` not negative) keep the native path: Mercenary 3's `_present` has
+  no room drawing (the room renderer `$5A974`) and its interpolation skips the room-local
+  camera, so the reason is a missing feature, not a bug. Moved to P2.
 
 **P2. Room-local camera and doors** (bits 16 and 21, Mercenary 3's P5 and P6). The room
-renderer is `$5A988` and its local XYZ are `$79A8`/`$79AC`/`$79B0`. The door tick is
+renderer is `$5A988` and its local XYZ are `$79A8`/`$79AC`/`$79B0`. Also presentation
+frames in enclosed rooms (from P1: `_present` through the room path, `$596AC..$596CE` and
+`$5A974`, with the restore hash passing there). A building route is needed first: walking
+ahead from the landing stops at the spaceport tower's wall; a room is entered at `$5A604`. The door tick is
 `$5AC74`. Its vertex arrays have 256 entries here (X from `$1640`, Z from `$1A40`), so
 Mercenary 3's `DOORBYTES` (`$1640..$1AEF`) becomes about `$1640..$1E3F`. Confirm the
 layout first.
@@ -284,6 +281,6 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 - [x] D0 [x] D1 [x] D2
 - [x] B1 [x] B2 [x] B3 [x] B4
 - [x] L1
-- [ ] P1 [ ] P2 [ ] P3 [ ] P4 [ ] P5
+- [x] P1 [ ] P2 [ ] P3 [ ] P4 [ ] P5
 - [ ] M1 [ ] M2 [ ] R1 [ ] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
 - [ ] X1

@@ -88,7 +88,22 @@ KEEP_TRACE=1 OPENING=1000-1500 python3 tools/route_profile.py tmp/prof/o1  # ope
 python3 tools/bus_audit.py tmp/prof/walk           # where the CPU's chip-bus time goes
 python3 tools/write_audit.py tmp/prof/walk         # stores into the code area
 python3 tools/write_audit.py --static              # absolute stores no traced route ran
+python3 tools/write_audit.py --window tmp/prof/walk  # what the walking path's drawing stores
+python3 tools/write_audit.py --irq tmp/prof/walk     # what the interrupt handlers store
 ```
+
+With presentations (VERIFY, `Custom1` bits 4 and 14), `fps.py` and `sim_speed.py` count
+publications through VERIFY's counter (found at the entry behind the `jsr` at `$59A56`;
+`frame_counter` in the result says which), as `$7AE8` then counts logic passes only.
+`presentation_check.py` hashes chip memory before and after every presentation of a route
+and fails on any byte the restore set missed:
+
+```sh
+SLAVE=tmp/build/verify/Damocles.Slave WHD_ARGS="CUSTOM5=0 CUSTOM1=16826648 CACHE" \
+  AMIGA_SETUP=a1200-060 ROUTE=walk python3 tools/presentation_check.py tmp/p1/check.json
+```
+
+The `a1200-060` is the only emulated machine with spare fields before the speed steps.
 
 The traced write audits add their executed instruction bytes to `tmp/prof/executed.json`,
 which `--static` uses to tell code from data.

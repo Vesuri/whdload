@@ -4,6 +4,8 @@
   KEEP_TRACE=1 ROUTE=walk python3 tools/route_profile.py tmp/prof/walk
   python3 tools/write_audit.py tmp/prof/walk [more trace directories...]
   python3 tools/write_audit.py --static
+  python3 tools/write_audit.py --window [START END] tmp/prof/walk [more...]
+  python3 tools/write_audit.py --irq tmp/prof/walk [more...]
 
 Traced: reads the chunk-*.bin traces, decodes every executed game instruction with
 capstone from the trace's chip snapshot and evaluates its destination from the recorded
@@ -19,6 +21,13 @@ bytes no route executed is data kept inside the code area.
 destination is an absolute address in the code area, executed or not, listing those that
 store into executed instruction bytes. Stores through an address register are only in the
 traced list.
+
+--window: every chip store the main program (SR interrupt mask 2 or less; the handlers run at 3 and up) makes
+while a pass draws, from the first instruction at START to the next at END (default the
+walking path's drawing, $59670..$5979C: what a presentation frame redraws), by range and
+writer. P1's restore set (src/Damocles.s, _restore_ranges) comes from it. --irq: every
+store by the interrupt handlers (mask 3 and up) over the whole trace, live state the
+restore set must leave alone.
 """
 import collections
 import json
@@ -155,6 +164,68 @@ def traced(dirs):
         print('unhandled:', ', '.join(f'{pc:05x} {m} x{n}' for (pc, m), n in unsupported.most_common(10)))
 
 
+DRAW = (0x59670, 0x5979c)
+
+
+def window(dirs, start, end, irq=False):
+    md = decoder()
+    decoded, sites, unsupported = {}, collections.defaultdict(set), collections.Counter()
+    nfields = windows = 0
+    for d in dirs:
+        chunks = sorted(p for p in Path(d).glob('chunk-*.bin'))
+        if not chunks:
+            raise SystemExit(f'{d}: no kept traces (KEEP_TRACE=1)')
+        inside = False
+        for path in chunks:
+            t = barto.load(str(path))
+            for f in t.fields:
+                nfields += 1
+                for pc, _, regs in t.instructions(f):
+                    if pc == start:
+                        inside, windows = True, windows + 1
+                    elif pc == end:
+                        inside = False
+                    if pc is None or pc == 0x7fffffff:
+                        continue
+                    if irq != ((regs[16] >> 8) & 7 > 2) or not (inside or irq):
+                        continue
+                    if not A.IMAGE <= pc < A.IMAGE_END:
+                        continue
+                    ins = decoded.get(pc)
+                    if ins is None:
+                        ins = decoded[pc] = next(md.disasm(t.chip[pc:pc + 22], pc), None)
+                        assert ins, f'undecodable executed instruction at {pc:#x}'
+                    found = store(ins)
+                    if not found:
+                        continue
+                    width, dest_op = found
+                    op = ins.mnemonic.split('.')[0]
+                    if op == 'movem':
+                        width *= int.from_bytes(t.chip[pc + 2:pc + 4], 'big').bit_count()
+                    try:
+                        dest = ea(dest_op, regs, width)
+                    except ValueError:
+                        unsupported[(pc, ins.mnemonic)] += 1
+                        continue
+                    ops = ins.operands
+                    if (len(ops) == 2 and ops[0].type == M68K_OP_MEM and ops[0].address_mode == 5
+                            and dest_op.address_mode == 5 and ops[0].reg == dest_op.reg):
+                        dest -= max(width, 2) if dest_op.reg == 16 else width
+                    dest &= 0xffffff
+                    span = range(dest, dest + 2 * width, 2) if op == 'movep' else range(dest, dest + width)
+                    sites[pc].update(b for b in span if b < 0x200000)
+            print(f'{path}: {len(decoded)} instructions decoded', file=sys.stderr)
+    print(f'{nfields} traced fields, ' + ('interrupt handlers (mask 3 and up), every field.' if irq
+          else f'{windows} drawing windows ${start:05X}..${end:05X}.'))
+    allb = set().union(*sites.values()) if sites else set()
+    for a, b in ranges(allb):
+        writers = sorted(pc for pc in sites if sites[pc] & set(range(a, b)))
+        print(f'  ${a:05x}-${b - 1:05x} {b - a:6} bytes  {len(writers)} writers: '
+              + ' '.join(f'${w:05x}' for w in writers[:6]) + (' ...' if len(writers) > 6 else ''))
+    if unsupported:
+        print('unhandled:', ', '.join(f'{pc:05x} {m} x{n}' for (pc, m), n in unsupported.most_common(10)))
+
+
 def static():
     chip = (ROOT / 'tmp/img/chip.bin').read_bytes()
     md = decoder()
@@ -199,6 +270,14 @@ def ranges(addrs):
 if __name__ == '__main__':
     if sys.argv[1:] == ['--static']:
         static()
+    elif sys.argv[1:2] == ['--irq']:
+        window(sys.argv[2:], *DRAW, irq=True)
+    elif sys.argv[1:2] == ['--window']:
+        args = sys.argv[2:]
+        bounds = DRAW
+        if len(args) > 2 and args[0].startswith('0x'):
+            bounds, args = (int(args[0], 16), int(args[1], 16)), args[2:]
+        window(args, *bounds)
     elif sys.argv[1:]:
         traced(sys.argv[1:])
     else:

@@ -35,7 +35,7 @@ $9000. The image is position-dependent code with absolute addresses; there is no
 | $55300 + 210, 202, 222, 236 | the game's keyboard reads point at the slave's key ($8) and flag ($9) |
 | 68040 and up: $458cc, $458d6, $4f1d6, $4f1dc; $459b8, $459c4, $4f31a, $4f362 | the longs at the first four set to $c0, $c4, $c8 and $cc, and the code at the other four replaced by `movea.l ($c0+4n).w,a0; jsr (a0)`: the ReadMe's 68040/68060 cache fix (the game's side not yet read) |
 
-The performance slave adds (B1..B4, L1):
+The performance slave adds (B1..B4, L1, P1):
 
 | Address | Patch | When |
 |---|---|---|
@@ -46,7 +46,9 @@ The performance slave adds (B1..B4, L1):
 | $53872; $555e4, $555f0, $555fa, $55604 | `jmp _Switch`: `rts` when `_switch` holds `rts`, else the `cmpi.w #1,$7a8e.w` and back; the key handler at $555DC toggles `_switch` | bit 15, 68040+ |
 | $59486, $5949a, $594e0, $50a42 | the operands of `lea $7fffa,a0` (then `unlk a0`) point to the end of the ExpMem block | bit 2, ExpMem |
 | $517ce, $51812; FMODE | the in-game copper lists' DDFSTOP $d0 to $b8, FMODE 3 | bit 1, AGA |
-| $5953c | `jsr _LogicGate` over `move.w $7E1A.w,d7` / `addq.w #2,d7` (run by the gate): the logic gate, with the replay pace (bit 24) | bit 3 |
+| $5953c | `jsr _logicgate` over `move.w $7E1A.w,d7` / `addq.w #2,d7` (run by the gate): the logic gate, with the replay pace (bit 24) | bit 3 |
+| $5953c; $59a56 | `jsr _presentgate` instead; `jsr _pubcount; nop; nop` over `addq.w #1,$7AE8.w` / `move.w $5162C.l,d1` | bits 4 and 14, ExpMem |
+| $59670, $5973c, $59774, $59798, $56358; $52ce4, $52b84 | the walking path's view hooks (`_nativewalk` with `bra.s $59692`, `_nativecollision`, `_rollbackcamera`, `_endwalk`, `_collisiontail`); `jmp` to the `_VIEWDRAW` wrappers at the object pass and the scene setup | bits 4 and 14, ExpMem |
 
 `<n>` is `'0' + $55027/2 - 1`, the game's save slot. `_Keyboard` reads the CIA-A serial
 register when its SP interrupt is pending, handshakes for three raster lines, stores the raw
@@ -147,10 +149,10 @@ spaceport and the delay's panel-only screen (copper list $8F18) as before.
 
 ## The logic gate (plan L1)
 
-`_LogicGate` (bit 3) starts walking passes ($7A8E = 1), and vehicle (0) and space (2)
+`_logicgate` (bit 3) starts walking passes ($7A8E = 1), and vehicle (0) and space (2)
 passes while the live mode $7AAE is the same, at least four VERTBs ($516CC) after the
 previous one, and stores the count in $5162E (the game still clamps it to 4..8 ticks).
-The first pass, also after another mode, keeps the native count. `_ReplayGate` (bit 24)
+The first pass, also after another mode, keeps the native count. `_replaygate` (bit 24)
 paces the opening's replayed space passes instead, on a 16.16 timeline at 3 fields (the
 NTSC disk, `cmpi.w #600` at $5096A: 3.6); surface flight goes through the gate at 4.
 
@@ -181,6 +183,55 @@ at field 6,896, clock −11,402), identical pass for pass with the same landing 
 
 With `Custom5=0` the A500 walk gives 45 frames, as VERIFY with only the fixes. The view
 40 passes after the landing is the same on the `a1200-040` as on the A500.
+
+## Presentation frames (plan P1)
+
+`_presentgate` (bits 4 and 14, with the ExpMem block) replaces the logic gate for walking
+passes outside enclosed rooms that are not replayed: while it waits for the pass's four
+fields it draws a presentation frame when one fits (with one field left, only if the last
+one fitted a field), from the state saved by `_savepresent` (bit 8: in 32-byte `movem`
+groups) and restored after it. `_present` is the walking path's drawing ($59670..$5979B
+without its logic). Every frame shows the player interpolated between the last two passes
+at the fields since the pass began (`_viewtime`, sampled after the publication's field
+wait, `_pubcount`): the display runs one pass behind. The view hooks give the drawing the
+presented pose and the logic the committed one (the collision routine decides with the
+committed camera and draws its buildings with the presented one). A native frame is
+staged only when presentations ran in its pass's wait; without them it shows the committed
+pose, as before.
+
+The restore set (`_restore_ranges`, 24 ranges, 24,256 bytes, and the 68040 fixes' words
+in slave data) is what the walking path's drawing stores (`write_audit.py --window`
+over the walk route on `a1200-fast`), with the scratch $340..$5F3F whole and the pose
+blocks the interpolation stages ($7AAE..$7ACD, $799A..$79A5, $79A8..$79B1). Live, and not
+restored: the display pointers $42C00 and $7C16..$7C1B, the copper lists' colours
+$8ED4..$8F97 (the palette writes through $7C18), the bitmaps, the stack, and what the
+interrupt handlers write (`write_audit.py --irq`: $62EA..$6369, $787A, $7886, the clock
+$793C, $7B98..$7BA3, $7BE6, $7BF6, the field counter $516CA, sound state in $51846..$51D23,
+the panel digits in the bitmaps).
+
+Same session, VERIFY, the walk route, `Custom1` $1008008 (L1) then $100C118 (with bits 4,
+8 and 14), CACHE, in frames:
+
+| Machine | L1 | P1 |
+|---|---|---|
+| `a500` | 45 | 45 |
+| `a1200` | 83 | 83 |
+| `a1200-030` | 106 | 106 |
+| `a1200-040` | 125 | 125 |
+| `a1200-060` | 125 | 500 |
+
+Only the `a1200-060` has spare fields at this drawing speed. The 68040's passes take about
+2.7 fields, so its gate finds one field left, and its presentations would take more
+than one (drawing is most of a pass). The `a1200-060`: 374 presentations on the walk
+route, every one restoring the hashed state exactly (`presentation_check.py`); the logic
+walks 304 and turns 98.7 units a second (300 and 100, sampled every 5 fields); every field
+shows a new view while walking and turning, and the same view for 12 fields after stopping.
+The opening replay (release `Custom5=1`) is the same pass for pass and lands at field 5,214
+with the clock at −11,680, as with L1. Release `Custom5=0`: 45 frames on the A500.
+
+Enclosed rooms keep the native path; Mercenary 3 skips them for the same reason: its
+`_present` has no room drawing ($5A974 here) and its interpolation leaves the room-local
+camera alone. P2 adds them.
 
 ## Limitations
 
