@@ -8,8 +8,8 @@ is to transplant the Mercenary 3 2.0b work ([plan](plan.md)).
 
 The slave is Graham's v1.3, reconstructed and rebuilt byte for byte. Both variants boot
 into the game on the a500 and the a1200. The [comparison](comparison.md) with Mercenary 3
-is done, and `tools/m3map.py` maps Mercenary 3's patch sites onto Damocles (plan D0).
-Next is D1, the harness.
+is done, and `tools/m3map.py` maps Mercenary 3's patch sites onto Damocles (plan D0). The
+harness runs the opening and walk routes (D1). Next is D2, the baseline.
 
 ## Findings that shape the work
 
@@ -22,9 +22,14 @@ Next is D1, the harness.
   wait, pass counter, elapsed fields) and the modes are Mercenary 3's, instruction for
   instruction. As there, the world runs in real time only between 6.25 and 12.5 fps and
   runs fast above it, so native 4-field passes (12.5 Hz PAL, 15 Hz NTSC) are the gate.
-- **The opening is a replay.** The game starts with a recorded autopilot flight to Eris
-  and a landing at the spaceport, on the same mechanism as Mercenary 3's passenger
-  flights. Mercenary 3's replay faults (pass lengths, the space scene's nearest-body
+- **The opening is a replay.** The game starts with a 601-frame intro (its own loop at
+  `$50BAE`, Damocles-only code, one frame per field at most), then a recorded autopilot
+  flight to Eris and a landing at the spaceport (1,209 passes: 220 in space, 987 in
+  surface flight), on the same mechanism as Mercenary 3's passenger flights. It is the
+  same pass for pass on the A500 and the a1200-fast and lands at pass 1,811, but at field
+  6,896 on the A500 and 4,131 on the a1200-fast, so the clock reads 1,632 game seconds
+  more at the landing on the A500 (the clock runs on the interrupt at one game second a
+  second, faster in space). The game ignores keys and the joystick until it lands. Mercenary 3's replay faults (pass lengths, the space scene's nearest-body
   search, the interpolation range) and its replay pacing apply here from the first logic
   step, and the replay comparison is a routine check.
 - **What does not carry over**: bit 0 (Graham's Damocles slave doesn't patch the DMA
@@ -43,27 +48,36 @@ Next is D1, the harness.
 
 ## Decisions
 
-- Inherited from Mercenary 3 (user, 30.11.2026: "The goal is the same"): native
+- Confirmed by the user (30.11.2026), inherited from Mercenary 3: native
   4-field logic passes, presentation frames on a delayed interpolation timeline, the
   speed work in fast memory, all caches supported, no triple buffering. Off keeps the
   original game's behaviour, with fixes for defects on in both settings.
-- The release control follows Mercenary 3: one **Enhanced framerate** checkbox
+- Confirmed by the user (30.11.2026). The release control follows Mercenary 3: one **Enhanced framerate** checkbox
   (`Custom5`, `C5:B:` in `ws_config`), on by default in the installed icon. This is not
   the `Custom1`-toggle-plus-tick-rate layout of the later games, because Damocles'
   logic rate is the game's own 4-field minimum.
+- Work quickly (user, 30.11.2026): patches whose code is byte-identical to Mercenary 3's
+  are ported together and checked together, not one by one (plan, "How to work").
 
-## Open questions (U)
+## To investigate before deciding
 
-- **Opening pacing** (L1): Mercenary 3 paces replays at 8 fields a pass. Damocles' A500
-  opening runs about 5.3 fields a pass in flight. Choose once D2 has measured how its
-  messages, landing and clock depend on the pace.
-- **Enclosed rooms** (P1): Mercenary 3 draws no presentation frames in rooms, with no
-  recorded reason. Unless P1 finds one, draw them here.
+- **Opening pacing** (L1). The user (30.11.2026): use whatever makes sense for the game.
+  Measure how the opening's messages, landing and clock depend on the pace (the A500
+  flies at 3.3 fields a pass in space and 5.6 in surface flight; the a1200-fast at 2.1
+  and 3.1), and choose the pace from that.
+- **Enclosed rooms** (P1). In Mercenary 3, while the room word (`$71CC`, here `$7B34`) is
+  not negative, the slave draws no presentation frames: only the native frame of each
+  logic pass is shown, so rooms drop to 12.5 fps. Skipped with it are the staging bitmap,
+  object, door and player interpolation (`_presentgate`, `_present`, `_stageclear`,
+  `_stagepublish`, `_objectdraw`, `_doorstage`, `_interpolateplayer`). The user
+  (30.11.2026): investigate why first; if it is a bug in Mercenary 3, fix it there too.
 
 ## To investigate
 
-- Whether Mercenary 3's open "save message stays on screen" (Benson's "PRESS RETURN WHEN
-  READY" after saving) happens here, with the shipped slave first.
+- The save message stays on screen ("PRESS RETURN WHEN READY" after HELP, F1, a digit and
+  Return), as in Mercenary 3: seen with the shipped slave on the a1200-fast, so it is not
+  the enhancements. Whether it is the game's own behaviour is open. The save file appears
+  when WHDLoad quits (its write cache), as in Mercenary 3.
 - What the NTSC `Disk.1`'s data differences are beyond the two timing constants
   ([comparison](comparison.md#the-frame-loop-and-game-time)).
 

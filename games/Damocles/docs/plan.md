@@ -11,6 +11,10 @@ first step that is not done and whose dependencies are met. Decisions and status
 
 ## How to work
 
+- **Be quick.** Where Damocles' code is byte-identical to Mercenary 3's (the same bytes,
+  at the same or a mapped address), port all such patches of a step, or of several steps,
+  in one go and check them together; split only to find the patch behind a failure.
+  Measure and check what differs.
 - **Transplant, don't redesign.** Each step names the Mercenary 3 features it brings over
   (the `Custom1` bits and the slave labels in `games/Mercenary3/src/Mercenary3.slave.asm`)
   and their write-ups in `games/Mercenary3/docs/internals.md`. Bring over Mercenary 3's
@@ -65,30 +69,23 @@ first step that is not done and whose dependencies are met. Decisions and status
 slave's 1,626 addresses. Its 20 anchors (the Damocles slave's own patch sites) all map
 ([comparison](comparison.md)).
 
-**D1. Harness.** Port Mercenary 3's tools, with every game address in one table
-(`tools/addresses.py`, from the comparison's key addresses):
-- `tools/damocles.py` (the gdb-stub server with input commands), `route_runtime.py` (entry
-  breakpoint at `$59472`, counters `$7AE8`/`$516CC`/`$5162C`/`$5162E`), `fps.py`
-  (counting at the publication `$599D0`), `sim_speed.py` (pose `$7AB2..$7AC2`, clock), and
-  `replay_trace.py` (passes keyed to `$7AE8` while `$7A0C` is set). Later steps port
-  `bus_audit.py`, `write_audit.py`, `route_profile.py`, `render_profile.py` and
-  `beam_profile.py` (D2), `state_trace.py` and `presentation_check.py` (P1), and
-  `relocation.py`, `translate.py` and `log_harness.py` (M and F).
-- Routes, each run kept to about 15 s of host time:
-  - **opening**: boot to "You are disembarked", the replay check's input. It takes 6,000 to
-    7,000 fields on the A500, probably a fixed number of logic passes (as Mercenary 3's
-    flights are). If it runs too long on the cycle-exact 030, check it in pieces, from
-    saved games during the flight if the game allows saving then.
-  - **walk**: from a saved game just after disembarking, walking and turning at the
-    Capital City spaceport.
-  - **vehicle**, **space**, **building** (an enclosed room) and **lift** (if Damocles has
-    lifts), each from a saved game.
-
-  Saved games and situations stay in ignored `tmp/`. `development.md` says how to recreate
-  each one.
-- Find the in-game clock (a countdown to the comet; Mercenary 3's `$57B0..$57B3` has no
-  operand pair), and check whether the opening can be skipped.
-- Check: each route runs from the shipped slave, and two runs give the same counts.
+**D1. ✓ Harness.** `tools/addresses.py` (every game address), `damocles.py` (the server),
+`route_runtime.py` (the entry anchor `$59472`, own `INSTANCE`), `routes.py`, `fps.py`,
+`sim_speed.py`, `replay_trace.py` and `test_harness.py` (`make check`); usage in
+[development](development.md#the-harness). Later steps port `bus_audit.py`,
+`write_audit.py`, `route_profile.py`, `render_profile.py` and `beam_profile.py` (D2),
+`state_trace.py` and `presentation_check.py` (P1), and `relocation.py`, `translate.py` and
+`log_harness.py` (M and F), each when the step needs it.
+- Routes: **opening** (entry to landing; its 220 space passes and 987 surface-flight
+  passes are also the space and flight routes) and **walk** (from the landing). The game
+  takes no input during the replay, so every route starts at or after the landing, and a
+  saved game can only be loaded there. Vehicle, building and lift situations need play to
+  reach (the ship is not refitted at the start): make their saves when P1 to P4 need
+  them, and record how in `development.md`.
+- Found: the clock (`$793C`, game seconds, interrupt-driven). The opening cannot be
+  skipped: its intro (601 frames) and its replay (1,209 passes) ignore the keyboard.
+- Checked: both routes run from the shipped slave, and repeated runs give the same counts
+  (walk 45 frames, opening identical pass for pass).
 
 **D2. Baseline.** On the shipped slave:
 - the game-time model: ticks per pass clamped to 4..8, walking and turning units per tick,
@@ -142,12 +139,13 @@ count. First find what it shows (callers `$57DEA`, `$57DF8`; it holds copper lis
 `jsr _logicgate` replaces `move.w $7E1A.w,d7` / `addq.w #2,d7`, and the gate runs those two
 instructions itself. In walking mode (`$7A8E` = 1), and in vehicle and space modes (P3's
 part), it waits for four fields since the previous pass and stores the true count in
-`$5162E`. The opening replay needs bit 24 from the start: a replay's course depends on its
-passes' lengths.
-- (U) The opening's pacing: Mercenary 3 paces replays at 8 fields a pass, the top of the
-  clamp, so passenger flights took about as long as on the A500 (about 10 fields a pass
-  there). D2 measures the Damocles A500 rate (about 5.3 in surface flight). Choose the
-  pace that keeps the flight, its messages and the clock as on the A500.
+`$5162E`. The opening replay's course is the same pass for pass on the A500 and the
+a1200-fast (D1), whatever the pass lengths; what the pace changes is how long the flight
+takes and so the clock at the landing.
+- The opening's pacing (user: whatever makes sense for the game). Mercenary 3 paces
+  replays at 8 fields a pass, the top of the clamp. Damocles' A500 flies at 3.3 fields a
+  pass in space and 5.6 in surface flight. Measure what the pace changes (messages,
+  sound, the clock at the landing, the intro's own frame loop) and choose from that.
 - Check: world speed on `a1200-030` and `a1200-040`, the opening replay (the landing as on
   the A500), and options off.
 
@@ -171,8 +169,8 @@ Mercenary 3's list. The scratch runs to `$5F3F` and the in-image buffers sit at
 state and live interrupt updates (the clock digits and sound state; find Damocles' own).
 - Enclosed rooms (`$7B34`): Mercenary 3 skips presentations there and draws them at
   12.5 fps, with no recorded reason (its open-work "To investigate"). Find the reason
-  here first. (U) Without one, draw presentation frames in rooms too, with the restore
-  hash passing there.
+  here first (user: if it is a bug in Mercenary 3, fix it there too). Without one, draw
+  presentation frames in rooms too, with the restore hash passing there.
 - Check: restore hashes over the walk and building routes, world speed, the opening replay
   (still drawn natively until P3), options off, and play: smooth turning and stops in
   per-field screenshots. Measure on the routine machines.
@@ -281,7 +279,7 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 
 ## Status
 
-- [x] D0 [ ] D1 [ ] D2
+- [x] D0 [x] D1 [ ] D2
 - [ ] B1 [ ] B2 [ ] B3 [ ] B4
 - [ ] L1
 - [ ] P1 [ ] P2 [ ] P3 [ ] P4 [ ] P5

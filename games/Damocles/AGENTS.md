@@ -20,6 +20,7 @@ Read `docs/open-work.md` first.
 | `docs/development.md` | what differs from the shared workflow: inputs, the build, the address map tool |
 | `docs/internals.md` | how it loads, memory, every slave patch, limitations |
 
-The slave source is `src/`; `tools/` is the development harness and never ships.
+The slave source is `src/`; `tools/` is the development harness and never ships (routes,
+frame counts, world speed and the opening replay: `docs/development.md`, "The harness").
 `tools/m3map.py` maps Mercenary 3 addresses to Damocles (it reads `games/Mercenary3`'s
 installed `Disk.1` and `src/`).

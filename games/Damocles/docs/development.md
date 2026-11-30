@@ -28,14 +28,52 @@ keeps `move.l #1,d0`); the slave has no relocations. Both variants build the sam
 
 ## Driving it
 
-`make serve WARP=1 WINDOW=none INSTANCE=<name> &`, then `make server INSTANCE=<name> CMD=...`
-once the log says `serving on` (a few seconds). The title picture shows for 128 frames
-(or until a button). The game then starts with its opening, a recorded autopilot flight
-from the Gamma system to Eris that lands at the Capital City spaceport. On the A500 the
-player walks from somewhere between fields 5,800 and 7,000. `wait N` runs N seconds,
-`stop` and `cont` pause and resume, `shot FILE` takes a screenshot, and `gdb 'x/1xh 0x7a0c'`
-reads a word (the replay flag here; `0x7ae8` passes, `0x516cc` fields, `0x7a8e` the mode).
-There is no harness yet (plan D1).
+`make serve WARP=1 WINDOW=none INSTANCE=<name> FSUAE="$FSUAE_ARM" &` (or
+`python3 tools/damocles.py serve` with the same variables), then
+`python3 tools/damocles.py <command>` with the same `INSTANCE` once the log says
+`serving on`. `stop` and `cont` pause and resume, `gdb 'monitor fields N'` runs N fields
+while stopped, `gdb 'monitor key 5f 1'` presses a raw key (`0` releases it),
+`gdb 'monitor input JOY2_UP 1'` holds a joystick direction, `shot FILE` takes a
+screenshot, and `gdb 'x/1xh 0x7a0c'` reads a word (`tools/addresses.py` names them).
+
+What the game does from the slave's entry (`$59472`): a 601-frame intro (stars, "Good
+morning"), then the opening replay, an autopilot flight from the Gamma system to Eris
+that lands at the Capital City spaceport. The game takes no keys and no joystick until it
+lands (field 6,896 on the A500, 4,131 on the a1200-fast). In play, HELP opens the menu (F1
+save, F2 load, F10 quit), a digit picks the slot and Return confirms. WHDLoad writes saved
+games (`Mercenary2.save0..9` on the run's game drive) when it quits (its write cache), so
+quit with Backspace before copying one out of `tmp/run/<instance>/.run/dh1/`. B at the
+start says the ship is not refitted: vehicles and space flight in play need progress.
+
+## The harness
+
+`tools/` drives routes on its own emulator: each tool boots with `INSTANCE=route` unless
+`INSTANCE` is given (never `default`), stops at the entry, runs, and stops only that
+emulator. `AMIGA_SETUP` (default `a1200-fast`), `SLAVE` (default the shipped slave; a path
+runs another build), `WHD_ARGS`, `VARIANT` and `SAVES` (a directory of saved games for the
+game drive, default `tmp/saves` when a route loads one) choose the run. `ROUTE` picks a
+route from `tools/routes.py`:
+
+| Route | What |
+|---|---|
+| `opening` | the entry to the landing and 40 passes on: the intro, 220 space passes, 987 surface-flight passes |
+| `walk` | from the landing: stand, walk forward, turn right, stand (500 fields) |
+
+`ROUTE='100:,150:JOY2_UP'` runs custom segments after the landing, and `LOAD=n` loads a
+saved game there first.
+
+```sh
+AMIGA_SETUP=a500 ROUTE=walk python3 tools/fps.py tmp/fps/a500-walk.json
+AMIGA_SETUP=a500 ROUTE=walk python3 tools/sim_speed.py tmp/sim/a500-walk.json
+python3 tools/sim_speed.py --compare tmp/sim/a500-walk.json tmp/sim/a1200-fast-walk.json
+AMIGA_SETUP=a500 python3 tools/replay_trace.py tmp/replay/a500.json
+python3 tools/replay_trace.py --compare tmp/replay/a500.json tmp/replay/other.json
+```
+
+On the shipped slave: the walk route publishes 45 frames on the A500 (4.50 fps) on every
+run, and the opening replay is identical pass for pass on the A500 and the a1200-fast. A
+route that starts at the landing takes about 35 s of host time on the A500 (the opening is
+most of it). `make check` runs the offline tests (`tools/test_*.py`).
 
 ## Mercenary 3 address map
 
