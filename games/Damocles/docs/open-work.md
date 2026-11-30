@@ -14,8 +14,11 @@ is done, and `tools/m3map.py` maps Mercenary 3's patch sites onto Damocles (plan
 harness runs the opening and walk routes (D1), and the baseline is measured (D2, in
 [internals](internals.md#baseline-plan-d2-the-shipped-slave)). The slave steps B1..B4 are
 done ([internals](internals.md#the-performance-slave-plan-b)), and so are L1, the logic gate
-and the opening's pace ([internals](internals.md#the-logic-gate-plan-l1)), and P1, walking
-presentation frames ([internals](internals.md#presentation-frames-plan-p1)). Next is P2.
+and the opening's pace ([internals](internals.md#the-logic-gate-plan-l1)), P1, walking
+presentation frames ([internals](internals.md#presentation-frames-plan-p1)), and P4,
+presentation frames in vehicles, flight and space
+([internals](internals.md#vehicles-flight-and-space-plan-p4)). P2 waits for a route into a
+building; P3 and P5 are next.
 
 ## Findings that shape the work
 

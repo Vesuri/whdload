@@ -49,6 +49,7 @@ The performance slave adds (B1..B4, L1, P1):
 | $5953c | `jsr _logicgate` over `move.w $7E1A.w,d7` / `addq.w #2,d7` (run by the gate): the logic gate, with the replay pace (bit 24) | bit 3 |
 | $5953c; $59a56 | `jsr _presentgate` instead; `jsr _pubcount; nop; nop` over `addq.w #1,$7AE8.w` / `move.w $5162C.l,d1` | bits 4 and 14, ExpMem |
 | $59670, $5973c, $59774, $59798, $56358; $52ce4, $52b84 | the walking path's view hooks (`_nativewalk` with `bra.s $59692`, `_nativecollision`, `_rollbackcamera`, `_endwalk`, `_collisiontail`); `jmp` to the `_VIEWDRAW` wrappers at the object pass and the scene setup | bits 4 and 14, ExpMem |
+| $59824, $5994e, $59900, $5991e, $599a4; $5987c; $599a0 | the vehicle and space paths' view hooks (`_nativevehicle` with `bra.s $59864`, `_nativespace` with `bra.s $5995C`, `_nativecollision`, `_endvehicle` twice); `nop; nop` over the vehicle's `bsr.w $55D9C`; the space scene's `jsr` operand to `_spacescene` | bits 4, 12 and 14, ExpMem |
 
 `<n>` is `'0' + $55027/2 - 1`, the game's save slot. `_Keyboard` reads the CIA-A serial
 register when its SP interrupt is pending, handshakes for three raster lines, stores the raw
@@ -232,6 +233,44 @@ with the clock at −11,680, as with L1. Release `Custom5=0`: 45 frames on the A
 Enclosed rooms keep the native path; Mercenary 3 skips them for the same reason: its
 `_present` has no room drawing ($5A974 here) and its interpolation leaves the room-local
 camera alone. P2 adds them.
+
+## Vehicles, flight and space (plan P4)
+
+With bit 12, `_presentgate` also takes vehicle (mode 0) and space (2) passes whose live
+mode is the drawn one. Surface passes start four fields apart as walking ones do; the
+opening's replayed space passes wait on the replay timeline (`_replaygate`'s
+`_replaystamp`, 3 fields, NTSC 3.6) and interpolate over their own length (1..8 fields).
+A replayed pass that a presentation made late is charged exactly its length (surface) or
+its place on the timeline (space), so the replay keeps its clock. `_presenttransport` is
+the vehicle path's drawing ($59824..$5991D) without the animation step $57F60, the ground
+and sky state ($546C6, $4FEEA) and the collision's own result, and the space path's
+($5994E..$599A3). The room word $7B34 is set only while walking (it is 0 in space), so the
+gate and the interpolation test it only for walking.
+
+The space scene $52708 also finds the nearest body (distance $791C, read by space
+movement at $5897E; pointer $7924, copied to the arrival $7920 unless the countdown $7B0A
+runs; the arrival flag $7A28). Damocles measures the distance in view coordinates
+($564C6 rotates through the matrix $42C20), so a logic pass that draws the scene with the
+view's navigation pose (`_publishedview`) then puts the committed pose back, rebuilds the
+committed view (`_deriveview`) and repeats the search (`_spacenearest`, $52710..$528C1
+without the drawing list), restoring the flag the view's pose set.
+
+The restore set adds the scene's outputs and drawing counter ($791C..$7927, $7C12), the
+ground drawing's cache ($C4C0..$C503, $53636), a palette table ($500C4..$50101), the
+publication's two stepped counters ($5203C..$5203F) and a clipped polygon's full point
+list ($C988..$CA07): 29 ranges, 24,488 bytes. Live, besides P1's: the drawing list
+$8F98..$9051 and the interrupts' $7C0C, $7E1A and $4B394.
+
+VERIFY, `Custom1` $100C118 (P1) and $100D118 (with bit 12), CACHE: the opening (7,400
+fields) on the `a1200-040` 15.9 → 22.8 fps, on the `a1200-060` 27.1 → 50.0; the walk route
+is unchanged on the routine machines (45, 84, 106, 125 frames). On the `a1200-060`, 5,041
+presentations over the opening restore exactly and every field shows a new view in space
+and in surface flight. The opening replay (release `Custom5=1`, `a1200-060`) is the same
+pass for pass as the A500's and lands at field 5,211 with the clock at −11,680, as with
+L1. Release `Custom5=0`: 45 frames on the A500's walk.
+
+Not covered by a route: vehicles inside buildings (the interior branch, $4FD84 and
+$59A8C) and flight under the player's control.
 
 ## Limitations
 

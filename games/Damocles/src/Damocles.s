@@ -18,13 +18,13 @@
 
 SAVESIZE	= $1cd8				;one saved game
 STACKSIZE	= $1000				;bit 2: the supervisor stack
-RESTOREMEM	= $6000				;bits 4/14: _restore_ranges, 24,264 bytes
+RESTOREMEM	= $6000				;bits 4/14: _restore_ranges, 24,488 bytes
 EXPSIZE		= STACKSIZE+RESTOREMEM		;ws_ExpMem, whole 4 KB pages
 DELAYLINES	= 14063				;45 PAL fields: $50A24 on the A500
 ; Custom1 bits (Mercenary 3's numbers, docs/plan.md "Bits"). FIXES are on in both
 ; settings; Custom5 (Enhanced framerate) selects ACCEPTED.
 FIXES		= 1<<15
-ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<8|1<<14|1<<15|1<<24
+ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<8|1<<12|1<<14|1<<15|1<<24
 
 ;======================================================================
 
@@ -408,14 +408,14 @@ PACESPACE	= 3<<16				;fields, 16.16
 
 _replaygate	lea	_replaystamp(pc),a0
 		tst.w	$7a0c.w
-		beq.s	.no
+		beq.s	_replayno
 		btst	#0,_custom1(pc)
-		beq.s	.no
+		beq.s	_replayno
 		cmp.w	#2,$7a8e.w
-		bne.s	.no
+		bne.s	_replayno
 		move.l	_pacespace(pc),d1
 		tst.w	4(a0)
-		beq.s	.first
+		beq.s	_replayfirst
 .check		move.w	$516cc,d2
 		move.w	d2,d0
 		sub.w	(a0),d0			;fields past the target
@@ -424,22 +424,23 @@ _replaygate	lea	_replaystamp(pc),a0
 		beq.s	.wait
 		bra.s	.check
 .ready		cmp.w	#8,d0
-		bls.s	.elapsed
+		bls.s	_replaycharge
 		move.w	d2,(a0)			;far behind: restart the timeline
 		clr.w	2(a0)
-.elapsed	move.w	d2,d0
+; d2 = the field the pass is charged to start at, d1 = the pace, a0 = _replaystamp
+_replaycharge	move.w	d2,d0
 		sub.w	6(a0),d0
 		move.w	d0,$5162e
-		bra.s	.next
-.first		move.w	$516cc,d2
+		bra.s	_replaynext
+_replayfirst	move.w	$516cc,d2
 		move.w	d2,(a0)
 		clr.w	2(a0)
 		move.w	#1,4(a0)
-.next		move.w	d2,6(a0)
+_replaynext	move.w	d2,6(a0)
 		add.l	d1,(a0)			;the next pass's start
 		moveq	#1,d0
 		rts
-.no		clr.w	4(a0)
+_replayno	clr.w	4(a0)
 		moveq	#0,d0
 		rts
 
@@ -473,10 +474,19 @@ _presentinit	btst	#4,_custom1+3(pc)
 		lea	_pubcount(pc),a0
 		move.l	a0,$59a58
 		move.l	#$4e714e71,$59a5c
-	;the walking path's view hooks: jsr, then a branch or nop word (0: none)
-		lea	_viewhooks(pc),a1
+	;the view hooks: jsr, then a branch or nop word (0: none); bit 12 the transports'
+		moveq	#0,d7
+		btst	#4,_custom1+2(pc)
+		beq.s	.walkhooks
+		moveq	#1,d7
+		move.l	#$4e714e71,$5987c	;bsr.w $55D9C: done with the view pose at publication
+		lea	_spacescene_call+2(pc),a1
+		move.l	$599a0,(a1)		;the space scene's jsr $52708 at $5999E
+		lea	_spacescene(pc),a1
+		move.l	a1,$599a0
+.walkhooks	lea	_viewhooks(pc),a1
 .next		move.l	(a1)+,d0
-		beq.s	.geometry
+		beq.s	.tableend
 		movea.l	d0,a0
 		move.w	#$4eb9,(a0)+
 		move.w	(a1)+,d0
@@ -486,6 +496,11 @@ _presentinit	btst	#4,_custom1+3(pc)
 		move.w	(a1)+,d0
 		beq.s	.next
 		move.w	d0,(a0)
+		bra.s	.next
+.tableend	tst.w	d7
+		beq.s	.geometry
+		moveq	#0,d7
+		lea	_viewtransporthooks(pc),a1
 		bra.s	.next
 	;the object pass and the scene setup draw with the presented pose
 .geometry	lea	$52ce4,a0
@@ -533,11 +548,28 @@ _viewhooks	dc.l	$59670
 		dc.l	$56358
 		dc.w	_collisiontail-_viewhooks,0
 		dc.l	0
+; Bit 12 (Mercenary 3's P3): the vehicle path's sky block and camera $59824..$59863, its
+; collision call $59900 and the jsr $505A8 after its objects $5991E; the space path's
+; camera $5994E..$5995B and the jsr $505A8 after its scene $599A4.
+_viewtransporthooks
+		dc.l	$59824
+		dc.w	_nativevehicle-_viewhooks,$6000+($59864-($59824+8))
+		dc.l	$5994e
+		dc.w	_nativespace-_viewhooks,$6000+($5995c-($5994e+8))
+		dc.l	$59900
+		dc.w	_nativecollision-_viewhooks,$4e71
+		dc.l	$5991e
+		dc.w	_endvehicle-_viewhooks,0
+		dc.l	$599a4
+		dc.w	_endvehicle-_viewhooks,0
+		dc.l	0
 
 _viewalpha	dc.w	0
 _viewready	dc.w	0
 _staged		dc.w	0			;the camera is a staged pose's
 _viewpose	dcb.l	14,0			;pose $7AAE, navigation $799A, room $79A8
+_viewspaceactive dc.w	0			;a logic pass draws space with the view's navigation
+_committednav	dcb.l	3,0
 _collisiononly	dc.w	0
 _drawcollision	dc.w	0
 
@@ -609,13 +641,20 @@ _deriveview	cmpi.w	#2,$7aae.w
 		andi.w	#$3ff,d0
 		move.w	d0,$42c6c
 		rts
-.space		jsr	$59010
+.space		jsr	$59008
 		jsr	$55d9c
 		jmp	$42d14			;the space rotation matrix
 
 _nativewalk	lea	_drawcollision(pc),a0
 		clr.w	(a0)
-		lea	_staged(pc),a0
+		bra.s	_prepareview
+; In place of the sky block, bsr.w $58FFC and bsr.w $57F60 (an animation step) at $59824
+_nativevehicle	jsr	$58ffc
+		jsr	$57f60
+		bra.s	_prepareview
+_nativespace	lea	_drawcollision(pc),a0
+		clr.w	(a0)
+_prepareview	lea	_staged(pc),a0
 		clr.w	(a0)
 		lea	_viewready(pc),a0
 		move.w	#1,(a0)
@@ -634,7 +673,22 @@ _publishedview	move.w	sr,-(sp)
 		bsr.w	_rememberview
 		bsr.w	_deriveview
 		bra.s	.done
-.native		bsr.w	_viewcamera
+.native		cmpi.w	#2,$7aae.w
+		beq.s	.space
+		bsr.w	_viewcamera
+		bra.s	.done
+; Space: the scene ($52708) reads the navigation pose itself. Draw it with the view's,
+; keeping the committed one for _spacescene and _endvehicle.
+.space		lea	_committednav(pc),a0
+		movem.l	$799a.w,d0-d2
+		movem.l	d0-d2,(a0)
+		bsr.w	_viewcamera
+		move.w	_staged(pc),d0
+		beq.s	.done
+		lea	_viewspaceactive(pc),a0
+		move.w	#1,(a0)
+		movem.l	_viewpose+32(pc),d0-d2
+		movem.l	d0-d2,$799a.w
 .done		movem.l	(sp)+,d0-d7/a0-a6
 		move.w	(sp)+,ccr
 		rts
@@ -650,6 +704,173 @@ _endwalk	jsr	$52ce4
 		bsr.w	_deriveview
 .committed	addq.l	#4,sp
 		jmp	$5953c
+; In place of the jsr $505A8 after a vehicle's objects ($5991E) or the space scene ($599A4)
+_endvehicle	lea	_viewspaceactive(pc),a0
+		tst.w	(a0)
+		beq.s	.camera
+		clr.w	(a0)
+		movem.l	_committednav(pc),d0-d2
+		movem.l	d0-d2,$799a.w
+.camera		lea	_viewready(pc),a0
+		clr.w	(a0)
+		move.w	_staged(pc),d0
+		beq.s	.committed
+		bsr.w	_deriveview
+.committed	jmp	$505a8
+
+; The space scene $52708 is game logic as well as drawing: from the navigation pose it
+; finds the nearest body, its distance in $791C (space movement reads it, $5897E) and
+; pointer in $7924; unless its countdown $7B0A runs it copies the pointer to $7920 (the
+; arrival, $59302) and sets the arrival flag $7A28 when the ship is close. A logic pass
+; that drew it with the view's pose would feed that pose to the next pass: after the
+; drawing, put the committed pose back and recompute those outputs from it (Mercenary 3's
+; _spacescene). Presentations restore them anyway.
+_spacescene	move.l	a0,-(sp)
+		lea	_inpresent(pc),a0
+		tst.w	(a0)
+		bne.s	.native
+		lea	_viewspaceactive(pc),a0
+		tst.w	(a0)
+		bne.s	.logic
+.native		move.l	(sp)+,a0
+		bra.w	_spacescene_call
+.logic		clr.w	(a0)
+		move.l	(sp)+,a0
+		move.w	$7b0a.w,-(sp)
+		move.w	$7a28.w,-(sp)
+		bsr.w	_spacescene_call
+		movem.l	d0-d7/a0-a6,-(sp)
+		move.w	60(sp),$7a28.w		;undo a flag the view's pose set
+		movem.l	_committednav(pc),d0-d2
+		movem.l	d0-d2,$799a.w
+		bsr.w	_deriveview		;the committed rotation: the search uses it
+		lea	_staged(pc),a0
+		clr.w	(a0)
+		bsr.w	_spacenearest
+		tst.w	62(sp)
+		bne.s	.done			;the countdown ran: no arrival update
+		move.l	$7924.w,$7920.w		;$52AB2..$52AD7
+		movea.l	$7920.w,a0
+		move.w	a0,d0
+		beq.s	.done
+		move.w	$791c.w,d0
+		sub.w	24640(a0),d0
+		cmpi.w	#-7,d0
+		bpl.s	.done
+		move.w	#-1,$7a28.w
+.done		movem.l	(sp)+,d0-d7/a0-a6
+		addq.l	#4,sp
+		rts
+_spacescene_call
+		jmp	0
+
+; One step of the scene's distance estimate ($527C0..$5282F, $52830..$5289F): \1 and \2
+; are two log-coded components, \2 gets their combination. Uses d6/d7.
+_SPACEHYPOT	MACRO
+		cmp.l	\2,\1
+		blt.s	.a\@
+		exg	\1,\2
+.a\@		move.l	\1,d6
+		move.l	\2,d7
+		swap	d6
+		swap	d7
+		sub.w	d6,d7
+		cmpi.w	#11,d7
+		bgt.s	.e\@
+		asr.w	d7,\1
+		add.w	\1,\2
+		bpl.s	.p\@
+		eor.l	d6,d7
+		bmi.s	.m\@
+		btst	#13,\2
+		bne.s	.e\@
+		asr.w	#1,\2
+		addi.l	#65536,\2
+		bra.s	.e\@
+.l\@		asl.w	#1,\2
+		subi.l	#65536,\2
+.m\@		btst	#12,\2
+		bne.s	.l\@
+		bra.s	.e\@
+.p\@		bne.s	.q\@
+		addi.l	#-1044480,\2
+		bra.s	.e\@
+.q\@		eor.l	d6,d7
+		bmi.s	.r\@
+		btst	#13,\2
+		beq.s	.e\@
+		asr.w	#1,\2
+		addi.l	#65536,\2
+		bra.s	.e\@
+.s\@		asl.w	#1,\2
+		subi.l	#65536,\2
+.r\@		btst	#12,\2
+		beq.s	.s\@
+.e\@		andi.w	#-2,\2
+		ENDM
+
+; The nearest-body search of $52710..$528C1 with the committed navigation pose,
+; instruction for instruction, without the drawing list. Its rotation ($564C6, through
+; the matrix at $42C20) stores the bodies' view coordinates as the native pass leaves them.
+_spacenearest	move.l	#$201000,$791c.w
+		movea.l	$7c0e.w,a0
+		movea.l	$799a.w,a1
+		movea.l	$799e.w,a2
+		movea.l	$79a2.w,a3
+		movea.l	#$64000,a5
+		movea.l	#$60000,a6
+.body		move.l	24384(a0),d3
+		sub.l	a1,d3
+		move.l	25194(a0),d4
+		bmi.w	.next
+		sub.l	a2,d4
+		move.l	24512(a0),d5
+		sub.l	a3,d5
+		exg	d3,d1
+		jsr	$4b1d8
+		exg	d3,d1
+		exg	d4,d1
+		jsr	$4b1d8
+		exg	d4,d1
+		exg	d5,d1
+		jsr	$4b1d8
+		exg	d5,d1
+		movea.l	#$42c20,a4
+		jsr	$564c6
+		move.l	2112(a0),d0
+		move.l	1472(a0),d1
+		move.l	832(a0),d2
+		move.w	(a5,d0.w),d0
+		add.l	d0,d0
+		ror.w	#4,d0
+		andi.w	#$1ffe,d0
+		move.w	(a6,d0.w),d0
+		move.w	(a5,d1.w),d1
+		add.l	d1,d1
+		ror.w	#4,d1
+		andi.w	#$1ffe,d1
+		move.w	(a6,d1.w),d1
+		move.w	(a5,d2.w),d2
+		add.l	d2,d2
+		ror.w	#4,d2
+		andi.w	#$1ffe,d2
+		move.w	(a6,d2.w),d2
+		_SPACEHYPOT d0,d1
+		_SPACEHYPOT d1,d2
+		move.w	(a5,d2.w),d2
+		asr.l	#1,d2
+		lsr.w	#4,d2
+		andi.w	#$ffe,d2
+		move.w	(a6,d2.w),d2
+		move.l	d2,5568(a0)
+		cmp.l	$791c.w,d2
+		bpl.s	.next
+		move.l	d2,$791c.w
+		move.l	a0,$7924.w
+.next		subq.w	#4,a0
+		move.w	a0,d0
+		bpl.w	.body
+		rts
 
 ; The collision routine $55F2E draws the buildings it tests ($56352): decide with the
 ; committed camera, draw with the presented one.
@@ -738,14 +959,16 @@ _viewscene	_VIEWDRAW _viewscene_call
 
 ; The presented pose: the last pass's pose ($7AAE: mode, X, Y, Z longs, the angles at
 ; +16..+20, the floor and model words at +22/+24) moved back toward the one before it
-; (_previous) by d6 - d7 of d7 fields. Mode, floor or model changes, rooms ($7B34 not
-; negative) and jumps (a height change over 1,024, a horizontal one over 16,383) snap.
+; (_previous) by d6 - d7 of d7 fields. Mode, floor or model changes, rooms (walking with
+; $7B34 not negative) and jumps (a height change over 1,024, a horizontal one over 16,383) snap.
 _interpolateplayer
 		move.w	_pstate+2(pc),d0
 		beq.w	.done
+		cmpi.w	#1,$7aae.w
+		bne.s	.outside
 		tst.w	$7b34.w
 		bpl.w	.done
-		lea	_previous(pc),a0
+.outside	lea	_previous(pc),a0
 		lea	$7aae.w,a1
 		move.l	(a1),d0
 		cmp.l	(a0),d0
@@ -852,38 +1075,64 @@ _scalelong	movem.l	d1-d3,-(sp)
 .done		movem.l	(sp)+,d1-d3
 		rts
 
-; The head of each pass in place of _logicgate. Walking passes ($7AAE = $7A8E = 1, not a
-; replay) start four fields apart; while waiting, a presentation is drawn when there is
-; time for one (with one field left only if the last one fitted a field) and the player
-; is outside ($7B34 negative). Other passes go to the logic gate.
+; The head of each pass in place of _logicgate. Walking passes ($7AAE = $7A8E = 1), and
+; with bit 12 vehicle (0) and space (2) passes in their own mode, start four fields apart;
+; the opening's replayed space passes (bit 24) on the replay timeline (_replaygate). While
+; waiting, a presentation is drawn when there is time for one (with one field left only
+; if the last one fitted a field), unless the player walks in an enclosed room ($7B34
+; not negative; only walking sets it). A replayed pass that a presentation made late is charged exactly its length, so the replay keeps
+; its clock. Other passes go to the logic gate.
 _presentgate	move.w	sr,-(sp)
 		movem.l	d0-d7/a0-a6,-(sp)
 		lea	_viewready(pc),a0
 		clr.w	(a0)
 		lea	_pstate(pc),a5
 		clr.w	10(a5)
+		clr.w	12(a5)
 		move.w	#4,8(a5)
 		move.w	$7aae.w,d0
 		cmp.w	$7a8e.w,d0
 		bne.w	.other
 		cmpi.w	#1,d0
-		bne.w	.other
+		beq.s	.timeline
+		btst	#4,_custom1+2(pc)
+		beq.w	.other
+		cmpi.w	#2,d0
+		bhi.w	.other
+		bne.s	.timeline
 		tst.w	$7a0c.w
-		bne.w	.other
-		cmp.w	_previous(pc),d0
-		bne.s	.first
+		beq.s	.timeline
+		btst	#0,_custom1(pc)
+		beq.s	.timeline
+		move.w	#1,12(a5)		;a paced replay space pass
+		bra.s	.modeok
+.timeline	lea	_replaystamp(pc),a0
+		clr.w	4(a0)
+.modeok		cmp.w	_previous(pc),d0
+		bne.w	.first
 		tst.w	2(a5)
-		beq.s	.first
-.check		move.w	$516cc,d0
+		beq.w	.first
+		tst.w	12(a5)
+		beq.s	.check
+		move.w	_replaystamp+4(pc),d1
+		beq.w	.first
+.check		move.w	$516cc,d0		;d0 = the fields left
+		tst.w	12(a5)
+		bne.s	.replayleft
 		sub.w	(a5),d0
-		cmp.w	8(a5),d0
-		bhs.s	.ready
-		addq.w	#1,d0
-		cmp.w	8(a5),d0
+		sub.w	8(a5),d0
+		neg.w	d0
+		bra.s	.left
+.replayleft	sub.w	_replaystamp(pc),d0
+		neg.w	d0
+.left		ble.s	.ready
+		cmpi.w	#1,d0
 		bne.s	.screen
 		cmpi.w	#1,6(a5)
 		bhi.s	.waitfield
-.screen		tst.w	$7b34.w
+.screen		cmpi.w	#1,$7aae.w		;the room word $7B34 is the walking path's
+		bne.s	.render
+		tst.w	$7b34.w
 		bmi.s	.render
 .waitfield	move.w	$516cc,d0
 .wait		cmp.w	$516cc,d0
@@ -897,16 +1146,50 @@ _presentgate	move.w	sr,-(sp)
 		move.w	d0,6(a5)
 		move.w	#1,10(a5)
 		bra.s	.check
-.first		move.w	$5162e,d0
+.ready		tst.w	12(a5)
+		bne.s	.replayready
+		move.w	$516cc,d0
+		sub.w	(a5),d0			;the elapsed fields
+		tst.w	10(a5)
+		beq.s	.elapsed
+		tst.w	$7a0c.w
+		beq.s	.elapsed
+		btst	#0,_custom1(pc)
+		beq.s	.elapsed
+		move.w	8(a5),d0		;a replay late after a presentation: its length
+		add.w	d0,(a5)
+		move.w	d0,$5162e
+		bra.s	.stamped
+.elapsed	move.w	d0,$5162e
 		bra.s	.accept
-.ready		move.w	d0,$5162e
+.replayready	tst.w	10(a5)
+		bne.s	.late
+		bsr.w	_replaygate
+		bra.s	.charged
+.late		lea	_replaystamp(pc),a0	;late after a presentation: on the timeline
+		move.l	_pacespace(pc),d1
+		move.w	(a0),d2
+		bsr.w	_replaycharge
+.charged	lea	_pstate(pc),a5
+		move.w	_replaystamp+6(pc),(a5)
+		move.w	$5162e,d0
+		bra.s	.stamped
+.first		tst.w	12(a5)
+		beq.s	.native
+		bsr.w	_replaygate
+		lea	_pstate(pc),a5
+.native		move.w	$5162e,d0
 .accept		move.w	$516cc,(a5)
-		move.w	#1,2(a5)
+.stamped	move.w	#1,2(a5)
 		lea	_logicstamp(pc),a0
 		clr.w	2(a0)
-		cmpi.w	#4,d0
+		moveq	#4,d1			;the game's minimum; replay space passes their own
+		tst.w	12(a5)
+		beq.s	.min
+		moveq	#1,d1
+.min		cmp.w	d1,d0
 		bge.s	.minok
-		moveq	#4,d0
+		move.w	d1,d0
 .minok		cmpi.w	#8,d0
 		ble.s	.maxok
 		moveq	#8,d0
@@ -925,7 +1208,7 @@ _presentgate	move.w	sr,-(sp)
 		addq.w	#2,d7
 		rts
 
-_pstate		dc.w	0,0,4,2,4,0		;stamp, valid, ticks, last cost, pass fields, presented
+_pstate		dc.w	0,0,4,2,4,0,0		;stamp, valid, ticks, last cost, pass fields, presented, replay space
 _previous	dcb.l	8,0			;the pose block $7AAE of the last pass
 
 ; The pass counter $7AE8 counts logic passes only; VERIFY counts publications.
@@ -958,6 +1241,8 @@ _present
 		move.w	#1,(a0)
 		lea	_viewready(pc),a0
 		move.w	#1,(a0)
+		cmpi.w	#1,$7aae.w
+		bne.w	.transport
 		jsr	$58ffc
 		move.w	$7a1e.w,d0
 		movea.l	$7aa6.w,a1
@@ -987,7 +1272,9 @@ _present
 		jsr	$545ec
 		jsr	$56420
 		jsr	$52ce4			;the objects
-		lea	_viewready(pc),a0
+		bra.s	.restore
+.transport	bsr.w	_presenttransport
+.restore	lea	_viewready(pc),a0
 		clr.w	(a0)
 		bsr.w	_restorepresent
 		lea	_inpresent(pc),a0
@@ -996,6 +1283,74 @@ _present
 		bsr.w	_verify_after
 		ENDC
 		rts
+
+; Bit 12: the vehicle path's drawing ($59824..$5991D) and the space path's ($5994E..$599A3)
+; without their logic: the animation step $57F60, the ground and sky state ($546C6,
+; $4FEEA), the collision's own result and the pass's end.
+_presenttransport
+		cmpi.w	#2,$7aae.w
+		beq.w	.space
+		move.w	$7aba.w,d1
+		asr.w	#2,d1
+		addi.w	#256,d1
+		andi.w	#$3ff,d1
+		move.w	d1,$7a22.w
+		move.w	d1,$42c70
+		move.w	$7ab2.w,d0
+		asr.w	#2,d0
+		andi.w	#$3ff,d0
+		move.w	d0,$7a1e.w
+		movea.l	$7aa6.w,a1
+		add.w	$62ea(a1),d0
+		andi.w	#$3ff,d0
+		move.w	d0,$42c6c
+		jsr	$58ffc
+		jsr	$59106
+		jsr	$511ee			;the sights
+		jsr	$599d0			;the publication
+		jsr	$59db8			;clear
+		jsr	$55d9c
+		jsr	$42d14
+		jsr	$42d18
+		movea.l	$7c18.w,a0
+		move.w	$7c86.w,$10(a0)
+		move.w	$7aee.w,$1c(a0)
+		move.w	#$864,$1a(a0)
+		tst.w	$78a6.w
+		bne.s	.interior
+		tst.w	$7aaa.w
+		beq.s	.interior
+		move.w	$7a1a.w,$20(a0)
+		move.w	#$ca8,$1e(a0)
+		jsr	$4ff40
+		jsr	$52b84			;the scene setup
+		bra.s	.objects
+.interior	move.w	$7a1a.w,d0
+		tst.w	$78a6.w
+		bne.s	.colour
+		tst.w	$7a30.w
+		beq.s	.setcolour
+.colour		move.w	$7c88.w,d0
+.setcolour	move.w	d0,$1e(a0)
+		jsr	$4fd84
+		jsr	$52b84
+		jsr	$59a8c
+.objects	bsr.w	_drawbuildings
+		jsr	$545ec
+		tst.w	$7a30.w
+		bne.s	.models
+		jsr	$56420
+.models		jmp	$52ce4			;the objects
+.space		jsr	$511ee
+		jsr	$599d0
+		movea.l	$7c18.w,a0
+		move.w	#2,$10(a0)
+		move.w	#$eee,$1e(a0)
+		move.w	#$822,$1c(a0)
+		move.w	#$864,$1a(a0)
+		jsr	$59db8
+		jsr	$50006
+		jmp	$52708			;the space scene, its native entry
 
 _savepresent	lea	_restore_ranges(pc),a2
 		movea.l	_restore_buffer(pc),a1
@@ -1058,12 +1413,14 @@ _verify_after	nop
 		dc.b	'DMAFTER!'
 		ENDC
 
-; What the walking path's drawing stores (tools/write_audit.py --window over the walk
-; route), whole for the scratch $340..$5F3F as in Mercenary 3, merged over gaps without
-; live state, and the pose blocks the interpolation stages. Live and not restored: the
-; display pointers ($42C00, $7C16..$7C1B), the copper lists' colours ($8ED4..$8F97), the
-; bitmaps, the stack and what the interrupts write (write_audit.py --irq: the clock
-; $793C, $787A, $7886, $7B98..$7BA3, $7BE6, $7BF6, $62EA..$6369).
+; What the walking, vehicle and space paths' drawing stores (tools/write_audit.py
+; --window over the walk route and the opening's flight, SKIP= the vehicle path's logic),
+; whole for the scratch $340..$5F3F as in Mercenary 3, merged over gaps without live
+; state, and the pose blocks the interpolation stages. Live and not restored: the display
+; pointers ($42C00, $7C16..$7C1B), the copper lists' colours and the drawing list
+; ($8ED4..$9051), the bitmaps, the stack and what the interrupts write (write_audit.py
+; --irq: the clock $793C, $787A, $7886, $7B98..$7BA3, $7BE6, $7BF6, $7C0C, $7E1A,
+; $62EA..$6369, $4B394).
 _restore_ranges
 		dc.l	$c0
 		dc.w	$7			;$000c0..$000cf
@@ -1071,6 +1428,8 @@ _restore_ranges
 		dc.w	$2dff			;$00340..$05f3f
 		dc.l	$7882
 		dc.w	$0			;$07882..$07883
+		dc.l	$791c
+		dc.w	$5			;$0791c..$07927
 		dc.l	$797e
 		dc.w	$1f			;$0797e..$079bd
 		dc.l	$79f0
@@ -1081,12 +1440,16 @@ _restore_ranges
 		dc.w	$5			;$07b86..$07b91
 		dc.l	$7be2
 		dc.w	$0			;$07be2..$07be3
+		dc.l	$7c12
+		dc.w	$1			;$07c12..$07c15
 		dc.l	$7c86
 		dc.w	$0			;$07c86..$07c87
 		dc.l	$b21c
 		dc.w	$0			;$0b21c..$0b21d
+		dc.l	$c4c0
+		dc.w	$21			;$0c4c0..$0c503
 		dc.l	$c988
-		dc.w	$1b			;$0c988..$0c9bf
+		dc.w	$3f			;$0c988..$0ca07, a clipped polygon's points
 		dc.l	$cd34
 		dc.w	$0			;$0cd34..$0cd35
 		dc.l	$3e414
@@ -1101,12 +1464,18 @@ _restore_ranges
 		dc.w	$4			;$4f316..$4f31f
 		dc.l	$4f364
 		dc.w	$1			;$4f364..$4f367
+		dc.l	$500c4
+		dc.w	$1e			;$500c4..$50101
 		dc.l	$5162c
 		dc.w	$1			;$5162c..$5162f
+		dc.l	$5203c
+		dc.w	$1			;$5203c..$5203f
 		dc.l	$52caa
 		dc.w	$1			;$52caa..$52cad
 		dc.l	$52fd0
 		dc.w	$8			;$52fd0..$52fe1
+		dc.l	$53636
+		dc.w	$0			;$53636..$53637
 		dc.l	$53a8e
 		dc.w	$4			;$53a8e..$53a97
 		dc.l	$53cb0

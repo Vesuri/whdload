@@ -27,7 +27,8 @@ while a pass draws, from the first instruction at START to the next at END (defa
 walking path's drawing, $59670..$5979C: what a presentation frame redraws), by range and
 writer. P1's restore set (src/Damocles.s, _restore_ranges) comes from it. --irq: every
 store by the interrupt handlers (mask 3 and up) over the whole trace, live state the
-restore set must leave alone.
+restore set must leave alone. SKIP=ADDR,... (hex) leaves out the stores made inside
+those routines, the window's logic that a presentation does not run.
 """
 import collections
 import json
@@ -167,6 +168,9 @@ def traced(dirs):
 DRAW = (0x59670, 0x5979c)
 
 
+SKIP = {int(x, 16) for x in os.environ.get('SKIP', '').split(',') if x}
+
+
 def window(dirs, start, end, irq=False):
     md = decoder()
     decoded, sites, unsupported = {}, collections.defaultdict(set), collections.Counter()
@@ -175,7 +179,7 @@ def window(dirs, start, end, irq=False):
         chunks = sorted(p for p in Path(d).glob('chunk-*.bin'))
         if not chunks:
             raise SystemExit(f'{d}: no kept traces (KEEP_TRACE=1)')
-        inside = False
+        inside, skip = False, None
         for path in chunks:
             t = barto.load(str(path))
             for f in t.fields:
@@ -186,6 +190,12 @@ def window(dirs, start, end, irq=False):
                     elif pc == end:
                         inside = False
                     if pc is None or pc == 0x7fffffff:
+                        continue
+                    if skip is not None and regs[15] > skip:
+                        skip = None
+                    if inside and skip is None and pc in SKIP:
+                        skip = regs[15]
+                    if skip is not None:
                         continue
                     if irq != ((regs[16] >> 8) & 7 > 2) or not (inside or irq):
                         continue

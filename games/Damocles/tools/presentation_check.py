@@ -7,7 +7,7 @@
 Runs the route like fps.py and stops at the VERIFY slave's markers around each
 presentation (_verify_before, _verify_after: 'DMBEFORE', 'DMAFTER!'), hashing chip
 $C0..$5FFFF each time (after Mercenary 3's presentation_check.py). Masked: the display
-state the presentation draws (DISPLAY) and what the interrupt handlers write meanwhile (IRQ,
+state the presentation draws (DISPLAY: pointers, copper colours, the drawing list) and what the interrupt handlers write meanwhile (IRQ,
 from tools/write_audit.py --irq). Any other byte that differs is missing from the slave's
 _restore_ranges; the run stops at the first (KEEP_GOING=1 to go on), MAX_RESTORES caps it.
 """
@@ -28,11 +28,11 @@ from route_profile import slave_code
 from route_runtime import deadline, delta, output_path, session, timeouts, word
 
 START, END = 0xc0, 0x60000
-DISPLAY = [(0x7c16, 0x7c1c), (0x8ed4, 0x8f98), (0x42c00, 0x42c04)]
+DISPLAY = [(0x7c16, 0x7c1c), (0x8ed4, 0x9052), (0x42c00, 0x42c04)]
 IRQ = [(0x62ea, 0x636a), (0x787a, 0x787c), (0x7886, 0x7888), (0x793c, 0x7940),
        (0x7b98, 0x7b9e), (0x7ba0, 0x7ba4), (0x7be6, 0x7be8), (0x7bf6, 0x7bfa),
-       (0x516ca, 0x516ce), (0x51846, 0x51848), (0x51ba0, 0x51ba2), (0x51d18, 0x51d1e),
-       (0x51d22, 0x51d24)]
+       (0x7c0c, 0x7c0e), (0x7e1a, 0x7e1c), (0x4b394, 0x4b398), (0x516ca, 0x516ce),
+       (0x51846, 0x51848), (0x51ba0, 0x51ba5), (0x51d18, 0x51d1e), (0x51d22, 0x51d24)]
 
 
 def run(path):

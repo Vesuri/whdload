@@ -191,19 +191,28 @@ the same check (Mercenary 3's `$509F2`, `$50B62` → `$505A8`, `$504D4`).
 - Check: restore hashes near moving objects and shots, and per-field captures showing no
   rewinds.
 
-**P4. Vehicles, flight and space** (bit 12, Mercenary 3's P3 with P10 and P11:
-`_presenttransport`, `_nativevehicle`, `_endvehicle`, `_spacescene`, `_spacenearest`,
-`_deriveview`, `_scalelong`). The vehicle and surface-flight path is `$597B8`, the space
-path `$59944`, the navigation pose `$799A..$79A5`. The space scene is `$52708`. Its
-nearest-body search is game logic (distance `$791C`, pointer `$7924` → `$7920`, countdown
-`$7B0E`, arrival flag `$7A28`), so logic passes repeat it with the committed pose. The
-rotation matrix (`$42C20..`, built through `$42D14`) is rebuilt with every staged view.
-Displacements interpolate in 32 bits up to 2^24−1. Replays draw on the presentation
-timeline with exact pass lengths (`_replaystamp`). Lifts, if D1 finds any, stay native
-and snap.
-- Check: the opening replay draws presentation frames and matches the native-drawing
-  reference pass for pass with the same landing. Also flight, space and planet arrival
-  in play, and restore hashes in each mode.
+**P4. Vehicles, flight and space** ✓ (bit 12, Mercenary 3's P3 with P10 and P11:
+`_presenttransport`, `_nativevehicle`, `_nativespace`, `_endvehicle`, `_spacescene`,
+`_spacenearest`, `_deriveview`, `_scalelong`). Vehicle and space passes in their own mode
+go through `_presentgate`; the opening's replayed space passes wait on the replay timeline
+(`_replaystamp`), and a replayed pass a presentation made late is charged exactly its
+length. `_presenttransport` is the vehicle path's drawing ($59824..$5991D) and the space
+path's ($5994E..$599A3) without their logic. The space scene `$52708` is game logic too
+(distance `$791C`, pointer `$7924` → `$7920`, countdown `$7B0A`, arrival flag `$7A28`):
+a logic pass draws it with the view's navigation pose, then `_spacescene` puts the
+committed pose back, rebuilds the committed rotation and repeats the search. Adapted:
+Damocles measures the distance in view coordinates (`$564C6` through the matrix
+`$42C20`), so the search needs the committed rotation, not only the pose; the room word
+`$7B34` is the walking path's alone (0 in space), so the gate and the interpolation test
+it only when walking; the space camera is `$59008` (P1 had `$59010`). The restore set
+grows to 24,488 bytes (`write_audit.py --window` over the opening's flight, with `SKIP=`
+for the logic the vehicle path calls). Measured ([internals](internals.md#vehicles-flight-and-space-plan-p4)):
+the opening replay is the same pass for pass with the same landing and clock; 5,041
+presentations over the opening restore exactly; the opening runs at 22.8 fps on the
+`a1200-040` (P1 15.9).
+- Not covered by a route: vehicles inside buildings (the interior branch, `$4FD84` and
+  `$59A8C`) and flight under the player's control; the opening only flies outside on
+  autopilot. Lifts were not found.
 
 **P5. Camera-attached models** (bits 22 and 23, Mercenary 3's P7 and P8: `_cockpitsites`,
 `_angle7152..7156`, `_camvertexexact`). The model code's angle sites are `$532B8` and
@@ -281,6 +290,6 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 - [x] D0 [x] D1 [x] D2
 - [x] B1 [x] B2 [x] B3 [x] B4
 - [x] L1
-- [x] P1 [ ] P2 [ ] P3 [ ] P4 [ ] P5
+- [x] P1 [ ] P2 [ ] P3 [x] P4 [ ] P5
 - [ ] M1 [ ] M2 [ ] R1 [ ] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
 - [ ] X1
