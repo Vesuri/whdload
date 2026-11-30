@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 
 import replay_trace
 import routes
+import write_audit
 from route_runtime import configure, delta, signed32, word
 
 
@@ -57,6 +58,23 @@ class ReplayCompareTests(unittest.TestCase):
         self.assertIsNone(replay_trace.compare(a, self.trace([[1], [2], [3]])))
         self.assertIn('first differing pass 601', replay_trace.compare(a, self.trace([[1], [5], [3]])))
         self.assertIn('replayed passes differ', replay_trace.compare(a, self.trace([[1], [2]])))
+
+
+class WriteAuditTests(unittest.TestCase):
+    def decode(self, code, pc=0x4f4b0):
+        return next(write_audit.decoder().disasm(bytes.fromhex(code), pc))
+
+    def test_stores_and_destinations(self):
+        width, dest = write_audit.store(self.decode('33fc8aa00004f316'))   # move.w #$8aa0,$4f316
+        self.assertEqual((width, write_audit.ea(dest, [0] * 16, width)), (2, 0x4f316))
+        self.assertIsNone(write_audit.store(self.decode('4a790004f316')))          # tst.w $4f316
+        regs = [0] * 16
+        regs[8] = 0x42c00                                                  # a0
+        width, dest = write_audit.store(self.decode('2140000a'))           # move.l d0,10(a0)
+        self.assertEqual(write_audit.ea(dest, regs, width), 0x42c0a)
+
+    def test_ranges(self):
+        self.assertEqual(write_audit.ranges({3, 1, 2, 7}), [(1, 4), (7, 8)])
 
 
 if __name__ == '__main__':

@@ -32,6 +32,76 @@ register when its SP interrupt is pending, handshakes for three raster lines, st
 key's code at $8 and $ff at $9; Backspace (`ws_keyexit`) and $78 (reset warning) quit, Del
 nops out $51bae, $51bb2 and $51bd6 (the time trainer).
 
+## Baseline (plan D2, the shipped slave)
+
+Measured with `tools/` (`docs/development.md`, "The harness"); PAL, `WARP`, the walk route
+(500 fields from the landing) unless stated.
+
+**Game time.** Each pass runs its elapsed fields ($5162E) clamped to 4..8 as world ticks
+(`$59612`, the count at $5953A). A tick walks 6 ground units and turns 2 heading units on
+every machine, so the world runs in real time only between 4 and 8 fields a pass:
+
+| Machine | Walk fps | Ticks a second | Walking units/s | Turning units/s |
+|---|---|---|---|---|
+| `a500` | 4.50 | 36 | 218 | 63 |
+| `a1200` | 8.30 | 50 | 300 | 100 |
+| `a1200-fast` | 8.60 | 50 | 300 | 100 |
+| `a1200-030` | 10.60 | 50 | 300 | 101 |
+| `a1200-040` | 18.60 | 67..100 | 400 | 140 |
+
+The A500 runs slow (about 11 fields a pass, clamped to 8) and the 68040 fast (passes under
+4 fields still run 4 ticks). The clock ($793C) runs on the level-3 interrupt at one game
+second a second on all of them.
+
+**The opening.** The intro and the replay are the same pass for pass on all five machines
+(`replay_trace.py --compare`: 1,209 replayed passes, the landing pose), landing at pass
+1,811. Fields from the entry:
+
+| Machine | First loop pass | Landing | Clock at the landing | Space, fields a pass | Surface flight |
+|---|---|---|---|---|---|
+| `a500` | 622 | 6,896 | -11,402 | 3.28 | 5.59 |
+| `a1200`, `a1200-fast` | 610 | 4,131 | -13,034 | 2.07 | 3.09 |
+| `a1200-030` | 608 | 3,578 | -13,049 | 2.05 | 2.54 |
+| `a1200-040` | 606 | 2,699 | -14,402 | 1.07 | 1.87 |
+
+**Where the time goes** (`route_profile.py` on `a1200-fast`): 1.65 M cycles a pass, of
+which 5,600 before the ticks, 8,200 the ticks (5.8 a pass, 1,400 each) and the rest after
+them. The drawing call at `$59798` (`$52CE4`) takes 1.05 M, `$56420` 260 K, the publication
+`$599D0` 136 K (mostly its VERTB wait: 7.7% of the CPU), `$52B84` 74 K, `$545EC` 68 K.
+99.7% of the CPU's own cycles are in the game image in chip memory.
+
+**Chip-bus time** (`bus_audit.py`, the same trace): 27,200 CPU chip accesses a field, 38% of
+the slots (bitplanes 23%, free 37%). Instruction fetches are 57.5% of them, data reads 27%
+(2,500 a field are the publication's poll of the VERTB counter $516CC) and writes 15%
+(display buffers $68000/$78000 2,400, the stack 940). Inside the bitplane lines the CPU gets
+37% of the slots, outside 40%. No misaligned longwords. Code fetches are concentrated in
+the pages at $56000 (5,600), $4E000 (3,200), $4B000 (1,900), $4F000 and $57000 (1,250..1,450).
+
+**Stores into the code** (`write_audit.py`, the whole opening and the walk on `a1200-fast`;
+`--static` for absolute stores no route ran). Self-modifying code:
+
+| Writer | Writes | Use | Cache handling |
+|---|---|---|---|
+| `$458C8`, `$458D2` | the `jsr` targets at $459BA, $459C6 | renderer dispatch | the shipped 68040 fix ($C0/$C4) |
+| `$4F1D4`, `$4F1DA` | the `jsr` targets at $4F31C, $4F364 | polygon fill dispatch | the shipped 68040 fix ($C8/$CC) |
+| `$4F4B0`, `$4F4C8` | the immediate at $4F316 ($8AA0 / $9540) | the polygon clipper's row limit, set twice a pass | none (B2) |
+| `$53BB6` | two words at $53CB0 (`nop nop`, `exg d3,d5` or `exg d4,d5`) | line drawing's octant swap, set per line | none: Mercenary 3's `$54B9C`, not fixed there either |
+| `$54D2A`, `$54DE8` (static only) | the operand of `tst.b $6FAA` at $511F4 | Damocles-only | none |
+| `$555EA`, `$55602` (static only) | the first word of $53872 | a routine switched on and off | none |
+| `$502C0`, `$594D8` | clear $501CA..$502BF and $5947E..$594D7 | the intro and the entry clearing themselves once | not needed |
+
+Everything else stored inside the code area is data kept there (23 ranges, such as
+$42C04..$42C6D, $4F072..$4F087, the counters $5162C..$5162F and $516CA, the tick count
+$5953A); data stores are coherent.
+
+**The defects B2 and B3 address.** The missing ground does not reproduce at the spaceport
+with Mercenary 3's method (after the landing, turn left 160 fields, then 600 still fields,
+`a1200-040` with CACHE and with NOCACHE: no field without the grey ground), so B2 rests on
+the code being Mercenary 3's. The delay loop at $50A24 (327,680 `subq`/`bne`, run when a
+vehicle hits the ground, showing copper list $8F18) lasts 45 fields on `a500`, 5 on `a1200`
+and `a1200-fast`, 2 on `a1200-040` and under one on `a1200-030` (a scratch slave calling it
+once after the landing).
+
 ## Limitations
 
 The game runs from chip memory as the original; only the instruction cache is enabled.

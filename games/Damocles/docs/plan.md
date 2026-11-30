@@ -87,17 +87,20 @@ slave's 1,626 addresses. Its 20 anchors (the Damocles slave's own patch sites) a
 - Checked: both routes run from the shipped slave, and repeated runs give the same counts
   (walk 45 frames, opening identical pass for pass).
 
-**D2. Baseline.** On the shipped slave:
-- the game-time model: ticks per pass clamped to 4..8, walking and turning units per tick,
-  the clock per field, and the opening's passes, fields per pass and landing field, on
-  every routine machine;
-- `fps.py` over the walk route on the routine machines and `a1200-fast`;
-- `bus_audit.py` on `a1200-fast`: where the CPU's chip-bus time goes, as Mercenary 3's
-  "Where the CPU's chip-bus time goes";
-- the defects B2 and B3 address: missing ground on `a1200-040` with CACHE (Mercenary 3's
-  turn-and-stop method), and the delay loop's length on each machine;
-- a write audit of stores into the code area (`$42000..$5D8B8`) over all routes. Damocles'
-  own code may modify itself in places Mercenary 3 does not. List every site.
+**D2. ✓ Baseline** on the shipped slave ([internals](internals.md#baseline-plan-d2-the-shipped-slave)).
+New tools: `route_profile.py` (cycle profile of a route or of opening fields, 68000/68020),
+`bus_audit.py` and `write_audit.py` (both read its kept traces; `write_audit.py --static`).
+- Game time: a tick walks 6 and turns 2 units everywhere; the A500 runs 36 ticks a second,
+  the 020 and 030 50, the 68040 67..100 (the world runs fast there). The clock is real time.
+- Walk fps: `a500` 4.50, `a1200` 8.30, `a1200-fast` 8.60, `a1200-030` 10.60, `a1200-040` 18.60.
+- The opening is identical pass for pass on all five machines; it lands at field 6,896
+  (A500) down to 2,699 (68040).
+- Chip bus on `a1200-fast`: 38% of the slots are the CPU's, 57% of that instruction fetches.
+- Self-modifying code: the shipped 68040 fix's four `jsr` targets, the clipper limit
+  `$4F316`, the line octant swap `$53CB0`, the `tst.b` operand `$511F6` and the switched
+  routine `$53872` (the last two only in a static sweep), and two one-time self-clears.
+- B2's missing ground does not reproduce at the spaceport (`a1200-040`, CACHE). The delay
+  loop lasts 45 fields on the A500.
 
 ### B. The slave and the fixes
 
@@ -114,14 +117,18 @@ header, `ws_config` `C5:B:Enhanced framerate`, the optional `ws_ExpMem`, the
 The limit is the immediate at `$4F316`, its writers are `$4F4B4`/`$4F4CC`, and the second
 reader is `$4F338` (`cmp.w $4F316(pc),d0`). It applies on a 68040/060 only, in the chip
 and the relocated paths, and in both settings.
-- Check: D2's reproduction on `a1200-040` with CACHE, bit off and on, the same build. Fix
-  any other site D2's code-write audit finds in the same way: a data form, or the indirect
-  call through `$C0..$CC` that the shipped 68040 fix already uses.
+- Check: D2 did not reproduce the missing ground at the spaceport (turn and stop, 600 still
+  fields, `a1200-040` CACHE), so check bit off and on on a route that draws the clipped
+  polygons (flight, or a building when its save exists), the same build. Fix D2's other
+  self-modifying sites in the same way, a data form or the indirect call through `$C0..$CC`
+  that the shipped 68040 fix uses: `$53CB0` (written per line by `$53BB6`; Mercenary 3's
+  `$54B9C`, fix it there too if it shows), `$511F6` and `$53872` (find first when they run).
 
 **B3. The CPU-timed delay** (always on, like Mercenary 3's shipped `_subd0`). Replace the
-loop at `$50A24` with a wait as long as it takes on the A500, measured in D2. Mercenary 3's
+loop at `$50A24` with a wait as long as it takes on the A500: 45 fields (D2). Mercenary 3's
 `_subd0` waits 40,960 raster lines (2.6 s), not the A500's duration, so don't copy its
-count. First find what it shows (callers `$57DEA`, `$57DF8`; it holds copper list `$8F18`).
+count. It runs when a vehicle hits the ground (`$57D96`, callers `$57DEA`, `$57DF8`) and shows
+copper list `$8F18` meanwhile.
 - Check: the same duration in fields on `a500`, `a1200-030` and `a1200-040`.
 
 **B4. Existing options** (Mercenary 3's O1):
@@ -279,7 +286,7 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 
 ## Status
 
-- [x] D0 [x] D1 [ ] D2
+- [x] D0 [x] D1 [x] D2
 - [ ] B1 [ ] B2 [ ] B3 [ ] B4
 - [ ] L1
 - [ ] P1 [ ] P2 [ ] P3 [ ] P4 [ ] P5

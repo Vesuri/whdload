@@ -75,6 +75,20 @@ run, and the opening replay is identical pass for pass on the A500 and the a1200
 route that starts at the landing takes about 35 s of host time on the A500 (the opening is
 most of it). `make check` runs the offline tests (`tools/test_*.py`).
 
+Profiles and audits (68000 and 68020 machines only; a kept trace is about 6 MB a field, so
+trace a piece at a time and delete the chunks after the audit):
+
+```sh
+KEEP_TRACE=1 ROUTE=walk python3 tools/route_profile.py tmp/prof/walk       # report.txt
+KEEP_TRACE=1 OPENING=1000-1500 python3 tools/route_profile.py tmp/prof/o1  # opening fields
+python3 tools/bus_audit.py tmp/prof/walk           # where the CPU's chip-bus time goes
+python3 tools/write_audit.py tmp/prof/walk         # stores into the code area
+python3 tools/write_audit.py --static              # absolute stores no traced route ran
+```
+
+The traced write audits add their executed instruction bytes to `tmp/prof/executed.json`,
+which `--static` uses to tell code from data.
+
 ## Mercenary 3 address map
 
 `tools/m3map.py` aligns this game's image with Mercenary 3's. Every plan step uses it to

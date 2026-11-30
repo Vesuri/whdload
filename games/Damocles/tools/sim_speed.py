@@ -9,7 +9,9 @@ $7AB6, $7ABA: X, Y, Z longs; heading $7AC2), the clock $793C (signed game second
 pass counter $7AE8 and the VERTB counter $516CC. PER_FRAME=1 samples at each publication
 instead, with the fields its ticks were based on ($5162E). The same input on the same
 fields on every machine: equal state at equal fields means game time does not depend on
-the frame rate. --compare prints each segment's rates per emulated second.
+the frame rate. --compare prints each segment's rates per emulated second; with PER_FRAME=1
+also the world ticks a second (each pass's fields, $5162E, clamped to 4..8) and the units a
+tick.
 """
 import json
 import os
@@ -65,14 +67,26 @@ def compare(paths):
         held = '+'.join(runs[0]['segments'][k][1]) or 'no input'
         print(f'fields {a}-{e} ({held}), per second:')
         for r, b in zip(runs, by):
-            if a not in b or e not in b:
-                print(f'  {r["setup"]:12} (not sampled at both edges)')
+            inside = sorted(f for f in b if a <= f <= e)
+            if not inside or inside[-1] == inside[0]:
+                print(f'  {r["setup"]:12} (no samples in the segment)')
                 continue
-            s0, s1, sec = b[a], b[e], (e - a) / rate
+            # The samples nearest the edges (PER_FRAME runs sample at publications).
+            s0, s1 = b[inside[0]], b[inside[-1]]
+            sec = (inside[-1] - inside[0]) / rate
             dist = ((s1['x'] - s0['x']) ** 2 + (s1['z'] - s0['z']) ** 2) ** 0.5
-            print(f'  {r["setup"]:12} {delta(s1["frames"], s0["frames"]) / sec:6.2f} fps  '
-                  f'ground {dist / sec:8.1f}  heading {((s1["heading"] - s0["heading"]) & 0xffff) / sec:7.1f}  '
-                  f'clock {(s1["clock"] - s0["clock"]) / sec:5.2f} s/s')
+            turn = (s1['heading'] - s0['heading']) & 0xffff
+            line = (f'  {r["setup"]:12} {delta(s1["frames"], s0["frames"]) / sec:6.2f} fps  '
+                    f'ground {dist / sec:8.1f}  heading {turn / sec:7.1f}  '
+                    f'clock {(s1["clock"] - s0["clock"]) / sec:5.2f} s/s')
+            if r['per_frame']:
+                # Each publication's ticks: its fields ($5162E) clamped to 4..8.
+                ticks = sum(min(max(s['dt'], 4), 8) for s in r['samples']
+                            if inside[0] < s['field'] <= inside[-1])
+                if ticks:
+                    line += (f'  {ticks / sec:5.1f} ticks/s: {dist / ticks:5.2f} ground, '
+                             f'{turn / ticks:5.2f} heading a tick')
+            print(line)
 
 
 if __name__ == '__main__':

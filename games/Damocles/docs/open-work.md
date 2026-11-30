@@ -9,7 +9,8 @@ is to transplant the Mercenary 3 2.0b work ([plan](plan.md)).
 The slave is Graham's v1.3, reconstructed and rebuilt byte for byte. Both variants boot
 into the game on the a500 and the a1200. The [comparison](comparison.md) with Mercenary 3
 is done, and `tools/m3map.py` maps Mercenary 3's patch sites onto Damocles (plan D0). The
-harness runs the opening and walk routes (D1). Next is D2, the baseline.
+harness runs the opening and walk routes (D1), and the baseline is measured (D2, in
+[internals](internals.md#baseline-plan-d2-the-shipped-slave)). Next is B1, the performance slave.
 
 ## Findings that shape the work
 
@@ -42,9 +43,12 @@ harness runs the opening and walk routes (D1). Next is D2, the baseline.
   three; and the line plotters differ, so their relocation tables are regenerated.
 - **Defects in the shipped slave and the game**: the polygon clipper's self-modified limit
   (`$4F316`), which Mercenary 3 found missing the ground on a cached 68040/060, is left
-  alone by the shipped slave. The CPU-timed delay loop at `$50A24` (0.8 s on the A500,
-  milliseconds on a fast CPU) is unpatched; Mercenary 3's shipped slave patches the same
-  loop.
+  alone by the shipped slave, and so are the line octant swap `$53CB0` and two sites only
+  a static sweep finds (D2). The CPU-timed delay loop at `$50A24` (45 fields on the A500, 2
+  on the 68040, under one on the 030; shown when a vehicle hits the ground) is unpatched;
+  Mercenary 3's shipped slave patches the same loop.
+- **The 68040 runs the world fast** already with the shipped slave: its passes are shorter
+  than 4 fields, so it walks 400 units a second against the native 300 (D2).
 
 ## Decisions
 
@@ -73,6 +77,10 @@ harness runs the opening and walk routes (D1). Next is D2, the baseline.
   (30.11.2026): investigate why first; if it is a bug in Mercenary 3, fix it there too.
 
 ## To investigate
+
+- B2's missing ground did not reproduce at the spaceport on the 68040 with CACHE (D2). The
+  self-modifying sites `$53CB0` (line octant swap), `$511F6` and `$53872` have no cache
+  handling in the shipped slave; `$53CB0` is Mercenary 3's `$54B9C`, unhandled there too.
 
 - The save message stays on screen ("PRESS RETURN WHEN READY" after HELP, F1, a digit and
   Return), as in Mercenary 3: seen with the shipped slave on the a1200-fast, so it is not
