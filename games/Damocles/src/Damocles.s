@@ -23,7 +23,7 @@ DELAYLINES	= 14063				;45 PAL fields: $50A24 on the A500
 ; Custom1 bits (Mercenary 3's numbers, docs/plan.md "Bits"). FIXES are on in both
 ; settings; Custom5 (Enhanced framerate) selects ACCEPTED.
 FIXES		= 1<<15
-ACCEPTED	= 1<<1|1<<2|1<<15
+ACCEPTED	= 1<<1|1<<2|1<<3|1<<15|1<<24
 
 ;======================================================================
 
@@ -192,6 +192,7 @@ _Start						;A0 = resident loader
 		move.w	#$4e71,$50a3c
 		bsr.w	_CacheSafe
 		bsr.w	_Stack
+		bsr.w	_Gate
 
 	;68040 and up: four jsr targets through vectors at $c0-$cc
 		move.w	_attnflags+2(pc),d0
@@ -337,6 +338,106 @@ _Stack		btst	#2,_custom1+3(pc)
 		move.l	d0,$594e0
 		move.l	d0,$50a42
 .done		rts
+
+;----------------------------------------------------------------------
+; Custom1 bit 3: the logic gate. The main-loop head $5953C (move.w $7E1A.w,d7 /
+; addq.w #2,d7) becomes jsr _LogicGate, which runs the two instructions itself.
+; The NTSC Disk.1 counts 600 fields where the PAL one counts 500 ($5096A): its replay
+; pace is the PAL one in real time.
+
+_Gate		btst	#3,_custom1+3(pc)
+		beq.s	.done
+		move.w	#$4eb9,$5953c
+		lea	_LogicGate(pc),a0
+		move.l	a0,$5953e
+		cmp.w	#600,$5096c
+		bne.s	.done
+		lea	_pacespace(pc),a0
+		move.l	#PACESPACE*6/5,(a0)
+.done		rts
+
+; Passes start at least four VERTBs ($516CC) apart in walking mode ($7A8E = 1), and in
+; vehicles (0) and space (2) while the live mode ($7AAE) is the same; $5162E gets the
+; true count, which the game still clamps to 4..8 ticks. The first pass, also after
+; another mode, keeps the native count. After Mercenary 3's _logicgate (L1).
+
+_LogicGate	movem.l	d0-d2/a0,-(sp)
+		bsr.w	_ReplayGate
+		bne.s	.done
+		lea	_logicstamp(pc),a0
+		move.w	$7a8e.w,d0
+		cmp.w	#1,d0
+		beq.s	.modeok
+		cmp.w	$7aae.w,d0
+		bne.s	.other
+		cmp.w	#2,d0
+		bhi.s	.other
+.modeok		tst.w	2(a0)
+		beq.s	.first
+.check		move.w	$516cc,d0
+		sub.w	(a0),d0			;word subtraction handles the wrap
+		cmp.w	#4,d0
+		bhs.s	.ready
+		move.w	$516cc,d0
+.wait		cmp.w	$516cc,d0
+		beq.s	.wait
+		bra.s	.check
+.ready		move.w	d0,$5162e
+		add.w	d0,(a0)
+		bra.s	.done
+.first		move.w	$516cc,(a0)
+		move.w	#1,2(a0)
+		bra.s	.done
+.other		clr.w	2(a0)
+.done		movem.l	(sp)+,d0-d2/a0
+		move.w	$7e1a.w,d7
+		addq.w	#2,d7
+		rts
+
+; Custom1 bit 24: the opening is recorded input replayed per pass ($7A0C). Its course
+; does not depend on the pass lengths, but the clock at the landing does: in space it runs
+; about 6 game seconds a field. Pace replayed space passes ($7A8E = 2) at the A500's 3
+; fields (shipped slave: 184 of its 220), the NTSC disk's at 3.6, on a 16.16 timeline,
+; so a short pass makes up for a long one; more than 8 fields behind restarts it. Other
+; passes go to the logic gate (surface flight at 4). Z clear when it paced the pass.
+PACESPACE	= 3<<16				;fields, 16.16
+
+_ReplayGate	lea	_replaystamp(pc),a0
+		tst.w	$7a0c.w
+		beq.s	.no
+		btst	#0,_custom1(pc)
+		beq.s	.no
+		cmp.w	#2,$7a8e.w
+		bne.s	.no
+		move.l	_pacespace(pc),d1
+		tst.w	4(a0)
+		beq.s	.first
+.check		move.w	$516cc,d2
+		move.w	d2,d0
+		sub.w	(a0),d0			;fields past the target
+		bpl.s	.ready
+.wait		cmp.w	$516cc,d2
+		beq.s	.wait
+		bra.s	.check
+.ready		cmp.w	#8,d0
+		bls.s	.elapsed
+		move.w	d2,(a0)			;far behind: restart the timeline
+		clr.w	2(a0)
+.elapsed	move.w	d2,d0
+		sub.w	6(a0),d0
+		move.w	d0,$5162e
+		bra.s	.next
+.first		move.w	$516cc,d2
+		move.w	d2,(a0)
+		clr.w	2(a0)
+		move.w	#1,4(a0)
+.next		move.w	d2,6(a0)
+		add.l	d1,(a0)			;the next pass's start
+		moveq	#1,d0
+		rts
+.no		clr.w	4(a0)
+		moveq	#0,d0
+		rts
 
 ;----------------------------------------------------------------------
 ; Custom1 bit 1, AGA: 64-bit bitplane fetch. The game's two copper lists that set the
@@ -513,6 +614,10 @@ _switch		dc.w	0
 _octant		dc.l	0
 _item1		dc.l	0
 _item2		dc.l	0
+_logicstamp	dc.w	0,0			;VERTB of the last gated pass, valid
+_replaystamp	dc.l	0			;the next replay pass's start, 16.16
+		dc.w	0,0			;valid, VERTB of the last replay pass
+_pacespace	dc.l	PACESPACE
 
 ; The version string (docs/releasing.md); last, so every other byte keeps its offset.
 		dc.b	"$VER: Damocles.slave 2.0b (30.11.2026)",0

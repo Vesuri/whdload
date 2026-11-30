@@ -13,7 +13,8 @@ in ExpMem). The [comparison](comparison.md) with Mercenary 3
 is done, and `tools/m3map.py` maps Mercenary 3's patch sites onto Damocles (plan D0). The
 harness runs the opening and walk routes (D1), and the baseline is measured (D2, in
 [internals](internals.md#baseline-plan-d2-the-shipped-slave)). The slave steps B1..B4 are
-done ([internals](internals.md#the-performance-slave-plan-b)). Next is L1, the logic gate.
+done ([internals](internals.md#the-performance-slave-plan-b)), and so is L1, the logic gate
+and the opening's pace ([internals](internals.md#the-logic-gate-plan-l1)). Next is P1.
 
 ## Findings that shape the work
 
@@ -50,8 +51,9 @@ done ([internals](internals.md#the-performance-slave-plan-b)). Next is L1, the l
   more self-modified sites (D2), and the CPU-timed delay loop at `$50A24` (45 fields on the
   A500, 2 on the 68040, under one on the 030; shown when a vehicle hits the ground), now
   45 fields everywhere.
-- **The 68040 runs the world fast** already with the shipped slave: its passes are shorter
-  than 4 fields, so it walks 400 units a second against the native 300 (D2).
+- **The 68040 runs the world fast** with the shipped slave: its passes are shorter than 4
+  fields, so it walks 400 units a second against the native 300 (D2). The logic gate
+  (L1) brings it to 300.
 
 ## Decisions
 
@@ -63,15 +65,15 @@ done ([internals](internals.md#the-performance-slave-plan-b)). Next is L1, the l
   (`Custom5`, `C5:B:` in `ws_config`), on by default in the installed icon. This is not
   the `Custom1`-toggle-plus-tick-rate layout of the later games, because Damocles'
   logic rate is the game's own 4-field minimum.
+- The opening's pace (L1; the user, 30.11.2026: whatever makes sense for the game):
+  replayed space passes at the A500's 3 fields, as the clock warps there and sets the
+  time left at the landing; surface flight at the native 4. The fast machines land with
+  the A500's clock to 280 game seconds, against 3,000 with the shipped slave.
 - Work quickly (user, 30.11.2026): patches whose code is byte-identical to Mercenary 3's
   are ported together and checked together, not one by one (plan, "How to work").
 
 ## To investigate before deciding
 
-- **Opening pacing** (L1). The user (30.11.2026): use whatever makes sense for the game.
-  Measure how the opening's messages, landing and clock depend on the pace (the A500
-  flies at 3.3 fields a pass in space and 5.6 in surface flight; the a1200-fast at 2.1
-  and 3.1), and choose the pace from that.
 - **Enclosed rooms** (P1). In Mercenary 3, while the room word (`$71CC`, here `$7B34`) is
   not negative, the slave draws no presentation frames: only the native frame of each
   logic pass is shown, so rooms drop to 12.5 fps. Skipped with it are the staging bitmap,

@@ -140,20 +140,16 @@ supervisor stack at the end of the ExpMem block (operands `$59486`, `$5949A`, `$
 
 ### L. Native world speed
 
-**L1. Logic gate** (bits 3 and 24, Mercenary 3's L1 and P3's replay pacing: `_logicgate`,
-`_replaygate`). Damocles' head `$5953C` has no `jsr` to redirect. A six-byte
-`jsr _logicgate` replaces `move.w $7E1A.w,d7` / `addq.w #2,d7`, and the gate runs those two
-instructions itself. In walking mode (`$7A8E` = 1), and in vehicle and space modes (P3's
-part), it waits for four fields since the previous pass and stores the true count in
-`$5162E`. The opening replay's course is the same pass for pass on the A500 and the
-a1200-fast (D1), whatever the pass lengths; what the pace changes is how long the flight
-takes and so the clock at the landing.
-- The opening's pacing (user: whatever makes sense for the game). Mercenary 3 paces
-  replays at 8 fields a pass, the top of the clamp. Damocles' A500 flies at 3.3 fields a
-  pass in space and 5.6 in surface flight. Measure what the pace changes (messages,
-  sound, the clock at the landing, the intro's own frame loop) and choose from that.
-- Check: world speed on `a1200-030` and `a1200-040`, the opening replay (the landing as on
-  the A500), and options off.
+**L1. Logic gate** ✓ (bits 3 and 24, Mercenary 3's L1 and P3's replay pacing:
+`_LogicGate`, `_ReplayGate`). A six-byte `jsr _LogicGate` replaces the head `$5953C`
+(`move.w $7E1A.w,d7` / `addq.w #2,d7`), and the gate runs those two instructions itself.
+In walking mode, and in vehicles and space while the live mode matches, passes start at
+least four fields apart, with the true count in `$5162E`. Replayed space passes are paced
+at the A500's 3 fields (3.6 on the NTSC disk), because the clock warps about 6 game seconds
+a field there; the rest of the opening goes through the gate at 4. Measured
+([internals](internals.md#the-logic-gate-plan-l1)): the 68040 walks and turns at the native
+rate, the opening is the same pass for pass, and it lands with the A500's clock to 280 game
+seconds (the shipped slave: 3,000). Options off are unchanged.
 
 ### P. Presentation frames
 
@@ -287,7 +283,7 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 
 - [x] D0 [x] D1 [x] D2
 - [x] B1 [x] B2 [x] B3 [x] B4
-- [ ] L1
+- [x] L1
 - [ ] P1 [ ] P2 [ ] P3 [ ] P4 [ ] P5
 - [ ] M1 [ ] M2 [ ] R1 [ ] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
 - [ ] X1

@@ -35,7 +35,7 @@ $9000. The image is position-dependent code with absolute addresses; there is no
 | $55300 + 210, 202, 222, 236 | the game's keyboard reads point at the slave's key ($8) and flag ($9) |
 | 68040 and up: $458cc, $458d6, $4f1d6, $4f1dc; $459b8, $459c4, $4f31a, $4f362 | the longs at the first four set to $c0, $c4, $c8 and $cc, and the code at the other four replaced by `movea.l ($c0+4n).w,a0; jsr (a0)`: the ReadMe's 68040/68060 cache fix (the game's side not yet read) |
 
-The performance slave adds (B1..B4):
+The performance slave adds (B1..B4, L1):
 
 | Address | Patch | When |
 |---|---|---|
@@ -46,6 +46,7 @@ The performance slave adds (B1..B4):
 | $53872; $555e4, $555f0, $555fa, $55604 | `jmp _Switch`: `rts` when `_switch` holds `rts`, else the `cmpi.w #1,$7a8e.w` and back; the key handler at $555DC toggles `_switch` | bit 15, 68040+ |
 | $59486, $5949a, $594e0, $50a42 | the operands of `lea $7fffa,a0` (then `unlk a0`) point to the end of the ExpMem block | bit 2, ExpMem |
 | $517ce, $51812; FMODE | the in-game copper lists' DDFSTOP $d0 to $b8, FMODE 3 | bit 1, AGA |
+| $5953c | `jsr _LogicGate` over `move.w $7E1A.w,d7` / `addq.w #2,d7` (run by the gate): the logic gate, with the replay pace (bit 24) | bit 3 |
 
 `<n>` is `'0' + $55027/2 - 1`, the game's save slot. `_Keyboard` reads the CIA-A serial
 register when its SP interrupt is pending, handshakes for three raster lines, stores the raw
@@ -143,6 +144,43 @@ missing ground does not reproduce without them in FS-UAE, so they rest on the co
 item sites run in the inventory set-up ($54D20) and the switch on a key ($555DC); neither
 is exercised by the routes yet. FMODE 3 (`a1200`) shows the intro, the opening, the
 spaceport and the delay's panel-only screen (copper list $8F18) as before.
+
+## The logic gate (plan L1)
+
+`_LogicGate` (bit 3) starts walking passes ($7A8E = 1), and vehicle (0) and space (2)
+passes while the live mode $7AAE is the same, at least four VERTBs ($516CC) after the
+previous one, and stores the count in $5162E (the game still clamps it to 4..8 ticks).
+The first pass, also after another mode, keeps the native count. `_ReplayGate` (bit 24)
+paces the opening's replayed space passes instead, on a 16.16 timeline at 3 fields (the
+NTSC disk, `cmpi.w #600` at $5096A: 3.6); surface flight goes through the gate at 4.
+
+Why 3 in space: the replay's course doesn't depend on the pass lengths (the same poses
+pass for pass on every machine), but the clock at the landing does, because in space it
+runs about 6 game seconds a field. The A500 flies 184 of its 220 space passes in 3 fields
+(its slower passes are the drawing near Eris) and gains 4,275 game seconds there; in
+surface flight its 3..10 fields a pass follow the drawing load, and the clock runs at one
+game second a second there. The intro's own loop ($50BAE) is already field-locked
+(first loop pass at field 605..622 everywhere).
+
+Same session, VERIFY, the walk route (`sim_speed.py PER_FRAME=1`, CACHE), `Custom1`
+$8000 then $8008:
+
+| Machine | fps | Walking units/s | Turning units/s | Ticks/s |
+|---|---|---|---|---|
+| `a1200-030` | 10.0 → 10.0 | 300 → 300 | 101 → 100 | 50 → 50 |
+| `a1200-040` | 16.7 → 12.5 | 400 → 300 | 136 → 100 | 67 → 50 |
+
+The opening, release `Custom5=1` (CACHE), against the shipped slave's on the A500 (landing
+at field 6,896, clock −11,402), identical pass for pass with the same landing pose:
+
+| Machine | Space, fields a pass | Surface flight | Landing | Clock at the landing |
+|---|---|---|---|---|
+| `a500` | 3.30 | 5.72 | 7,012 | −11,394 |
+| `a1200-040` | 3.00 | 4.00 | 5,219 | −11,680 (shipped: −14,402) |
+| `a1200-040`, NTSC | 3.59 | 4.00 | 5,351 | −11,942 (the clock starts 240 earlier) |
+
+With `Custom5=0` the A500 walk gives 45 frames, as VERIFY with only the fixes. The view
+40 passes after the landing is the same on the `a1200-040` as on the A500.
 
 ## Limitations
 
