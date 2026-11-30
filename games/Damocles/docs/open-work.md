@@ -6,11 +6,14 @@ many frames as it can, interpolating between the logic passes. Everything that c
 to fast memory when it is fitted, and everything works with all caches on. The way there
 is to transplant the Mercenary 3 2.0b work ([plan](plan.md)).
 
-The slave is Graham's v1.3, reconstructed and rebuilt byte for byte. Both variants boot
-into the game on the a500 and the a1200. The [comparison](comparison.md) with Mercenary 3
+Graham's v1.3 slave is reconstructed and rebuilt byte for byte (`src/original/`,
+`make original`); `src/Damocles.s` is the performance slave (plan B: the Enhanced
+framerate option, the 68040 cache fixes, the delay timed by the beam, FMODE and the stack
+in ExpMem). The [comparison](comparison.md) with Mercenary 3
 is done, and `tools/m3map.py` maps Mercenary 3's patch sites onto Damocles (plan D0). The
 harness runs the opening and walk routes (D1), and the baseline is measured (D2, in
-[internals](internals.md#baseline-plan-d2-the-shipped-slave)). Next is B1, the performance slave.
+[internals](internals.md#baseline-plan-d2-the-shipped-slave)). The slave steps B1..B4 are
+done ([internals](internals.md#the-performance-slave-plan-b)). Next is L1, the logic gate.
 
 ## Findings that shape the work
 
@@ -41,12 +44,12 @@ harness runs the opening and walk routes (D1), and the baseline is measured (D2,
   `$5F3F` (Mercenary 3: 150 entries up to `$4080`), so the restore set and F5's
   translation are regenerated, not mapped; there are four supervisor-stack setups, not
   three; and the line plotters differ, so their relocation tables are regenerated.
-- **Defects in the shipped slave and the game**: the polygon clipper's self-modified limit
-  (`$4F316`), which Mercenary 3 found missing the ground on a cached 68040/060, is left
-  alone by the shipped slave, and so are the line octant swap `$53CB0` and two sites only
-  a static sweep finds (D2). The CPU-timed delay loop at `$50A24` (45 fields on the A500, 2
-  on the 68040, under one on the 030; shown when a vehicle hits the ground) is unpatched;
-  Mercenary 3's shipped slave patches the same loop.
+- **Defects in the shipped slave and the game**, fixed in the performance slave in both
+  settings (B2, B3): the polygon clipper's self-modified limit (`$4F316`), which Mercenary
+  3 found missing the ground on a cached 68040/060, the line octant swap `$53CB0` and three
+  more self-modified sites (D2), and the CPU-timed delay loop at `$50A24` (45 fields on the
+  A500, 2 on the 68040, under one on the 030; shown when a vehicle hits the ground), now
+  45 fields everywhere.
 - **The 68040 runs the world fast** already with the shipped slave: its passes are shorter
   than 4 fields, so it walks 400 units a second against the native 300 (D2).
 
@@ -78,9 +81,11 @@ harness runs the opening and walk routes (D1), and the baseline is measured (D2,
 
 ## To investigate
 
-- B2's missing ground did not reproduce at the spaceport on the 68040 with CACHE (D2). The
-  self-modifying sites `$53CB0` (line octant swap), `$511F6` and `$53872` have no cache
-  handling in the shipped slave; `$53CB0` is Mercenary 3's `$54B9C`, unhandled there too.
+- B2's missing ground does not reproduce in FS-UAE on the 68040 with CACHE, with or without
+  the fix, so the fix rests on the code. The routes don't reach the item tests (`$511F4`,
+  `$53DE2`, set up by `$54D20`) or the switched routine `$53872` (key handler `$555DC`):
+  which key, and which items, is open. Mercenary 3's octant swap `$54B9C` has the same
+  stale-code risk and no fix (to port there when it shows).
 
 - The save message stays on screen ("PRESS RETURN WHEN READY" after HELP, F1, a digit and
   Return), as in Mercenary 3: seen with the shipped slave on the a1200-fast, so it is not

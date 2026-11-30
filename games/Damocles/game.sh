@@ -11,7 +11,16 @@ game_drives() {
   cp -f "$dir"/Mercenary2.save[0-9] "$2/"
 }
 
-# The harness's unit tests (no emulator).
+# The rebuilt original slave must equal the installed one byte for byte.
+game_original() {
+  (cd "$GAME_ROOT" &&
+    env -u GAME_DIR -u SLAVE_FILE -u SOURCE VARIANT=Damocles-original "$COMMON/build.sh" release > /dev/null &&
+    cmp tmp/build/release/Damocles-original.Slave tmp/game/Damocles/Damocles.slave) &&
+    echo "original: identical to the shipped slave"
+}
+
+# The original, and the harness's unit tests (no emulator).
 game_check() {
-  (cd "$GAME_ROOT" && python3 -m unittest discover -s tools -p 'test_*.py' -q)
+  game_original &&
+    (cd "$GAME_ROOT" && python3 -m unittest discover -s tools -p 'test_*.py' -q)
 }

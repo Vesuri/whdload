@@ -2,14 +2,22 @@
 
 ## Loading
 
-A direct slave (WHDLoad 10, `WHDLF_Disk|WHDLF_NoError`, `ws_BaseMemSize` $80000, no ExpMem,
-no Kickstart; quit key Backspace). It sets the stack to $1800, asks for the attention flags,
-and loads the title picture ($7d80 bytes from disk offset 0) to $4000. It installs its own
-level 2 handler (`_Int68`, the keyboard), copies four planes (interleaved by word from $4080)
-to $48000 and 16 colours from $4004, shows them through its copper list at $800 for 128
-frames or until a mouse or joystick button, then clears chip memory from $100 to $80000
-and loads the game image ($6cbc0 bytes from disk offset $9000) to $5f40. It patches the
-image, enables the instruction cache (`resload_SetCACR`), and jumps to $59472 at SR $2700.
+A direct slave, no Kickstart, quit key Backspace. The shipped v1.3 (`src/original/`,
+variant `Damocles-original`) has a WHDLoad 10 header (`WHDLF_Disk|WHDLF_NoError`,
+`ws_BaseMemSize` $80000, no ExpMem); the performance slave (`src/Damocles.s`) has a
+WHDLoad 17 header with `ws_config` `C5:B:Enhanced framerate` and an optional ExpMem block
+of $1000 bytes (fast memory when fitted). Both set the stack to $1800, ask for the attention
+flags (and Custom1, Custom5), and load the title picture ($7d80 bytes from disk offset 0) to
+$4000. They install their own level 2 handler (`_Int68`, the keyboard), copy four planes
+(interleaved by word from $4080) to $48000 and 16 colours from $4004, show them through
+their copper list at $800 for 128 frames or until a mouse or joystick button, then clear
+chip memory from $100 to $80000 and load the game image ($6cbc0 bytes from disk offset
+$9000) to $5f40. They patch the image, enable the instruction cache (`resload_SetCACR`),
+and jump to $59472 at SR $2700.
+
+**Features** (performance slave). `Custom1` bits keep Mercenary 3's numbers. The release
+sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1, 2, 15) with
+`Custom5=1`; VERIFY builds take `Custom1` as given. The delay replacement is always on.
 
 Addresses here are the game's runtime addresses: disk image offset = address - $5f40 +
 $9000. The image is position-dependent code with absolute addresses; there is no hunk file.
@@ -26,6 +34,18 @@ $9000. The image is position-dependent code with absolute addresses; there is no
 | $54fc6 | `jmp _Save`: $1cd8 bytes from $6140 to `Mercenary2.save<n>`, then `jmp $54f54` |
 | $55300 + 210, 202, 222, 236 | the game's keyboard reads point at the slave's key ($8) and flag ($9) |
 | 68040 and up: $458cc, $458d6, $4f1d6, $4f1dc; $459b8, $459c4, $4f31a, $4f362 | the longs at the first four set to $c0, $c4, $c8 and $cc, and the code at the other four replaced by `movea.l ($c0+4n).w,a0; jsr (a0)`: the ReadMe's 68040/68060 cache fix (the game's side not yet read) |
+
+The performance slave adds (B1..B4):
+
+| Address | Patch | When |
+|---|---|---|
+| $50a36 | `jsr _Delay; nop` over the delay's `subq.l`/`bne` and its copper-list restore: 14,063 raster lines (45 PAL fields, the A500's length), then `move.l d1,$7c14.w` | always |
+| $4f312, $4f338; $4f4b4, $4f4cc | `jsr _ClipRow` (`move.w a3,d7; cmp.w _cliplimit,d7`) and `jsr _ClipLast` (`cmp.w _cliplimit,d0`, on carry clear to $4f368); the writers store into `_cliplimit` | bit 15, 68040+ |
+| $53cb0; $53bb8 | `jsr _Octant` over `nop; nop; move.l a4,-(sp)`: the two `exg` words come from `_octant`, which the writer at $53BB6 stores | bit 15, 68040+ |
+| $511f4, $53de2; $54d2c, $54dea, $54d32, $54dd6 | `jsr _Item1`/`_Item2` over `tst.b $6faa` (the operand from `_item1`/`_item2`, which the inventory set-up stores) | bit 15, 68040+ |
+| $53872; $555e4, $555f0, $555fa, $55604 | `jmp _Switch`: `rts` when `_switch` holds `rts`, else the `cmpi.w #1,$7a8e.w` and back; the key handler at $555DC toggles `_switch` | bit 15, 68040+ |
+| $59486, $5949a, $594e0, $50a42 | the operands of `lea $7fffa,a0` (then `unlk a0`) point to the end of the ExpMem block | bit 2, ExpMem |
+| $517ce, $51812; FMODE | the in-game copper lists' DDFSTOP $d0 to $b8, FMODE 3 | bit 1, AGA |
 
 `<n>` is `'0' + $55027/2 - 1`, the game's save slot. `_Keyboard` reads the CIA-A serial
 register when its SP interrupt is pending, handshakes for three raster lines, stores the raw
@@ -101,6 +121,28 @@ the code being Mercenary 3's. The delay loop at $50A24 (327,680 `subq`/`bne`, ru
 vehicle hits the ground, showing copper list $8F18) lasts 45 fields on `a500`, 5 on `a1200`
 and `a1200-fast`, 2 on `a1200-040` and under one on `a1200-030` (a scratch slave calling it
 once after the landing).
+
+## The performance slave (plan B)
+
+On the walk route, with the release slave, `Custom5=0` then `Custom5=1` (WHD_ARGS `CACHE`),
+in frames a second:
+
+| Machine | Off | On |
+|---|---|---|
+| `a500` | 4.50 | 4.50 |
+| `a1200` | 8.30 | 8.90 (bit 1 alone 8.80, bit 2 alone 8.30) |
+| `a1200-030` | 10.60 | 11.70 |
+| `a1200-040` | 18.40 | 19.50 |
+
+With `Custom5=0` the slave gives the shipped slave's frames (`a500` and `a1200`, the walk)
+and the opening's landing at field 6,896 (`a500`); with every bit on the `a1200-040`
+replay is still the same pass for pass. The delay lasts 46 fields on `a500` and 45 on
+`a1200-030` and `a1200-040` (the shipped loop: 45 on `a500`). The 68040 fixes draw the
+opening, the walk and a loaded game as the shipped slave does (`a1200-040`, CACHE); the
+missing ground does not reproduce without them in FS-UAE, so they rest on the code. The
+item sites run in the inventory set-up ($54D20) and the switch on a key ($555DC); neither
+is exercised by the routes yet. FMODE 3 (`a1200`) shows the intro, the opening, the
+spaceport and the delay's panel-only screen (copper list $8F18) as before.
 
 ## Limitations
 

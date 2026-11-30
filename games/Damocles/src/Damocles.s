@@ -1,16 +1,14 @@
 ;*---------------------------------------------------------------------------
 ; Program:	Damocles.s
 ; Contents:	Slave for "Mercenary 2 - Damocles" (c) 1990 Novagen
-; Author:	Graham
-; History:	26.11.99 - v1.3
-;		         - Fixed game to work with caches even on 68040/68060
-;		         - Improved keyboard routines to work safe with fast
-;		           processors
-; Requires:	WHDLoad 10+
-; Info:		Reconstructed from the v1.3 slave (Mercenary2.slave in the
-;		whdload.de install package), which shipped without source. It
-;		assembles to that slave byte for byte (-no-opt); the labels and
-;		comments are new.
+; Author:	Graham, Vesuri
+; History:	26.11.99 - v1.3 (Graham; src/original/ rebuilds it)
+;		30.11.26 - performance version: a WHDLoad 17 header with the
+;		           Enhanced framerate option (Custom5), Custom1 feature
+;		           bits as Mercenary 3's, the optional ExpMem block;
+;		           cache-safe self-modifying code on the 68040/060 and
+;		           the CPU-timed delay timed by the beam (both always on)
+; Requires:	WHDLoad 17+
 ;---------------------------------------------------------------------------*
 
 		INCLUDE	whdload.i
@@ -19,11 +17,18 @@
 		INCLUDE	hardware/dmabits.i
 
 SAVESIZE	= $1cd8				;one saved game
+STACKSIZE	= $1000				;bit 2: the supervisor stack
+EXPSIZE		= STACKSIZE			;ws_ExpMem, whole 4 KB pages
+DELAYLINES	= 14063				;45 PAL fields: $50A24 on the A500
+; Custom1 bits (Mercenary 3's numbers, docs/plan.md "Bits"). FIXES are on in both
+; settings; Custom5 (Enhanced framerate) selects ACCEPTED.
+FIXES		= 1<<15
+ACCEPTED	= 1<<1|1<<2|1<<15
 
 ;======================================================================
 
 _base		SLAVE_HEADER			;ws_Security + ws_ID
-		dc.w	10			;ws_Version
+		dc.w	17			;ws_Version
 		dc.w	WHDLF_Disk|WHDLF_NoError	;ws_flags
 		dc.l	$80000			;ws_BaseMemSize
 		dc.l	0			;ws_ExecInstall
@@ -32,18 +37,27 @@ _base		SLAVE_HEADER			;ws_Security + ws_ID
 		dc.w	0			;ws_DontCache
 _keydebug	dc.b	0			;ws_keydebug
 _keyexit	dc.b	$41			;ws_keyexit = Backspace
-_expmem		dc.l	0			;ws_ExpMem
+_expmem		dc.l	-EXPSIZE		;ws_ExpMem, optional
 		dc.w	_name-_base		;ws_name
 		dc.w	_copy-_base		;ws_copy
 		dc.w	_info-_base		;ws_info
+		dc.w	0			;ws_kickname
+		dc.l	0			;ws_kicksize
+		dc.w	0			;ws_kickcrc
+		dc.w	_config-_base		;ws_config
 
 ;============================================================================
 
 _name		dc.b	"Mercenary 2 - Damocles",0
 _copy		dc.b	"1990 Novagen",0
-_info		dc.b	"fixed by Graham",10
-		dc.b	"on 26th November 1999 (V1.3)",0
-		dc.b	"$VER:Mercenary 2 slave V1.3 by Graham 26.11.99 ",0
+_info		dc.b	"fixed by Graham, Vesuri",10
+		dc.b	"Version 2.0b (30.11.2026)",10
+		dc.b	"enhanced framerate edition"
+	IFD VERIFY
+		dc.b	" (VERIFY)"
+	ENDC
+		dc.b	0
+_config		dc.b	"C5:B:Enhanced framerate",0
 		EVEN
 
 ;======================================================================
@@ -57,6 +71,16 @@ _Start						;A0 = resident loader
 		movea.l	a0,a2
 		lea	_tags(pc),a0
 		jsr	(resload_Control,a2)
+
+	;release: the fixes, or every accepted bit with Custom5; VERIFY: Custom1 as given
+		lea	_custom1(pc),a0
+	IFND VERIFY
+		move.l	#FIXES,(a0)
+	ENDC
+		tst.l	_enhanced-_custom1(a0)
+		beq.s	.features
+		move.l	#ACCEPTED,(a0)
+.features
 
 	;title picture: disk offset 0, $7d80 bytes to $4000
 		lea	($4000).w,a0
@@ -161,6 +185,14 @@ _Start						;A0 = resident loader
 		move.l	a0,(222,a1)
 		move.l	a0,(236,a1)
 
+	;the CPU-timed delay (always): jsr _Delay / nop over subq/bne and the restore
+		move.w	#$4eb9,$50a36
+		lea	_Delay(pc),a1
+		move.l	a1,$50a38
+		move.w	#$4e71,$50a3c
+		bsr.w	_CacheSafe
+		bsr.w	_Stack
+
 	;68040 and up: four jsr targets through vectors at $c0-$cc
 		move.w	_attnflags+2(pc),d0
 		btst	#AFB_68040,d0
@@ -191,8 +223,149 @@ _Start						;A0 = resident loader
 		move.l	d0,d1
 		movea.l	_resload(pc),a0
 		jsr	(resload_SetCACR,a0)
+		bsr.w	_Fmode
 		move.w	#$2700,sr
 		jmp	$59472
+
+;----------------------------------------------------------------------
+; Custom1 bit 15, 68040 and up: the self-modifying code the shipped slave leaves alone
+; (docs/internals.md). Each written instruction becomes a call that reads the value
+; from slave data, and its writers store there instead. After Mercenary 3's R5.
+
+_CacheSafe	btst	#7,_custom1+2(pc)
+		beq.w	.done
+		move.w	_attnflags+2(pc),d0
+		btst	#AFB_68040,d0
+		beq.w	.done
+		move.w	#$4eb9,d1		;jsr abs.l
+	;the clipper's row limit: cmpi.w #limit,d7 at $4F314, written at $4F4B0/$4F4C8
+		lea	_cliplimit(pc),a0
+		move.w	$4f316,(a0)
+		move.l	a0,$4f4b4
+		move.l	a0,$4f4cc
+		lea	_ClipRow(pc),a0		;$4F312: move.w a3,d7 / cmpi.w #limit,d7
+		move.w	d1,$4f312
+		move.l	a0,$4f314
+		lea	_ClipLast(pc),a0	;$4F338: cmp.w $4F316(pc),d0 / bcc.s $4F368
+		move.w	d1,$4f338
+		move.l	a0,$4f33a
+	;line drawing's octant swap: the two words at $53CB0, written at $53BB6
+		lea	_octant(pc),a0
+		move.l	$53cb0,(a0)
+		move.l	a0,$53bb8
+		lea	_Octant(pc),a0		;$53CB0: nop / nop / move.l a4,-(sp)
+		move.w	d1,$53cb0
+		move.l	a0,$53cb2
+	;the item tests' operands: tst.b $6FAA at $511F4 and $53DE2, written at
+	;$54D2A/$54DE8 and $54D30/$54DD4 (the inventory set-up)
+		lea	_item1(pc),a0
+		move.l	$511f6,(a0)
+		move.l	a0,$54d2c
+		move.l	a0,$54dea
+		lea	_Item1(pc),a0
+		move.w	d1,$511f4
+		move.l	a0,$511f6
+		lea	_item2(pc),a0
+		move.l	$53de4,(a0)
+		move.l	a0,$54d32
+		move.l	a0,$54dd6
+		lea	_Item2(pc),a0
+		move.w	d1,$53de2
+		move.l	a0,$53de4
+	;the routine at $53872 switched by a key ($555DC) between its first word and rts
+		lea	_switch(pc),a0
+		move.w	$53872,(a0)
+		move.l	a0,$555e4
+		move.l	a0,$555f0
+		move.l	a0,$555fa
+		move.l	a0,$55604
+		lea	_Switch(pc),a0
+		move.w	#$4ef9,$53872		;jmp abs.l
+		move.l	a0,$53874
+.done		rts
+
+_ClipRow	move.w	a3,d7
+		cmp.w	_cliplimit(pc),d7
+		rts
+
+_ClipLast	cmp.w	_cliplimit(pc),d0
+		bcs.s	.below
+		addq.l	#4,sp
+		jmp	$4f368
+.below		rts
+
+_Octant		btst	#7,_octant(pc)		;exg d4,d5 ($c945), else nop
+		beq.s	.second
+		exg	d4,d5
+.second		btst	#7,_octant+2(pc)	;exg d3,d5 ($c745), else nop
+		beq.s	.push
+		exg	d3,d5
+.push		subq.l	#4,sp			;move.l a4,-(sp) under the return
+		move.l	4(sp),(sp)
+		move.l	a4,4(sp)
+		rts
+
+_Item1		move.l	a0,-(sp)
+		movea.l	_item1(pc),a0
+		tst.b	(a0)
+		movea.l	(sp)+,a0		;keeps the flags
+		rts
+
+_Item2		move.l	a0,-(sp)
+		movea.l	_item2(pc),a0
+		tst.b	(a0)
+		movea.l	(sp)+,a0
+		rts
+
+_Switch		btst	#6,_switch(pc)		;rts ($4e75), else the cmpi.w ($0c78)
+		bne.s	.off
+		cmpi.w	#1,$7a8e.w
+		jmp	$53878
+.off		rts
+
+;----------------------------------------------------------------------
+; Custom1 bit 2: the supervisor stack (lea $7fffa,a0 / unlk a0 at $59484, $59498,
+; $594DE and the replay start $50A40) in the ExpMem block, fast memory when fitted.
+
+_Stack		btst	#2,_custom1+3(pc)
+		beq.s	.done
+		move.l	_expmem(pc),d0
+		beq.s	.done
+		add.l	#STACKSIZE-6,d0
+		move.l	d0,$59486
+		move.l	d0,$5949a
+		move.l	d0,$594e0
+		move.l	d0,$50a42
+.done		rts
+
+;----------------------------------------------------------------------
+; Custom1 bit 1, AGA: 64-bit bitplane fetch. The game's two copper lists that set the
+; fetch window ($517C4, $51808) end it at $b8; their planes are 8-byte aligned.
+
+_Fmode		btst	#1,_custom1+3(pc)
+		beq.s	.done
+		move.w	$dff07c,d0		;LISAID
+		cmp.b	#$f8,d0
+		bne.s	.done
+		move.w	#$b8,$517ce
+		move.w	#$b8,$51812
+		move.w	#3,$dff1fc		;FMODE
+.done		rts
+
+;----------------------------------------------------------------------
+; The delay at $50A24 counted 327,680 subq/bne (45 fields on the A500, 2 on the 68040):
+; DELAYLINES raster lines instead, then the replaced restore of the copper list.
+
+_Delay		move.l	d1,-(sp)
+		move.l	#DELAYLINES,d0
+.line		move.b	$dff006,d1
+.same		cmp.b	$dff006,d1
+		beq.s	.same
+		subq.l	#1,d0
+		bne.s	.line
+		move.l	(sp)+,d1
+		move.l	d1,$7c14.w
+		rts
 
 ;----------------------------------------------------------------------
 ; d0 = offset, d1 = size, a0 = destination; disk 1
@@ -327,6 +500,19 @@ _copper		dc.w	diwstrt,$2c81
 
 _tags		dc.l	WHDLTAG_ATTNFLAGS_GET
 _attnflags	dc.l	0
+		dc.l	WHDLTAG_CUSTOM5_GET
+_enhanced	dc.l	0
+		dc.l	WHDLTAG_CUSTOM1_GET
+_custom1	dc.l	0
 		dc.l	TAG_DONE
 _resload	dc.l	0
 _savename	dc.b	"Mercenary2.save",0,0,0
+		EVEN
+_cliplimit	dc.w	0
+_switch		dc.w	0
+_octant		dc.l	0
+_item1		dc.l	0
+_item2		dc.l	0
+
+; The version string (docs/releasing.md); last, so every other byte keeps its offset.
+		dc.b	"$VER: Damocles.slave 2.0b (30.11.2026)",0

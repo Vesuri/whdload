@@ -104,40 +104,39 @@ New tools: `route_profile.py` (cycle profile of a route or of opening fields, 68
 
 ### B. The slave and the fixes
 
-**B1. Performance slave.** Keep the reconstruction as `src/original/Damocles.s`
-(`Damocles-original`, `make original` compares it byte for byte with the shipped slave).
-Make `src/Damocles.s` the performance slave, using Mercenary 3's scaffold: a WHDLoad 17
-header, `ws_config` `C5:B:Enhanced framerate`, the optional `ws_ExpMem`, the
-`Custom1`/`Custom5` handling, and the fast-memory test. game.conf: `Damocles` and
-`DamoclesNTSC` run it, and `Damocles-original` rebuilds the shipped slave.
-- Check: with every bit off, the `a500` frame count equals the shipped slave's on the
-  walk route, and the opening lands at the same field.
+**B1. ✓ Performance slave.** `src/original/Damocles.s` is the reconstruction
+(`Damocles-original`; `make original`, in `make check`, compares it with the shipped
+slave). `src/Damocles.s` has Mercenary 3's scaffold: a WHDLoad 17 header, `ws_config`
+`C5:B:Enhanced framerate`, an optional `ws_ExpMem` ($1000 now; later steps add to it), and
+the `Custom1`/`Custom5` handling (the release sets `FIXES`, or `ACCEPTED` with `Custom5`).
+Mercenary 3's fast-memory test comes with M1, its first user.
+- Checked: with every bit off, `a500` 45 frames on the walk (the shipped slave's) and the
+  opening identical pass for pass, landing at field 6,896.
 
-**B2. Cache-safe polygon clipping** (bit 15, Mercenary 3's R5: `_clipinit`, `_cliplimit`).
-The limit is the immediate at `$4F316`, its writers are `$4F4B4`/`$4F4CC`, and the second
-reader is `$4F338` (`cmp.w $4F316(pc),d0`). It applies on a 68040/060 only, in the chip
-and the relocated paths, and in both settings.
-- Check: D2 did not reproduce the missing ground at the spaceport (turn and stop, 600 still
-  fields, `a1200-040` CACHE), so check bit off and on on a route that draws the clipped
-  polygons (flight, or a building when its save exists), the same build. Fix D2's other
-  self-modifying sites in the same way, a data form or the indirect call through `$C0..$CC`
-  that the shipped 68040 fix uses: `$53CB0` (written per line by `$53BB6`; Mercenary 3's
-  `$54B9C`, fix it there too if it shows), `$511F6` and `$53872` (find first when they run).
+**B2. ✓ Cache-safe self-modifying code** (bit 15, 68040/060, both settings; Mercenary
+3's R5). Each self-modified instruction becomes a call that reads its value from slave
+data, and its writers store there: the clipper limit `$4F316` (`_ClipRow` at `$4F312`,
+`_ClipLast` at `$4F338`), the octant swap `$53CB0` (`_Octant`), the item tests `$511F4`
+and `$53DE2` (`_Item1`, `_Item2`; written by the inventory set-up `$54D20`) and the switched
+routine `$53872` (`_Switch`; toggled by the key handler `$555DC`). The relocated paths
+come with S3/F2. Mercenary 3's `$54B9C` (its octant swap) is still unfixed there.
+- Checked on `a1200-040` with CACHE: the opening replay the same pass for pass, the
+  opening, the walk and a loaded game drawn as with the shipped slave. The missing ground
+  does not reproduce without the fix in FS-UAE, and the routes do not reach the item and
+  switch sites.
 
-**B3. The CPU-timed delay** (always on, like Mercenary 3's shipped `_subd0`). Replace the
-loop at `$50A24` with a wait as long as it takes on the A500: 45 fields (D2). Mercenary 3's
-`_subd0` waits 40,960 raster lines (2.6 s), not the A500's duration, so don't copy its
-count. It runs when a vehicle hits the ground (`$57D96`, callers `$57DEA`, `$57DF8`) and shows
-copper list `$8F18` meanwhile.
-- Check: the same duration in fields on `a500`, `a1200-030` and `a1200-040`.
+**B3. ✓ The CPU-timed delay** (always on). `jsr _Delay` at `$50A36` waits 14,063 raster
+lines (45 PAL fields) and restores the copper list.
+- Checked: 46 fields on `a500`, 45 on `a1200-030` and `a1200-040` (the shipped loop: 45,
+  0 and 2).
 
-**B4. Existing options** (Mercenary 3's O1):
-- bit 1, 64-bit bitplane fetch on AGA: `DDFSTOP` `$517CE` and `$51812` in the two in-game
-  copper lists, plus every other copper list the routes show (the opening, the title);
-- bit 2, the supervisor stack in ExpMem: the four `lea $7FFFA,a0` / `unlk a0` setups,
-  with operands at `$59486`, `$5949A`, `$594E0`, and `$50A42` (the replay start, which
-  Mercenary 3 lacks).
-- Check: options off, play, and the screens with their own copper lists under FMODE 3.
+**B4. ✓ Existing options** (Mercenary 3's O1): bit 1, 64-bit bitplane fetch on AGA
+(DDFSTOP `$517CE`, `$51812`; no other copper list sets the fetch window); bit 2, the
+supervisor stack at the end of the ExpMem block (operands `$59486`, `$5949A`, `$594E0`,
+`$50A42`).
+- Checked: the intro, the opening, the spaceport and the delay's screen under FMODE 3 on
+  `a1200`; walk fps off/on `a500` 4.50/4.50, `a1200` 8.30/8.90, `a1200-030`
+  10.60/11.70, `a1200-040` 18.40/19.50 ([internals](internals.md#the-performance-slave-plan-b)).
 
 ### L. Native world speed
 
@@ -287,7 +286,7 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 ## Status
 
 - [x] D0 [x] D1 [x] D2
-- [ ] B1 [ ] B2 [ ] B3 [ ] B4
+- [x] B1 [x] B2 [x] B3 [x] B4
 - [ ] L1
 - [ ] P1 [ ] P2 [ ] P3 [ ] P4 [ ] P5
 - [ ] M1 [ ] M2 [ ] R1 [ ] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6

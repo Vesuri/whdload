@@ -20,11 +20,15 @@ both boot into the game. What the differences are has not been looked at.
 
 ## The build
 
-The v1.3 slave shipped without source. `src/Damocles.s` is a reconstruction from its
-disassembly that builds it byte for byte (commit "Reconstruct the Damocles slave source"):
-the labels and comments are new, the instructions are the slave's. It needs `-no-opt` (it
-keeps `move.l #1,d0`); the slave has no relocations. Both variants build the same bytes
-(`release/slaves.sha256`).
+The v1.3 slave shipped without source. `src/original/Damocles.s` is a reconstruction from
+its disassembly that builds it byte for byte (commit "Reconstruct the Damocles slave
+source"): the labels and comments are new, the instructions are the slave's. It needs
+`-no-opt` (it keeps `move.l #1,d0`). It is the `Damocles-original` variant, and
+`make original` (part of `make check`) compares it with the installed slave.
+`src/Damocles.s` is the performance slave built from it; `Damocles` and `DamoclesNTSC`
+build the same bytes (`release/slaves.sha256`). Slaves can have no relocations: the slave
+stores its own addresses into the game with `lea label(pc)` first, never an absolute label.
+`make slave verify original check` before each commit.
 
 ## Driving it
 

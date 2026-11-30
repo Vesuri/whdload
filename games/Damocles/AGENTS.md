@@ -4,7 +4,8 @@ Mercenary 2: Damocles (Novagen, 1990) under WHDLoad: a direct slave that loads t
 the RawDIC image `Disk.1`, shows the title picture, keeps saved games on the hard drive, adds
 a quit key and a time trainer, and fixes the game for caches on the 68040 and 68060. The
 original slave is by Graham (game.conf `AUTHOR`, `UPSTREAM`). It shipped without source:
-`src/Damocles.s` is a byte-identical reconstruction. The game shares its engine with
+`src/original/Damocles.s` is a byte-identical reconstruction, and `src/Damocles.s` the
+performance slave built from it. The game shares its engine with
 Mercenary 3, and the work transplants `games/Mercenary3`'s enhanced framerate and
 fast-memory changes (`docs/plan.md`).
 The repository's rules and shared docs are in the root `AGENTS.md` and `docs/index.md`;
