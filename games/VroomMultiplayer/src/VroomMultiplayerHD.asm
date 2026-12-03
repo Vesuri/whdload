@@ -61,9 +61,9 @@ _name	dc.b	"Vroom Multiplayer",0
 _copy	dc.b	"1993 Lankhor",0
 _info	dc.b	"Install by Mr.Larmer Updated by CFou!",10
 	dc.b	"enhanced by Vesuri",10
-	dc.b	"Version 2.0b (27.11.2026)"
+	dc.b	"Version 2.0b (03.12.2026)"
 	dc.b	0
-	dc.b	"$VER: VroomMultiplayer.slave 2.0b (27.11.2026)",0
+	dc.b	"$VER: VroomMultiplayer.slave 2.0b (03.12.2026)",0
 
 	even
 

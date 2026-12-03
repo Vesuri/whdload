@@ -8,7 +8,7 @@
  CAUSED IN ANY USUAL, SPECIAL, OR ACCIDENTAL WAY, ALSO IF THE OWNER OR A THIRD
  PARTY HAS BEEN POINTED AT SUCH POSSIBILITIES OF DAMAGE.
 
- Vroom Multiplayer Enhanced 2.0b (27.11.2026)
+ Vroom Multiplayer Enhanced 2.0b (03.12.2026)
  Original install: Mr.Larmer, CFou. Version 2.0b: Vesuri.
 
  This install applies to "Vroom Multiplayer" © 1993 Lankhor.
@@ -38,7 +38,7 @@
  or     aminet:dev/misc/whdload#?
  and    aminet:game/patch/
 
- version 2.0b (27.11.2026) done by Vesuri
+ version 2.0b (03.12.2026) done by Vesuri
  - Enhanced framerate (Custom1=1) on 68020 and later, set in the installed icon:
    races run at a steady game speed on every CPU and, with fast memory, much
    more smoothly
