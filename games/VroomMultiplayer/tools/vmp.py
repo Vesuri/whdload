@@ -2,7 +2,7 @@
 """Vroom Multiplayer's gdb-stub server: the shared commands (docs/running.md) plus
 
   do <action> ...            fields, mouse, buttons, reads, waits and screenshots, CPU stopped
-  race [menu] [stay]         from the boot through the title to the menu's START and a race
+  race [menu] [nostart] [stay] from the boot through the title to the menu's START and a race
   hook                       what the VBL calls through $B028 (the title $ADAC, a race $AE64)
   bench [<frames>]           fps over the first frames from the next green light
   statelog <n> <file> [tick] the race state at every frame end (or pass) from the next green light
@@ -461,8 +461,8 @@ def to_race(server, g, rest):
     until the title no longer idles there: the menu shares its VBL hook) to the menu, then the
     left button held until a race's VBL hook runs: the menu's first highlight, START, with its
     settings as they are. Run it in a fresh boot, or with `menu` in the menu (after a race's
-    scores and the right button). With `stay` the CPU stays stopped in the
-    race."""
+    scores and the right button). With `nostart` it stops in the menu; with `stay` the CPU
+    stays stopped."""
     stay = rest.split()[-1:] == ['stay']
     g.stop()
     log = []
@@ -486,7 +486,8 @@ def to_race(server, g, rest):
             raise TimeoutError('no menu after 40 clicks')
         log.append(f'menu after {click + 1} clicks, field {longs(g, FIELDS, 1)[0]:#x}')
         g.cmd('monitor fields 400')         # the menu's wipe and load
-        start(g, log)
+        if 'nostart' not in rest.split():
+            start(g, log)
     finally:
         if not stay:
             g.cont()

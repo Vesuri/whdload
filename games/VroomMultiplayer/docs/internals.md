@@ -256,7 +256,7 @@ the block once, in the first `Fix`, after every patch is in and before the progr
 | 879 long addresses into the block, in it (`RELOC_IN`, `src/reloc.i`) | the offset added in the copy |
 | 268 long addresses into the block from outside it (`RELOC_OUT`) | the offset added after each `Fix`, where the site still holds the address (a reload over the program brings back the original code) |
 | 29 PC-relative reads out of the block, $B2C0-$DE18 (`_enh_edges`) | in the copy a `bsr.w` to a trampoline below the stack, which reads the absolute address |
-| the PC-relative reads into the block at the race's end, $808E, $8444, $845A, $846A, $8538 | `jsr` to the slave, which reads the copy |
+| the PC-relative reads into the block at the race's start and end: $7F0A (the menu's state kept over a race in $E54A, which after RACING's qualifying sets the laps $E548), $808E, $8444, $845A, $846A, $8538 | `jsr` to the slave, which reads the copy |
 | the slave's own references to the block (`src/enhanced.i`, `src/fixes.i`) | `([ENH_BLOCK.w],address)`, and `src/fixes.i`'s pointers moved |
 
 `tools/reloc.py` makes `src/reloc.i` from a memory image at $3658 with every patch (the
@@ -280,7 +280,12 @@ addresses in the copy):
   (chip memory only) keeps the block in place: 15.42 two views.
 - `shown 60` (two views, a1200-040): 1 of 60 frames changed the screen on display.
 - A player race on the a1200-040 driven to its end (ARCADE, time out), the scores, the menu
-  and a second race; no WHDLoad dump. The a500 runs the original loop (10.35 fps, two views).
+  and a second race; no WHDLoad dump.
+- RACING (6 LAPS) on the a1200-040 and the a1200: the qualifying session (`$E548` 0, one
+  lap), ended with Esc, then the race with `$E548` 5 (six laps). The 2.0b slave, without
+  $7F0A's read, started that race with `$E548` 0: one lap. A census of what reads or writes
+  the block from outside it (a byte scan of $3658-$B253 and $1CD14-$1FFFF for PC-relative
+  operands and longs into the block) found nothing else that is not handled. The a500 runs the original loop (10.35 fps, two views).
 
 **The screen on display.** `shown 40` (the screen not handed to the VBL, read at the swap and
 when the VBL takes the new one) on the a1200-040 and the a1200-030, two views and one: no

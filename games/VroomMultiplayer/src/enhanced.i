@@ -153,6 +153,7 @@ _enh_pl		PL_START
 		PL_PS	$F644,enh_Engine1	; move.w $1254A(pc),d4; beq.s $F658
 		PL_PSS	$FB26,enh_Sort,2	; sub.l d7,d1; cmpi.l #$7FFF,d1
 		PL_PSS	$E10C,enh_WheelXY,18	; move.l d6,($A,a5,d5.w) ... move.l d6,(a5,d5.w)
+		PL_PSS	$7F0A,enh_R7F0A,2	; move.l $E54A(pc),$9218.l
 		PL_PSS	$808E,enh_R808E,2	; move.w $E564(pc),d0; cmp.w $7FCA(pc),d0
 		PL_PSS	$8444,enh_R8444,2	; move.b $E5C1(pc),d6; move.w #-1,d7
 		PL_PSS	$845A,enh_R8444,2
@@ -392,7 +393,11 @@ enh_TrampsEnd
 	ENDC
 
 ; The PC-relative reads into the block from outside it, at the race's end
-; ($808E-$853F): from the block's copy.
+; ($7F0A-$853F): from the block's copy. $7F0A takes back the menu's state
+; ($9218) that the race start ($7FA4) kept in $E54A: after RACING's
+; qualifying it selects the race and its laps ($E548, from $7FBA).
+enh_R7F0A	move.l	([ENH_BLOCK.w],$E54A),$9218
+		rts
 enh_R808E	move.w	([ENH_BLOCK.w],$E564),d0
 		cmp.w	$7FCA,d0
 		rts
