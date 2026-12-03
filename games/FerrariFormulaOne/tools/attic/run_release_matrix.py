@@ -23,7 +23,7 @@ elif group=='runtime-memory':
  cases += [('smoke','a500-fast',{'C1_VARIANT':'fast-only-2m','RELEASE_PROFILE_OVERRIDES':json.dumps({'SLOW_KB':'0'})}),('smoke','a1200',{'C1_VARIANT':'chip-1m','RELEASE_PROFILE_OVERRIDES':json.dumps({'CHIP_KB':'1024'})})]
 elif group=='cache-mmu':
  cases=[('census',p,{'C1_VARIANT':'cache-'+flag.lower(),'RELEASE_WHD_ARGS':'CUSTOM1=1 CUSTOM2=1 '+flag}) for p,flag in [('030-50','NoCache'),('030-50','DCache'),('040-25','DCache'),('060-50','DCache'),('060-50','BranchCache')]]
- cases += [('smoke',p,{'C1_VARIANT':'mmu','RELEASE_FSUAE':os.environ['FSUAE_MMU'],'RELEASE_PROFILE_OVERRIDES':json.dumps({'CPU':cpu})}) for p,cpu in [('040-25','68040'),('060-50','68060')]]
+ cases += [('smoke',p,{'C1_VARIANT':'mmu','RELEASE_FSUAE':os.environ['FSUAE_ARM'],'RELEASE_PROFILE_OVERRIDES':json.dumps({'CPU':cpu})}) for p,cpu in [('040-25','68040'),('060-50','68060')]]
 elif group=='laps':cases=[('lap',p,{}) for p in ('a500','a1200','a1200-fast')]
 elif group in ('states','states-accepted'):
  cases=[('state',p,{'C1_VARIANT':'normal-8m','RELEASE_PROFILE_OVERRIDES':json.dumps({'FAST_KB':'8192'})} if p=='a1200-fast' else {'C1_VARIANT':'normal'}) for p in ('a1200-fast','030-50','040-25','040-40','060-50')]

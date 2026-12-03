@@ -44,9 +44,8 @@ game_build() {
 #   original behaviour;
 # - an explicit OCS SLAVE (original or a diagnostic build) boots the A500 baseline, which
 #   game_setup gives 4 MB of Zorro II Fast RAM and no slow RAM;
-# - 68040 and 68060 machines use FSUAE_MMU: the pinned core takes CHIP write cache
-#   attributes from the wrong MMU cache entry, which FSUAE_MMU corrects (it is the binary
-#   tools/build_mmu_fix.py builds). Other machines use FSUAE_ARM.
+# - every machine uses FSUAE_ARM, whose native build carries the 040/060 MMU write-cache
+#   correction (the same fix tools/build_mmu_fix.py applies to a project-local build).
 # A recorded emulator that another directory started is never stopped, by a run or make stop.
 game_prepare() {
   if [ -z "${SLAVE:-}" ]; then
@@ -59,15 +58,7 @@ game_prepare() {
   elif [ "$VARIANT" = WingCommander ] && ! user_set SETUP && ! user_set AMIGA_SETUP; then
     AMIGA_SETUP=a500
   fi
-  if [ -z "${FSUAE:-}" ]; then
-    case "$AMIGA_SETUP" in
-      a1200-040|a1200-060)
-        FSUAE="$FSUAE_MMU"
-        [ -x "$FSUAE" ] || die "no FSUAE_MMU emulator at $FSUAE (AmigaXDev; tools/build_mmu_fix.py builds the same correction into tmp/fsuae-mmu-fixed, then pass FSUAE=)"
-        ;;
-      *) FSUAE="$FSUAE_ARM" ;;
-    esac
-  fi
+  [ -n "${FSUAE:-}" ] || FSUAE="$FSUAE_ARM"
   export FSUAE WHD_ARGS AMIGA_SETUP
   wc_check_owner
 }

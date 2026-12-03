@@ -3315,7 +3315,7 @@ All three windows have one displayed picture per field, publish at line 4, retai
 two CHIP buffers and one FAST source, and have zero input overflows or late
 blank deferrals. The 040 core remains uncalibrated against physical hardware.
 Evidence: `tmp/c1-final-{030,040,ntsc}` and `tmp/c1-final-fps.json`.
-A fourth, uninterrupted cached-040 run uses the corrected shared `FSUAE_MMU`
+A fourth, uninterrupted cached-040 run uses the corrected shared MMU build
 with `CACHE DCACHE`, the indirect UAE board and data-cache emulation enabled.
 All 661 predictions match, with zero missed targets; its recorder measures
 49.920 pictures/s and 9.928 world updates/s. It uses no debugger or

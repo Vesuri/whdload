@@ -78,8 +78,7 @@ CD32 English only: the release slave with the game's direct-flight argument.
 `--direct-flight` boots it with `CUSTOM2=2 CUSTOM3=1 CUSTOM4=0` (`--system N`
 and `--mission M` choose others) and runs the flight steps without the intro
 and menu (`--cache CACHE` sets that tooltype instead of DCACHE;
-on `--setup a1200-040` or `a1200-060` the check adds NoMMU and needs
-`FSUAE="$FSUAE_ARM"`, since `FSUAE_MMU` has no harness input commands):
+on `--setup a1200-040` or `a1200-060` the check adds NoMMU):
 
 ```
 python3 tools/flight_fixture.py --release --nav 1 --output tmp/mouse-nav1-fixture
@@ -123,9 +122,8 @@ CD32 on `a1200-fast` and OCS (`VARIANT=WingCommander`) on `a3000`, both with
 `WHD_ARGS=` gives the release slaves 1.0x without the framerate. A run with `SLAVE` (`SLAVE=original`, the
 shipped slave, or any build) gets no default options, and for OCS boots the `a500`
 baseline unless `SETUP` is given. On `a500` the OCS variant gets 4 MB of Zorro II Fast RAM
-and no slow RAM. `a1200-040` and `a1200-060` boot `FSUAE_MMU` (AmigaXDev's build with the
-MMU write-cache correction, the same binary `tools/build_mmu_fix.py` builds), everything
-else `FSUAE_ARM`, unless `FSUAE` is given. The boot drive keeps the archive's slave
+and no slow RAM. Every setup boots `FSUAE_ARM` (its native build carries the MMU write-cache
+correction) unless `FSUAE` is given. The boot drive keeps the archive's slave
 beside a replaced one as `<drawer>.original`, and a public OCS slave gets the generated
 icon with its Enhanced framerate tooltype. The machine edits the harness selects
 (`INTRO_STOCK_CLOCK`, `OCS_STOCK_CLOCK`, `WC_NOMMU_CORE`, `WC_BASELINE_CACHE_MODEL`,
@@ -2261,11 +2259,10 @@ has no recorder, ownership diagnostic abort or extra allocation. Stop before C1.
 
 ## Cached 040 visual regression and local emulator correction
 
-`make run` boots `FSUAE_MMU` on a1200-040 and a1200-060 when `FSUAE` is unset. It fixes
-six MMU write-attribute lookups in the pinned core. `FSUAE_MMU` is the binary
-`tools/build_mmu_fix.py` builds (the same SHA-256, `b668456f…`, recorded in its
-`mmu-fix.json`), installed by AmigaXDev; the tool remains for rebuilding it and for the
-audit builds. `FSUAE_SOURCE` selects the configured source tree; the default,
+`make run` boots `FSUAE_ARM` on a1200-040 and a1200-060 when `FSUAE` is unset. AmigaXDev's
+native builds fix six MMU write-attribute lookups in the pinned core.
+`tools/build_mmu_fix.py` applies the same fix to a project-local build (its SHA-256 is
+recorded in its `mmu-fix.json`); it remains for the audit builds and their unfixed control. `FSUAE_SOURCE` selects the configured source tree; the default,
 `$AMIGA_SHARE/fs-uae-aprof-build/fs-uae`, is no longer installed by AmigaXDev. Revision
 and source hashes are checked against `tools/manifest/mmu-fix.tsv` before copying.
 Existing outputs and the shared source remain untouched. `--ensure` accepts only the
@@ -2278,7 +2275,7 @@ python3 tools/build_mmu_fix.py --audit --output tmp/mmu-fixed-audit-final
 python3 tools/build_mmu_fix.py --audit --unfixed-control --output tmp/mmu-control-audit
 
 # Calibrate each slave with the same setup used by the pixel observer.
-FSUAE="$FSUAE_MMU" DEBUG_PORT=2499 \
+FSUAE="$FSUAE_ARM" DEBUG_PORT=2499 \
 SLAVE="$PWD/tmp/b2-final/WingCommanderCD32.Slave" \
 WHD_ARGS='CUSTOM1=0 CUSTOM5=0 CACHE DCACHE' \
 AMIGA_SETUP=a1200-040 WARP=0 DETERMINISTIC=0 \
@@ -2355,13 +2352,12 @@ tick. Wrong target/fraction negative controls must fail. Its coverage is the
 recorded flight window; a late or stalled path is not waived by this gate.
 `frame_report.py` continues to read both older 16-byte and C1 32-byte ledgers.
 
-The corrected emulator is now shared through AmigaXDev as `FSUAE_MMU`; its native
-build recipe includes the MMU write-cache fix. Verify the normal cached 040 setup
+AmigaXDev's native `FSUAE_ARM` build includes the MMU write-cache fix. Verify the normal cached 040 setup
 without a debugger (or use the local corrected binary if that shared installation
 is unavailable):
 
 ```sh
-FSUAE="$FSUAE_MMU" DEBUG_PORT=2501 WARP=0 DETERMINISTIC=0 \
+FSUAE="$FSUAE_ARM" DEBUG_PORT=2501 WARP=0 DETERMINISTIC=0 \
 python3 tools/frame_capture.py --fixture tmp/c1-final-frames/WingCommanderCD32.Slave \
   --machine a1200-040 --options 'CACHE DCACHE' --custom5 0 \
   --output tmp/c1-final-cached040 --timeout 180
