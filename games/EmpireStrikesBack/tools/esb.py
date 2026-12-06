@@ -306,7 +306,7 @@ def sm(server, g, rest):
                     f'({ticks} ticks)')
     rows.append(f'fields {now}')
     for name, off, sz, n in fields:
-        if name in ('sv_tcost', 'sv_tcnt', 'sv_bhist', 'sv_tlog', 'sv_why', 'sv_lpl', 'sv_bench'):
+        if name in ('sv_tcost', 'sv_tcnt', 'sv_bhist', 'sv_tlog', 'sv_why', 'sv_lpl', 'sv_bench', 'sv_tfr'):
             vals = [int.from_bytes(data[off + 4 * i:off + 4 * i + 4], 'big') for i in range(n)]
             rows.append(f'{name} {vals}')
             continue

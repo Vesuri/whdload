@@ -234,6 +234,11 @@ main loop's stack, the 3D code's copy and a screen in Fast RAM); without it, or 
   ops outweigh 9 a band copied and 15 more a band read first (`SM_FRB`, `SM_FRP`): its
   bands that an op before it drew (the HUD's text, the scanner) are read from the
   screen first, the others are cleared in Fast RAM and left out of the screen's clear.
+  This is per plane: a band's plane is read only if it has pixels in the screen (the
+  columns kept for the clears), and copied back only if the run drew in it (the colours'
+  planes, `sv_fpl`) or it had pixels there; a plane neither drew in nor read is then
+  marked empty. The bands are the clip window's; a line wholly beyond one of its edges
+  counts for none (the game's own clip draws nothing of it).
   The lines step as the blitter's line mode does: the octant, the error term and its
   sign, with the first step's sign the error term's (the game's `BLTCON1` sets SIGN by
   the octant alone; the blitter's lines, the game's and the slave's, take the first step

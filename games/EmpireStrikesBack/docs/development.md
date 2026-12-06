@@ -50,7 +50,7 @@ Shields trainer (any build). game.conf defines:
 | `verify` | hits cost no shield; each exact replay is compared with what the tick drew (`sv_stn`/`sv_stbad` by state; the last mismatch's two screens are kept in ExpMem at `em_tick`, `em_rep`), and each frame drawn by bands with the same frame drawn whole (`sv_pbad`) |
 | `check` | as `verify`, for every state, exact frames only (the game keeps its speed), never direct: for states not yet enabled (`SM_STATES`) |
 | `name` | as `check`, booting into the name entry at the table's last rank (`SmNameTest`): no play reaches it reliably |
-| `timing` | colour clocks per op type and for the stages (`sv_tcost`, `sv_tcnt`: slot 0 SmPrep, 4 the whole frame in lines, 6 the band clears); a log of the last 256 ticks in ExpMem at `em_tring` (16 bytes each: the logic's lines, the frames and their lines, the wait for the queue, the ops, the field; `sv_tidx` the next entry) |
+| `timing` | colour clocks per op type and for the stages (`sv_tcost`, `sv_tcnt`: slot 0 SmPrep, 4 the whole frame in lines, 6 the band clears; `sv_tfr` the Fast RAM runs' read and clear, draw and copy clocks, their count, and the planes read, cleared and copied); a log of the last 256 ticks in ExpMem at `em_tring` (16 bytes each: the logic's lines, the frames and their lines, the wait for the queue, the ops, the field; `sv_tidx` the next entry) |
 | `direct` | every tick direct, hooks installed: the speed baseline for `sm`'s fields a tick |
 | `frail` | the release with no shields: the first hit ends the game (the game over's text) |
 | `wave6`, `timing6` | the release and `timing`, the game starting at wave 6 whatever is picked (`SM_WAVE`: more probots, walkers and TIE fighters) |

@@ -236,8 +236,13 @@ sv_fbo		rs.l	1		; SmLine: the fireball whose lines are counted,
 sv_fr0		rs.l	1		; SmFPre: the run drawn in Fast RAM (0: none),
 sv_fr1		rs.l	1		;  the op after it,
 sv_fc		rs.l	1		;  its bands to draw,
-sv_fp		rs.l	1		;  and those the ops before it draw
+sv_fp		rs.l	1		;  and those the ops before it draw,
+sv_fpl		rs.l	4		;  and by plane, the bands it sets pixels in
 sv_fm		rs.b	1		; SmFRun: drawing into Fast RAM (SmLineF)
+	IFD	SM_TIMING
+sv_tfr		rs.l	7		; SM_TIMING: SmFRun's colour clocks: reading and
+	ENDC				;  clearing, drawing, copying; runs; a band's
+					;  planes read, cleared, copied
 	IFD	SM_BENCH
 sv_bench	rs.l	8		; SM_BENCH: lines each test took (SmBench)
 	ENDC
@@ -2757,17 +2762,38 @@ SmLineF		lea	sv_clipw(a3),a0
 ; game's own (by $936).
 
 ; a3: SmV, d7: the bands to clear. The recording's first run worth it (more lines than
-; the bands it copies cost): sv_fr0, sv_fr1, sv_fc, sv_fp. d7 less the run's bands that
-; no op before it draws (the copy writes them whole).
+; the bands it copies cost): sv_fr0, sv_fr1, sv_fc, sv_fp, sv_fpl. d7 less the run's
+; bands that no op before it draws (the copy writes them whole). A line's bands (and a
+; vertical line's) are only those in the clip window: SmPrep's are by its ends.
 SmFPre		movem.l	d0-d6/a0-a2/a4-a5,-(sp)
-		moveq	#0,d4			; d4: the bands the ops before draw
+		move.w	#199,d0			; a0: the clip window's bands
+		sub.w	$136e.w,d0
+		bpl.b	.w0
+		moveq	#0,d0
+.w0		move.w	#199,d1
+		sub.w	$136a.w,d1
+		cmp.w	#199,d1
+		ble.b	.w1
+		move.w	#199,d1
+.w1		suba.l	a0,a0
+		cmp.w	d1,d0
+		bgt.b	.w2
+		lsr.w	#3,d0
+		lsr.w	#3,d1
+		moveq	#2,d2
+		lsl.l	d1,d2
+		moveq	#1,d1
+		lsl.l	d0,d1
+		sub.l	d1,d2
+		move.l	d2,a0
+.w2		moveq	#0,d4			; d4: the bands the ops before draw
 		suba.l	a2,a2			; a2: the run's first op (0: none)
 		move.l	sv_cur(a3),a5
 		move.l	sv_mem(a3),a1
 		add.l	#em_scr,a1
 		move.l	sv_dirty(a3),d3
 .l		cmpa.l	sv_ptr(a3),a5
-		bhs.b	.end
+		bhs.w	.end
 		moveq	#OP_TYPE,d0
 		and.b	(a5),d0
 		lea	SM_OPSZ(a5),a4
@@ -2777,29 +2803,88 @@ SmFPre		movem.l	d0-d6/a0-a2/a4-a5,-(sp)
 .o		move.l	12(a1),d1
 		and.l	d3,d1			; drawn?
 		cmp.b	#OP_HLINE,d0
-		bhi.b	.nr
+		bhi.w	.nr
 		move.l	a2,d2			; (a nop does not end a run)
 		bne.b	.r1
 		move.l	a5,a2			; a run starts
 		moveq	#0,d5			; d5: its bands, d6: its ops drawn
 		moveq	#0,d6
+		clr.l	sv_fpl(a3)
+		clr.l	sv_fpl+4(a3)
+		clr.l	sv_fpl+8(a3)
+		clr.l	sv_fpl+12(a3)
 .r1		tst.l	d1
-		beq.b	.nx
-		or.l	12(a1),d5
+		beq.w	.nx
+		move.l	12(a1),d2
+		cmp.b	#OP_LINE,d0
+		beq.b	.rw
+		cmp.b	#OP_VLINE,d0
+		bne.b	.rb
+.rw		move.l	a0,d1
+		and.l	d1,d2
+		cmp.b	#OP_LINE,d0		; a line beyond one edge: none
+		bne.b	.rb
+		movem.w	(a1),d0-d1
+		cmp.w	$1368.w,d0
+		bge.b	.t1
+		cmp.w	4(a1),d0		; (both left: the larger one left)
+		bge.b	.t0
+		move.w	4(a1),d0
+.t0		cmp.w	$1368.w,d0
+		blt.b	.tz
+		movem.w	(a1),d0-d1
+.t1		cmp.w	$136c.w,d0
+		ble.b	.t3
+		cmp.w	4(a1),d0
+		ble.b	.t2
+		move.w	4(a1),d0
+.t2		cmp.w	$136c.w,d0
+		bgt.b	.tz
+.t3		cmp.w	$136a.w,d1
+		bge.b	.t5
+		cmp.w	6(a1),d1
+		bge.b	.t4
+		move.w	6(a1),d1
+.t4		cmp.w	$136a.w,d1
+		blt.b	.tz
+		move.w	2(a1),d1
+.t5		cmp.w	$136e.w,d1
+		ble.b	.rl
+		cmp.w	6(a1),d1
+		ble.b	.t6
+		move.w	6(a1),d1
+.t6		cmp.w	$136e.w,d1
+		ble.b	.rl
+.tz		moveq	#0,d2
+.rl		moveq	#OP_LINE,d0
+.rb		or.l	d2,d5
 		addq.w	#1,d6
-		bra.b	.nx
+		move.b	1(a5),d1		; the planes its colour sets
+		lsr.b	#1,d1
+		bcc.b	.c1
+		or.l	d2,sv_fpl(a3)
+.c1		lsr.b	#1,d1
+		bcc.b	.c2
+		or.l	d2,sv_fpl+4(a3)
+.c2		lsr.b	#1,d1
+		bcc.b	.c3
+		or.l	d2,sv_fpl+8(a3)
+.c3		lsr.b	#1,d1
+		bcc.b	.nx
+		or.l	d2,sv_fpl+12(a3)
+		bra.w	.nx
 .nr		move.l	a2,d2			; a run ends here
 		beq.b	.p
 		bsr.b	.eval
 		bne.b	.got
 .p		tst.l	d1
-		beq.b	.nx
+		beq.w	.nx
 		cmp.b	#OP_CLEAR,d0
-		beq.b	.nx
+		beq.w	.nx
 		or.l	12(a1),d4
 .nx		move.l	a4,a5
 		lea	16(a1),a1
-		bra.b	.l
+		bra.w	.l
 .end		move.l	a2,d2
 		beq.b	.x
 		bsr.b	.eval
@@ -2852,29 +2937,53 @@ SmFRun
 	ENDC
 		bsr	SmDqAll			; (the glyphs queued: drawn before it)
 		bsr	FixBlitIdle
+	IFD	SM_TIMING
+		addq.l	#1,sv_tfr+12(a3)
+		bsr	SmCC
+		move.l	d0,-(sp)
+	ENDC
 		move.l	sv_mem(a3),a6
 		add.l	#em_fb,a6
 		move.l	sv_fc(a3),d6
-		moveq	#0,d4			; its bands: drawn by the ops before it
-.i		btst	d4,d6			; read, the others cleared
+		move.l	sv_fp(a3),d5
+		moveq	#0,d4			; its bands' planes: read if an op before
+.i		btst	d4,d6			; drew and they have pixels, else cleared
 		beq.b	.in
 		move.w	d4,d0
 		mulu	#320,d0
-		lea	(a6,d0.l),a2
-		move.l	sv_fp(a3),d1
-		btst	d4,d1
+		move.l	sv_wcp(a3),a2
+		move.w	d4,d1
+		lsl.w	#2,d1
+		add.w	d1,a2			; a2: the band's columns, plane 0
+		moveq	#4-1,d3
+.ip		lea	(a6,d0.l),a4
+		btst	d4,d5
+		beq.b	.ic
+		tst.l	(a2)
 		beq.b	.ic
 		move.l	sv_tgt(a3),a0
 		add.l	d0,a0
-		move.l	a2,a4
-		bsr.w	SmFCopy
-		bra.b	.in
-.ic		bsr.w	SmFClr
+		bsr.w	SmFCp1
+	IFD	SM_TIMING
+		addq.l	#1,sv_tfr+16(a3)
+	ENDC
+		bra.b	.ii
+.ic		bsr.w	SmFCl1
+	IFD	SM_TIMING
+		addq.l	#1,sv_tfr+20(a3)
+	ENDC
+.ii		add.l	#8000,d0
+		lea	SM_BANDS*4(a2),a2
+		dbf	d3,.ip
 .in		addq.w	#1,d4
 		cmp.w	#SM_BANDS,d4
 		blo.b	.i
 		move.l	a6,$936.w
 		st	sv_fm(a3)
+	IFD	SM_TIMING
+		moveq	#0,d1
+		bsr.w	.tf
+	ENDC
 .d		cmpa.l	sv_fr1(a3),a5
 		bhs.b	.dd
 		move.l	12(a1),d1
@@ -2893,33 +3002,75 @@ SmFRun
 .tab		dc.w	.nop-.tab,.line-.tab,.vline-.tab,.plot-.tab,.hline-.tab
 .dd		sf	sv_fm(a3)
 		move.l	sv_tgt(a3),$936.w
-		move.l	sv_fc(a3),d6		; copied, their columns all
-		move.l	sv_wcp(a3),a2
-		moveq	#0,d4
+	IFD	SM_TIMING
+		moveq	#4,d1
+		bsr.w	.tf
+	ENDC
+		move.l	a1,-(sp)
+		move.l	sv_fc(a3),d6		; copied: each plane the run set pixels in
+		move.l	sv_fp(a3),d5		; or the screen has them in (their columns:
+		moveq	#0,d4			; all, or as read, or none)
 .o		btst	d4,d6
 		beq.b	.on
 		move.w	d4,d0
 		mulu	#320,d0
+		move.l	sv_wcp(a3),a2
+		move.w	d4,d1
+		lsl.w	#2,d1
+		add.w	d1,a2
+		lea	sv_fpl(a3),a1
+		moveq	#4-1,d3
+.op		move.l	(a1)+,d1
+		btst	d4,d1
+		bne.b	.oc
+		tst.l	(a2)
+		beq.b	.oz
+		btst	d4,d5			; (none set: as read, or none)
+		bne.b	.oy
+		clr.l	(a2)
+.oy		lea	(a6,d0.l),a0
+		move.l	sv_tgt(a3),a4
+		add.l	d0,a4
+		bsr.w	SmFCp1
+	IFD	SM_TIMING
+		addq.l	#1,sv_tfr+24(a3)
+	ENDC
+		bra.b	.oz
+.oc		moveq	#-1,d1
+		move.l	d1,(a2)
 		lea	(a6,d0.l),a0
 		move.l	sv_tgt(a3),a4
 		add.l	d0,a4
-		bsr.w	SmFCopy
-		move.w	d4,d0
-		lsl.w	#2,d0
-		lea	(a2,d0.w),a0
-		moveq	#-1,d1
-		move.l	d1,(a0)
-		move.l	d1,SM_BANDS*4(a0)
-		move.l	d1,SM_BANDS*8(a0)
-		move.l	d1,SM_BANDS*12(a0)
+		bsr.w	SmFCp1
+	IFD	SM_TIMING
+		addq.l	#1,sv_tfr+24(a3)
+	ENDC
+.oz		add.l	#8000,d0
+		lea	SM_BANDS*4(a2),a2
+		dbf	d3,.op
 .on		addq.w	#1,d4
 		cmp.w	#SM_BANDS,d4
 		blo.b	.o
+		move.l	(sp)+,a1
 	IFD	SM_TIMING
+		moveq	#8,d1
+		bsr.w	.tf
+		addq.l	#4,sp
 		moveq	#OP_LINE,d1
 		bsr	SmCost
 	ENDC
 .nop		rts
+	IFD	SM_TIMING
+.tf		bsr	SmCC			; 4(sp): the time before; d1: the slot
+		move.l	d0,-(sp)
+		sub.l	8(sp),d0
+		bpl.b	.tp
+		add.l	#313*227,d0
+.tp		lea	sv_tfr(a3),a0
+		add.l	d0,(a0,d1.w)
+		move.l	(sp)+,4(sp)
+		rts
+	ENDC
 .line		moveq	#0,d7
 		move.b	1(a5),d7
 		movem.w	(a1),d0-d3
@@ -2938,25 +3089,17 @@ SmFRun
 		move.b	1(a5),d7
 		bra.w	SmFH
 
-; A band's four planes from a0 to a4; d0-d1/a0/a4 trashed. SmFClr: a2's cleared.
-SmFCopy		moveq	#4-1,d0
-.p		moveq	#10-1,d1
+; A band's plane (320 bytes) from a0 to a4; d1/a0/a4 trashed. SmFCl1: a4's cleared.
+SmFCp1		moveq	#10-1,d1
 .c		REPT	8
 		move.l	(a0)+,(a4)+
 		ENDR
 		dbf	d1,.c
-		lea	8000-320(a0),a0
-		lea	8000-320(a4),a4
-		dbf	d0,.p
 		rts
-SmFClr		move.l	a2,a0
-		moveq	#0,d1
-		moveq	#4-1,d0
-.p		REPT	80
-		move.l	d1,(a0)+
+SmFCl1		moveq	#0,d1
+		REPT	80
+		move.l	d1,(a4)+
 		ENDR
-		lea	8000-320(a0),a0
-		dbf	d0,.p
 		rts
 
 ; SmLineF's line, clipped, into Fast RAM ($936): d0.w, d1.w to d2.w, d3.w, d7 the colour.
