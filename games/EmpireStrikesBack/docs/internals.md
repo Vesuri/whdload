@@ -161,18 +161,26 @@ main loop's stack); without it, or on a 68000, nothing is patched.
   The cannons read the crosshair ($47db6, $47db8) as it is at the replay: they follow
   it at 50 frames a second, as the crosshair (a sprite) does.
 - **Pairing.** Ops are keyed by the object drawn and the place in its model's display
-  list (model lines, return $3fab6/$3fb34, object $752), by the lattice cell (the
-  ground's dots, $5c3ba), by the star's index (space's stars, $45a66, d7), else by the
-  code address, the object $752 and their count in the tick (the shots' and the game
-  over's lines: one gone does not shift the others' keys); a hash table pairs each with
-  the previous tick's op of the same key and type (not colour: a face's shade changes),
-  ops of one key in order (each model is drawn twice). Lines that moved more than 1024
-  pixels, dots more than 96 (the ground's, space's) or 40 (others) are not interpolated.
-  A model's lines without a pair (a face turned into view), and those whose ends moved
-  more than 48 pixels off that (the place in its list drew another edge: an asteroid's
-  far side), move by the mean of its paired lines' ends (`SmObjOff`). A new op is cleared whole: the pairing compares all
-  four words, and plots and horizontal lines set fewer (their stale words left the
-  ground's dots unpaired).
+  list (model lines, return $3fab6/$3fb34), by the lattice cell (the ground's dots,
+  $5c3ba), by the star's index (space's stars, $45a66, d7), by the object and the line's
+  count in it (the fireballs, $443c6/$4457c: returns $44570, $4451e), else by the code
+  address, the object (hashed) and their count for that object in the tick (the shots'
+  and the game over's lines: one gone does not shift the others' keys). The object is
+  $752, the record the game's object loops set, except where the game draws a model
+  without setting it (then $752 is the last object set, which changes as the fireballs
+  come and go): the asteroids ($2794, their record a0) and the scripted single models
+  ($2f2a, $302a, $30fc, $31d6, $3f712: the ship's flights), which the slave names
+  itself (`sv_obj`). A hash table pairs each op with the previous tick's op of the same
+  key and type (not colour: a face's shade changes), ops of one key in order (each model
+  is drawn twice). Lines that moved more than 1024 pixels, dots more than 96 (the
+  ground's, space's) or 40 (others) are not interpolated. A model's lines without a pair
+  (a face turned into view), and those whose ends moved more than 48 pixels off that
+  (the place in its list drew another edge: an asteroid's far side), move by the mean of
+  its paired lines' ends (`SmObjOff`). A model whose paired lines moved on average more
+  than its size (the smaller of now and before) plus 8 pixels is another one in its
+  slot (an asteroid replaced): drawn where it is. A new op is cleared whole: the pairing
+  compares all four words, and plots and horizontal lines set fewer (their stale words
+  left the ground's dots unpaired).
 - **The hit flash.** $40ac4, from the swap, runs while the tick still records: at the
   game over ($73e) it draws the text ($5ca40, lines), which as drawn after the
   recording went into one of the game's screens only (flickering, and left behind in

@@ -40,6 +40,8 @@ SM_TL		= 1024			; the same for lines
 SM_OOFF		= 64			; models moved a tick (SmObjOff)
 SM_TDEV		= 48			; a model's line moved more off its model's move
 					; than this takes the model's move (SmObjOff)
+SM_TJ		= 8			; a model moved farther than its size and this is
+					; another one (its slot reused: SmObjOff)
 SM_N		= 3			; fields a tick
 SM_MARGIN	= 12			; raster lines added to the last frame's time
 SM_LATE		= 128			; more of the recent ticks late than this (of 256, about
@@ -224,6 +226,10 @@ sv_ovl		rs.b	1		; ExpMem is Fast RAM: SmDq1 and SmBClr's blits
 sv_crun		rs.l	2*4*13		; SmBClr: the runs to clear (four planes, 13 each)
 sv_ooff		rs.w	2*SM_OOFF	; SmObjOff: models' moves (x, y), for their lines
 sv_otmp		rs.w	4		; not paired; SmPrep: such a line's previous ends
+sv_obox		rs.w	8		; SmObjOff: a model's ends' box, now and before
+sv_obj		rs.l	1		; the object drawn when not $752 (SmObjC; 0: $752)
+sv_fbo		rs.l	1		; SmLine: the fireball whose lines are counted,
+		rs.w	1		;  and its count
 sv_SIZE		rs.b	0
 
 ;----------------------------------------------------------------------------
@@ -315,7 +321,7 @@ SmFast		movem.l	d0-d2/a0-a2,-(sp)
 ; The calls into SM_FAST0..SM_FAST1 made to the copy: each a jsr or jmp (absolute
 ; long) seen run, in traces of play, the wave select, the attract and the menus.
 SmRelocs
-		dc.l	$2794,$29fe,$2a4e,$2aba,$2ac0,$2ce6,$2cfe,$3360
+		dc.l	$29fe,$2a4e,$2aba,$2ac0,$2ce6,$2cfe,$3360
 		dc.l	$3372,$3378,$34b6,$34bc,$34f0,$350a,$3510,$351a
 		dc.l	$3f72a,$3f7b6,$3f7bc,$3f7e8,$3f7ee,$3f90c,$3f928,$3f940
 		dc.l	$3f950,$3fa06,$3fa54,$3fab0,$3fb2e,$3fb8e,$40f78,$40f7e
@@ -463,6 +469,7 @@ SmTick		movem.l	d0-d2/a0-a1,-(sp)
 		move.l	d1,sv_end(a1)
 		move.l	$936.w,sv_b0(a1)
 		clr.w	sv_nkeys(a1)
+		clr.l	sv_fbo(a1)
 		move.w	#-1,sv_tcol(a1)
 		st	sv_rec(a1)
 	IFD	SM_TIMING
@@ -568,36 +575,79 @@ SmNew		move.l	a1,-(sp)
 		moveq	#0,d0
 		rts
 
-; d1.l: a code address -> d1.l: a key, the address and how many ops it recorded before
-; this tick (so each is unique). d0/a1 trashed.
+; d1.l: a code address -> d1.l: a key: the address (bits 0-17, halved), the object
+; drawn (SmObj, hashed: bits 18-23) and how many ops this address recorded before for
+; this object this tick (bits 24-31), so that one gone does not shift the others' keys;
+; d0.l: that count. a1 trashed.
 SmSeq		bsr	SmUnF
-		move.l	$752.w,d0		; and the object being drawn (the shots' and
-		and.l	#$3fff,d0		; explosions' lines): counted by object, so
-		ror.l	#8,d0			; one gone does not shift the others' keys
-		ror.l	#6,d0
-		eor.l	d0,d1
+		movem.l	d2-d3,-(sp)
+		bsr	SmObj
+		and.l	#$1fff,d0
+		move.l	d0,d2			; the object
+		ror.l	#8,d0
+		ror.l	#5,d0
+		or.l	d1,d0			; counted by the address and the object
 		lea	SmV+sv_nkeys(pc),a1
-		move.w	(a1)+,d0		; a1: sv_keys
+		move.w	(a1)+,d3		; a1: sv_keys
 		bra.b	.in
-.l		cmp.l	(a1),d1
+.l		cmp.l	(a1),d0
 		beq.b	.hit
 		addq.l	#8,a1
-.in		dbf	d0,.l
-		lea	SmV+sv_nkeys(pc),a1	; a new address
+.in		dbf	d3,.l
+		lea	SmV+sv_nkeys(pc),a1	; a new one
 		cmp.w	#SM_KEYS,(a1)
-		bhs.b	.x			; no room: the address alone
-		move.w	(a1),d0
+		bhs.b	.new			; no room: the count stays 0
+		move.w	(a1),d3
 		addq.w	#1,(a1)
-		lsl.w	#3,d0
-		lea	2(a1,d0.w),a1
-		move.l	d1,(a1)+
+		lsl.w	#3,d3
+		lea	2(a1,d3.w),a1
+		move.l	d0,(a1)+
 		clr.l	(a1)
-.x		rts
+.new		moveq	#0,d0
+		bra.b	.k
 .hit		addq.l	#1,4(a1)
 		move.l	4(a1),d0
-		ror.l	#8,d0			; the count in the top bits
-		ror.l	#4,d0
-		eor.l	d0,d1
+.k		move.w	d2,d3			; the object's hash
+		lsr.w	#6,d3
+		eor.w	d3,d2
+		and.l	#$3f,d2
+		ror.l	#8,d2
+		ror.l	#6,d2
+		lsr.l	#1,d1
+		and.l	#$3ffff,d1
+		or.l	d2,d1
+		moveq	#0,d2
+		move.b	d0,d2
+		ror.l	#8,d2
+		or.l	d2,d1
+		movem.l	(sp)+,d2-d3
+		rts
+
+; -> d0.l: the object being drawn: sv_obj (SmObjC) if set, else the game's $752.
+SmObj		move.l	SmV+sv_obj(pc),d0
+		bne.b	.x
+		move.l	$752.w,d0
+.x		rts
+
+; The models drawn without setting their object ($752: then the last object the game set,
+; which changes as the shots come and go): the asteroids ($2794, by their record a0) and
+; the scenes' single models (the ship's flights at $2f2a, $302a, $30fc, $31d6; $3f712:
+; by the site). Over jsr $3f7f8; sv_obj names the object meanwhile.
+SmObjA		move.l	a1,-(sp)
+		lea	SmV+sv_obj(pc),a1
+		move.l	a0,(a1)
+		move.l	(sp)+,a1
+		bra.b	SmObjC
+SmObjS		move.l	a1,-(sp)
+		lea	SmV+sv_obj(pc),a1
+		move.l	4(sp),(a1)		; the site's return
+		move.l	(sp)+,a1
+SmObjC		pea	.r(pc)
+		SmJF	$3f7f8
+.r		move.l	a1,-(sp)
+		lea	SmV+sv_obj(pc),a1
+		clr.l	(a1)
+		move.l	(sp)+,a1
 		rts
 
 ; $435f2 the line from the pen ($76e, $770) to $774, $776 in colour $946; the pen moves
@@ -605,24 +655,43 @@ SmSeq		bsr	SmUnF
 SmLine		SmRec	.run
 		movem.l	d0-d1/a0-a1,-(sp)
 		bsr	SmNew
-		beq.b	.x
+		beq.w	.x
 		move.b	#OP_LINE,(a0)
 		move.b	$947.w,1(a0)
 		move.l	16(sp),d1		; the return address (the game's)
 		bsr	SmUnF
 		cmp.l	#$3fab6,d1		; a model's line (the display lists at $3fa7e,
-		beq.b	.obj			; $3fae6): the object, and where in its list
+		beq.w	.obj			; $3fae6): the object, and where in its list
 		cmp.l	#$3fb34,d1
-		beq.b	.obj
+		beq.w	.obj
+		cmp.l	#$44570,d1		; a fireball's ($443c6, $4457c: $752 its
+		beq.w	.fb			; record): its lines in order
+		cmp.l	#$4451e,d1
+		beq.w	.fb
 		bsr	SmSeq
-		bra.b	.key
+		bra.w	.key
+.fb		bset	#OPF_ID,(a0)
+		bsr	SmObj
+		lea	SmV+sv_fbo(pc),a1
+		cmp.l	(a1),d0
+		beq.w	.fbn
+		move.l	d0,(a1)+
+		clr.w	(a1)
+		bra.w	.fbc
+.fbn		addq.w	#1,4(a1)
+		addq.l	#4,a1
+.fbc		moveq	#0,d1
+		move.b	1(a1),d1
+		or.w	#$e000,d1		; (bit 16 set: $1e000, past the display lists)
+		bset	#16,d1
+		bra.w	.ob
 .obj		bset	#OPF_ID,(a0)
 		move.l	8(sp),d1		; a0: the display list
 		bsr	SmUnF
 		sub.l	#$3f000,d1
 		and.l	#$1ffff,d1
-		move.l	$752.w,d0
-		and.l	#$3fff,d0
+		bsr	SmObj
+.ob		and.l	#$3fff,d0
 		swap	d0
 		add.l	d0,d0
 		or.l	d0,d1
@@ -1669,6 +1738,17 @@ SmPair		move.l	d7,-(sp)
 		moveq	#1,d0
 		rts
 
+; \1.w (a data register) into the box at \2(a3): its min, max
+SmBox		MACRO
+		cmp.w	\2(a3),\1
+		bge.b	.a\@
+		move.w	\1,\2(a3)
+.a\@		cmp.w	\2+2(a3),\1
+		ble.b	.b\@
+		move.w	\1,\2+2(a3)
+.b\@
+		ENDM
+
 ; a3: SmV. A model's lines not paired (a face turned into view) move with the model:
 ; by the mean move of its paired lines' ends, entry n of sv_ooff (pair -2-n). A model
 ; is a run of its object's lines. d0-d6/a0-a2/a4-a5 trashed.
@@ -1681,58 +1761,90 @@ SmObjOff	move.l	sv_cur(a3),a0
 		move.b	(a0),d0
 		and.b	#1<<OPF_ID|OP_TYPE,d0
 		cmp.b	#1<<OPF_ID|OP_LINE,d0
-		beq.b	.st
+		beq.w	.st
 		moveq	#OP_TYPE,d0
 		and.b	(a0),d0
 		lea	SM_OPSZ(a0),a0
 		cmp.b	#OP_CALL,d0
-		bne.b	.l
+		bne.w	.l
 		lea	(SM_CALLSZ-1)*SM_OPSZ(a0),a0
-		bra.b	.l
+		bra.w	.l
 .st		move.l	a0,a1			; the run, a0 to a1
+		move.l	#$7fff8000,d0		; the boxes empty
+		move.l	d0,sv_obox(a3)
+		move.l	d0,sv_obox+4(a3)
+		move.l	d0,sv_obox+8(a3)
+		move.l	d0,sv_obox+12(a3)
 		moveq	#0,d2			; its paired ends' moves, x
 		moveq	#0,d3			; y
 		moveq	#0,d4			; the ends
 		moveq	#0,d5			; lines not paired
 .r		cmp.l	sv_ptr(a3),a1
-		bhs.b	.re
+		bhs.w	.re
 		move.b	(a1),d0
 		and.b	#1<<OPF_ID|OP_TYPE,d0
 		cmp.b	#1<<OPF_ID|OP_LINE,d0
-		bne.b	.re
+		bne.w	.re
 		move.w	2(a1),d0		; the object (the key's bits 17-31)
 		move.w	2(a0),d1
 		eor.w	d1,d0
 		and.w	#$fffe,d0
-		bne.b	.re
+		bne.w	.re
 		moveq	#0,d1
 		move.w	14(a1),d1
-		bmi.b	.ru
+		bmi.w	.ru
 		lsl.l	#4,d1
 		lea	6(a4,d1.l),a2
 		moveq	#2-1,d1
-.e		move.w	6(a1),d0
-		sub.w	(a2)+,d0
+.e		move.w	(a2)+,d0		; x before
+		SmBox	d0,sv_obox+8
+		neg.w	d0
+		add.w	6(a1),d0
 		ext.l	d0
 		add.l	d0,d2
-		move.w	8(a1),d0
-		sub.w	(a2)+,d0
+		move.w	(a2)+,d0		; y before
+		SmBox	d0,sv_obox+12
+		neg.w	d0
+		add.w	8(a1),d0
 		ext.l	d0
 		add.l	d0,d3
+		move.w	6(a1),d0		; now
+		SmBox	d0,sv_obox
+		move.w	8(a1),d0
+		SmBox	d0,sv_obox+4
 		addq.l	#4,a1			; (the other end)
 		dbf	d1,.e
 		subq.l	#8,a1
 		addq.w	#2,d4
-		bra.b	.rn
+		bra.w	.rn
 .ru		addq.w	#1,d5
 .rn		lea	SM_OPSZ(a1),a1
-		bra.b	.r
+		bra.w	.r
 .re		tst.w	d4
-		beq.b	.nx
-		cmp.w	#SM_OOFF,d6
-		bhs.b	.nx
+		beq.w	.nx
 		divs	d4,d2			; (each end moved SM_TL at most: fits)
 		divs	d4,d3
+		lea	sv_obox(a3),a2
+		bsr.w	.size			; moved farther than its size (now or before,
+		move.w	d0,d1			; the smaller): another model in its slot,
+		lea	sv_obox+8(a3),a2	; drawn where it is
+		bsr.w	.size
+		cmp.w	d1,d0
+		ble.w	.sm
+		move.w	d1,d0
+.sm		add.w	#SM_TJ,d0
+		move.w	d2,d1
+		bpl.w	.ax
+		neg.w	d1
+.ax		cmp.w	d0,d1
+		bgt.w	.new
+		move.w	d3,d1
+		bpl.w	.ay
+		neg.w	d1
+.ay		cmp.w	d0,d1
+		bgt.w	.new
+		cmp.w	#SM_OOFF,d6
+		bhs.w	.nx
 		move.w	d6,d0
 		lsl.w	#2,d0
 		move.w	d2,(a5,d0.w)
@@ -1741,18 +1853,32 @@ SmObjOff	move.l	sv_cur(a3),a0
 		sub.w	d6,d1
 		moveq	#0,d5			; lines given the model's move
 .m		move.w	14(a0),d0
-		bmi.b	.mu
+		bmi.w	.mu
 		bsr.b	.dev			; paired: unless far off the model's move
-		bls.b	.mn			; (the place in the list drew another edge)
+		bls.w	.mn			; (the place in the list drew another edge)
 .mu		move.w	d1,14(a0)
 		moveq	#1,d5
 .mn		lea	SM_OPSZ(a0),a0
 		cmp.l	a1,a0
-		blo.b	.m
+		blo.w	.m
 		add.w	d5,d6
 .nx		move.l	a1,a0
 		bra.w	.l
+.new		move.w	#-1,14(a0)		; (the run: not paired)
+		lea	SM_OPSZ(a0),a0
+		cmp.l	a1,a0
+		blo.w	.new
+		bra.w	.l
 .x		rts
+; a2: a box (x min, max, y min, max) -> d0.w: its larger side. d4 trashed.
+.size		move.w	2(a2),d0
+		sub.w	(a2),d0
+		move.w	6(a2),d4
+		sub.w	4(a2),d4
+		cmp.w	d4,d0
+		bge.w	.sz
+		move.w	d4,d0
+.sz		rts
 ; d0.w: a0's pair, d2/d3: the model's move -> LS if each end's move is within SM_TDEV
 ; of it. d0/d4/a2 trashed.
 .dev		movem.l	d1/d5,-(sp)
@@ -3445,6 +3571,12 @@ _PL_Smooth	PL_START
 		PL_PSS	$49224,SmW5,4		; move.l #$443c6,$443bc
 		PL_PSS	$4922e,SmW1,4		; move.l #$44380,$4411e
 		PL_P	$49af0,SmC13		; movea.l $936.w,a0; adda.w #8232,a0
+		PL_PS	$2794,SmObjA		; jsr $3f7f8 (SmObj): the asteroids
+		PL_PS	$2f2a,SmObjS		; the ship's flights
+		PL_PS	$302a,SmObjS
+		PL_PS	$30fc,SmObjS
+		PL_PS	$31d6,SmObjS
+		PL_PS	$3f712,SmObjS
 	IFD	SM_NAMETEST
 		PL_P	$2250,SmNameTest	; move.w #14,$73a.w (the boot's roster)
 	ENDC

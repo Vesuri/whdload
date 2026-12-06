@@ -429,7 +429,7 @@ def ops(server, g, rest):
 
 def opseq(server, g, rest):
     """BUILD DIR K: at SmRender, K consecutive ticks' recordings (cur to ptr, paired) to
-    DIR/NNN.ops, with the game's $752 object, camera $790-$79f and the field."""
+    DIR/NNN.ops, with the camera $780-$79f (.cam) and the state $73a (.st)."""
     import re
     import struct
     build, d, k = rest.split()
@@ -458,6 +458,7 @@ def opseq(server, g, rest):
             last = (cur, ptr)
             g.cmd(f'dump binary memory {d}/{n:03d}.ops {cur} {ptr}', timeout=300)
             g.cmd(f'dump binary memory {d}/{n:03d}.cam 0x780 0x7a0')
+            g.cmd(f'dump binary memory {d}/{n:03d}.st 0x73a 0x73c')
             n += 1
     finally:
         g.cmd('delete')
