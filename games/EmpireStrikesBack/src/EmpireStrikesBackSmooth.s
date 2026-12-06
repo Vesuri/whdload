@@ -62,6 +62,7 @@ SM_CWORDS	= 4			; words a site's CALL op records (+72)
 SM_DQ		= 32			; glyph runs queued for the lines' blits (SmDq1)
 SM_FRB		= 9			; SmFPre: a run's cost a band copied, against
 SM_FRP		= 15			; four lines (and a band read first)
+SM_FRN		= 4			; SmFPre: runs a frame at most
 SM_CK		= 16			; blocks of 32 bytes a blit of the band clear (SmBClr)
 SM_FAST0	= $3f000		; the game's code run from ExpMem (SmFast): the 3D
 SM_FAST1	= $45000		; models, the line drawer, the plots
@@ -238,11 +239,16 @@ sv_fr1		rs.l	1		;  the op after it,
 sv_fc		rs.l	1		;  its bands to draw,
 sv_fp		rs.l	1		;  and those the ops before it draw,
 sv_fpl		rs.l	4		;  and by plane, the bands it sets pixels in
+sv_frs		rs.l	8*SM_FRN	;  the runs (as the five above), the next
+sv_frn		rs.w	1		;  run in them and how many
+sv_fri		rs.w	1
 sv_fm		rs.b	1		; SmFRun: drawing into Fast RAM (SmLineF)
 	IFD	SM_TIMING
-sv_tfr		rs.l	7		; SM_TIMING: SmFRun's colour clocks: reading and
+sv_tfr		rs.l	10		; SM_TIMING: SmFRun's colour clocks: reading and
 	ENDC				;  clearing, drawing, copying; runs; a band's
-					;  planes read, cleared, copied
+					;  planes read, cleared, copied; of those copied,
+					;  the ones it drew nothing in; the clocks before
+					;  (the queued glyphs, the blitter's wait)
 	IFD	SM_BENCH
 sv_bench	rs.l	8		; SM_BENCH: lines each test took (SmBench)
 	ENDC
@@ -2116,6 +2122,7 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		tst.b	sv_ovl(a3)
 		beq.b	.nf
 		bsr	SmFPre			; (d7: less the run's bands it copies)
+		bsr	SmFNext
 .nf
 	ENDC
 	IFD	SM_TIMING
@@ -2193,6 +2200,7 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		dc.w	.glyph-.tab,.clear-.tab,.call-.tab
 .nop		rts
 .fr		bsr	SmFRun			; (a5, a1: after the run)
+		bsr	SmFNext
 		bra.w	.loop
 .done		bsr	SmDqAll
 		bsr	SmSIdx			; what sv_tgt now shows
@@ -2753,19 +2761,23 @@ SmLineF		lea	sv_clipw(a3),a0
 		rts
 
 ;----------------------------------------------------------------------------
-; Drawing in Fast RAM. With ExpMem in Fast RAM, a frame drawn by bands draws its run of
-; lines, plots and vertical and horizontal lines (the 3D scene) into em_fb, a screen in
-; Fast RAM, by the CPU, and copies the run's bands to sv_tgt: the blitter's lines took
-; about 0.7 raster lines a plane, the CPU's 0.5 microseconds a pixel in all four. The
-; lines step as the blitter's line mode does (the octant, the sign and the error term
-; of $43624), the horizontal lines are $43d04's, the plots and the vertical lines the
-; game's own (by $936).
+; Drawing in Fast RAM. With ExpMem in Fast RAM, a frame drawn by bands draws its runs of
+; lines, plots, vertical and horizontal lines and glyphs (the 3D scene, the HUD's text)
+; into em_fb, a screen in Fast RAM, by the CPU, and copies the runs' bands to sv_tgt:
+; the blitter's lines took about 0.7 raster lines a plane, the CPU's 0.5 microseconds a
+; pixel in all four, and the glyphs in Chip RAM a read and a write a byte. The lines
+; step as the blitter's line mode does (the octant, the sign and the error term of
+; $43624), the horizontal lines are $43d04's, the plots and the vertical lines the
+; game's own (by $936), the glyphs SmGlyphRun's.
 
-; a3: SmV, d7: the bands to clear. The recording's first run worth it (more lines than
-; the bands it copies cost): sv_fr0, sv_fr1, sv_fc, sv_fp, sv_fpl. d7 less the run's
-; bands that no op before it draws (the copy writes them whole). A line's bands (and a
-; vertical line's) are only those in the clip window: SmPrep's are by its ends.
-SmFPre		movem.l	d0-d6/a0-a2/a4-a5,-(sp)
+; a3: SmV, d7: the bands to clear. The recording's runs worth it (more ops than the
+; bands they copy cost), SM_FRN at most: sv_frs (each as sv_fr0, sv_fr1, sv_fc, sv_fp,
+; sv_fpl), sv_frn. d7 less each run's bands that no op before it draws (the copy writes
+; them whole; a run taken counts as an op before the next). A line's bands (and a
+; vertical line's) are only those in the clip window: SmPrep's are by its ends. A glyph
+; at an address (OPF_ABS) ends a run.
+SmFPre		movem.l	d0-d6/a0-a2/a4-a6,-(sp)
+		clr.l	sv_frn(a3)		; (sv_fri)
 		move.w	#199,d0			; a0: the clip window's bands
 		sub.w	$136e.w,d0
 		bpl.b	.w0
@@ -2803,8 +2815,14 @@ SmFPre		movem.l	d0-d6/a0-a2/a4-a5,-(sp)
 .o		move.l	12(a1),d1
 		and.l	d3,d1			; drawn?
 		cmp.b	#OP_HLINE,d0
-		bhi.w	.nr
-		move.l	a2,d2			; (a nop does not end a run)
+		bls.b	.ri
+		cmp.b	#OP_GLYPH,d0		; a glyph in the screen too
+		bne.w	.nr
+		btst	#OPF_ABS,(a5)
+		bne.w	.nr
+		tst.l	12(a1)
+		bmi.w	.nr
+.ri		move.l	a2,d2			; (a nop does not end a run)
 		bne.b	.r1
 		move.l	a5,a2			; a run starts
 		moveq	#0,d5			; d5: its bands, d6: its ops drawn
@@ -2876,7 +2894,8 @@ SmFPre		movem.l	d0-d6/a0-a2/a4-a5,-(sp)
 .nr		move.l	a2,d2			; a run ends here
 		beq.b	.p
 		bsr.b	.eval
-		bne.b	.got
+		beq.b	.p
+		bsr.b	.take
 .p		tst.l	d1
 		beq.w	.nx
 		cmp.b	#OP_CLEAR,d0
@@ -2889,15 +2908,31 @@ SmFPre		movem.l	d0-d6/a0-a2/a4-a5,-(sp)
 		beq.b	.x
 		bsr.b	.eval
 		beq.b	.x
-.got		move.l	a2,sv_fr0(a3)
-		move.l	a5,sv_fr1(a3)
-		move.l	d5,sv_fc(a3)
-		move.l	d4,sv_fp(a3)
-		not.l	d4
-		and.l	d4,d5
-		not.l	d5
-		and.l	d5,d7
-.x		movem.l	(sp)+,d0-d6/a0-a2/a4-a5
+		bsr.b	.take
+.x		movem.l	(sp)+,d0-d6/a0-a2/a4-a6
+		rts
+.take		move.w	sv_frn(a3),d0		; a run taken (a2 to a5: d5 its bands, d4
+		cmp.w	#SM_FRN,d0		; those before)
+		bhs.b	.tk
+		addq.w	#1,sv_frn(a3)
+		lsl.w	#5,d0
+		lea	sv_frs(a3),a6
+		add.w	d0,a6
+		move.l	a2,(a6)+
+		move.l	a5,(a6)+
+		move.l	d5,(a6)+
+		move.l	d4,(a6)+
+		move.l	sv_fpl(a3),(a6)+
+		move.l	sv_fpl+4(a3),(a6)+
+		move.l	sv_fpl+8(a3),(a6)+
+		move.l	sv_fpl+12(a3),(a6)
+		move.l	d4,d0
+		not.l	d0
+		and.l	d5,d0
+		not.l	d0
+		and.l	d0,d7
+.tk		or.l	d5,d4			; the ops after: its bands drawn before them
+		suba.l	a2,a2
 		rts
 .eval		tst.l	d4			; d5 its bands, d6 its ops, d4 those before
 		bpl.b	.e0			; (anywhere: all)
@@ -2929,6 +2964,23 @@ SmFPre		movem.l	d0-d6/a0-a2/a4-a5,-(sp)
 		moveq	#0,d0			; (EQ)
 		rts
 
+; a3: SmV. The next run taken (sv_frs) into sv_fr0-sv_fpl, or sv_fr0 0. d0 trashed.
+SmFNext		movem.l	a0-a1,-(sp)
+		clr.l	sv_fr0(a3)
+		move.w	sv_fri(a3),d0
+		cmp.w	sv_frn(a3),d0
+		bhs.b	.x
+		addq.w	#1,sv_fri(a3)
+		lsl.w	#5,d0
+		lea	sv_frs(a3),a0
+		add.w	d0,a0
+		lea	sv_fr0(a3),a1
+		moveq	#8-1,d0
+.c		move.l	(a0)+,(a1)+
+		dbf	d0,.c
+.x		movem.l	(sp)+,a0-a1
+		rts
+
 ; a3: SmV, a5: the run's first op (sv_fr0), a1: its scratch -> a5, a1: after the run.
 SmFRun
 	IFD	SM_TIMING
@@ -2936,9 +2988,21 @@ SmFRun
 		move.l	d0,-(sp)
 	ENDC
 		bsr	SmDqAll			; (the glyphs queued: drawn before it)
+	IFD	SM_TIMING
+		bsr	SmCC
+		sub.l	(sp),d0
+		bpl.b	.t1
+		add.l	#313*227,d0
+.t1		add.l	d0,sv_tfr+36(a3)
+	ENDC
 		bsr	FixBlitIdle
 	IFD	SM_TIMING
 		addq.l	#1,sv_tfr+12(a3)
+		bsr	SmCC
+		sub.l	(sp),d0
+		bpl.b	.t0
+		add.l	#313*227,d0
+.t0		add.l	d0,sv_tfr+32(a3)
 		bsr	SmCC
 		move.l	d0,-(sp)
 	ENDC
@@ -2991,6 +3055,8 @@ SmFRun
 		beq.b	.dn
 		moveq	#OP_TYPE,d0
 		and.b	(a5),d0
+		cmp.b	#OP_GLYPH,d0
+		beq.b	.gl
 		add.w	d0,d0
 		move.w	.tab(pc,d0.w),d0
 		movem.l	a1/a3/a5-a6,-(sp)
@@ -3000,6 +3066,15 @@ SmFRun
 		lea	16(a1),a1
 		bra.b	.d
 .tab		dc.w	.nop-.tab,.line-.tab,.vline-.tab,.plot-.tab,.hline-.tab
+.gl		lea	SM_OPSZ(a5),a4		; a glyph run (as SmRender's dispatch: it
+		move.l	6(a5),a0		; skips the others)
+		add.l	a6,a0
+		movem.l	a1/a3-a6,-(sp)
+		bsr	SmGlyphRun
+		movem.l	(sp)+,a1/a3-a6
+		move.l	a4,a5
+		lea	16(a1),a1
+		bra.b	.d
 .dd		sf	sv_fm(a3)
 		move.l	sv_tgt(a3),$936.w
 	IFD	SM_TIMING
@@ -3034,6 +3109,7 @@ SmFRun
 		bsr.w	SmFCp1
 	IFD	SM_TIMING
 		addq.l	#1,sv_tfr+24(a3)
+		addq.l	#1,sv_tfr+28(a3)
 	ENDC
 		bra.b	.oz
 .oc		moveq	#-1,d1

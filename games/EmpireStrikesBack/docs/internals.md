@@ -228,12 +228,16 @@ main loop's stack, the 3D code's copy and a screen in Fast RAM); without it, or 
   play frame (96 lines, simulated): 2.00 zero planes a line by bands, 1.2 by these
   columns, 0.85 by pixels. Vertical and horizontal lines go to the game's routines.
 - **Drawing in Fast RAM.** With ExpMem in Fast RAM, a frame drawn by bands draws its
-  run of lines, plots and vertical and horizontal lines (the 3D scene: one run of up to
-  about 400 ops after the HUD) into a screen in ExpMem by the CPU, and copies the run's
-  bands to the frame's screen (`SmFPre`, `SmFRun`). The run is taken when four times its
-  ops outweigh 9 a band copied and 15 more a band read first (`SM_FRB`, `SM_FRP`): its
-  bands that an op before it drew (the HUD's text, the scanner) are read from the
-  screen first, the others are cleared in Fast RAM and left out of the screen's clear.
+  runs of lines, plots, vertical and horizontal lines and glyphs (the HUD's text after
+  the shield gauge, the text and the 3D scene after the scanner: runs of up to about
+  400 ops between the game's calls) into a screen in ExpMem by the CPU, and copies each
+  run's bands to the frame's screen (`SmFPre`, `SmFRun`; up to `SM_FRN`, 4, runs a
+  frame). A run is taken when four times its ops outweigh 9 a band copied and 15 more a
+  band read first (`SM_FRB`, `SM_FRP`): its bands that an op before it drew (the gauge,
+  the scanner, a run before it) are read from the screen first, the others are cleared
+  in Fast RAM and left out of the screen's clear. The glyphs drawn in Chip RAM took a
+  read and a write a byte in each plane, about 25 raster lines a frame of the HUD's
+  text on the a1200-030; a glyph at an address outside the screen (`OPF_ABS`) ends a run.
   This is per plane: a band's plane is read only if it has pixels in the screen (the
   columns kept for the clears), and copied back only if the run drew in it (the colours'
   planes, `sv_fpl`) or it had pixels there; a plane neither drew in nor read is then
@@ -248,7 +252,10 @@ main loop's stack, the 3D code's copy and a screen in Fast RAM); without it, or 
   lines are the game's own routines, by $936. Measured on the a1200-030 (the `bench`
   build): 16000 bytes from Fast to Chip RAM 41 raster lines, 2000 pixels of lines in
   four planes 16 in Fast RAM (142 into Chip RAM by the CPU); a heavy frame's line blits
-  took about 0.7 raster lines a plane. The stock a1200 (no Fast RAM) draws as before.
+  took about 0.7 raster lines a plane. With the glyphs in runs and more runs than one
+  (the `timing6` build, ten windows of 700 fields each way, frames by their recording's
+  ops): 100-150 ops 88 raster lines a frame (before, 122), 200-250 ops 217 (247),
+  300-350 ops 261 (290). The stock a1200 (no Fast RAM) draws as before.
 - **The game's code in ExpMem.** The 3D code ($3f000-$45000) runs from its copy
   (above): from Chip RAM each instruction fetch waited for the chip bus. The copy
   reads and writes the game's data by the game's absolute addresses, so variables in
