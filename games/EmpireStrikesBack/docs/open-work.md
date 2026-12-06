@@ -15,10 +15,13 @@ Work is on the a1200-030 only until the game is correct and at 50 frames a secon
    ones, not the in-between frames' pairing; that is judged from `opseq` recordings
    and `film` (`development.md`). Fixed: the ground's dots (stale words), models drawn
    twice, the shots' lines (counted by object), faces turning into view, the space
-   stars (by index), the game over's text (recorded), an asteroid's lines drawing other edges, and the probots and walkers not
-   turning with the camera (the copy's self-modified calls, `internals.md`, "The
-   game's code in ExpMem"). Still to look at in play: near TIE fighters, faces
-   turning out of view (gone two frames early), a model whose object slot is reused.
+   stars (by index), the game over's text (recorded), an asteroid's lines drawing other
+   edges, the probots and walkers not turning with the camera (the copy's self-modified
+   calls, `internals.md`, "The game's code in ExpMem"), the asteroids and the scripted
+   flights keyed by their own object, the fireballs' lines by their fireball, and a
+   model replaced in its slot (`internals.md`, "Pairing"). Still to look at in play:
+   Vader's ship's flight at the TIE fighters' start (not reached here: keyed by its
+   site now), near TIE fighters, faces turning out of view (gone two frames early).
 2. Frame rate on the a1200-030. The 50.0 frames a second measured before were with the
    objects drawn by the wrong scene's routines; with them right and the pairing above,
    43.1 to 50.0 over twelve 100-field windows of wave play (46.7 on average). Single heavy ticks draw two frames.

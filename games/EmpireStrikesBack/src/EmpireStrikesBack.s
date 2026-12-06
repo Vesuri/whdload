@@ -393,7 +393,20 @@ _PL_Game	PL_START
 		IFD	SM_FRAIL
 		PL_W	$5db76,0		;SM_FRAIL: no shields, a hit ends the game
 		ENDC
+		IFD	SM_WAVE
+		PL_PSS	$44b5a,_SmWave,2	;SM_WAVE: the game starts at this wave
+		ENDC
 		PL_END
+
+		IFD	SM_WAVE
+; The wave select's pick (over bpl.s; moveq #1,d7; move.w d7,$74c.w): d7 as picked, the
+; wave SM_WAVE.
+_SmWave		tst.w	d7
+		bpl.s	.p
+		moveq	#1,d7
+.p		move.w	#SM_WAVE,$74c.w
+		rts
+		ENDC
 
 ; Every hit goes through $46256; its subq.w #1,d0 is the only shield loss.
 _PL_Shields	PL_START

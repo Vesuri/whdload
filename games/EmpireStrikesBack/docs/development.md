@@ -53,6 +53,7 @@ Shields trainer (any build). game.conf defines:
 | `timing` | colour clocks per op type and for the stages (`sv_tcost`, `sv_tcnt`: slot 0 SmPrep, 4 the whole frame in lines, 6 the band clears); a log of the last 256 ticks in ExpMem at `em_tring` (16 bytes each: the logic's lines, the frames and their lines, the wait for the queue, the ops, the field; `sv_tidx` the next entry) |
 | `direct` | every tick direct, hooks installed: the speed baseline for `sm`'s fields a tick |
 | `frail` | the release with no shields: the first hit ends the game (the game over's text) |
+| `wave6`, `timing6` | the release and `timing`, the game starting at wave 6 whatever is picked (`SM_WAVE`: more probots, walkers and TIE fighters) |
 | `nofast` | the release with the 3D code left in Chip RAM (`SmFast` skipped): an A/B for the copy |
 
 In the verify builds the cannons' crosshair words are recorded like any other (in the
