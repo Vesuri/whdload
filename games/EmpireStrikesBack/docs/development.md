@@ -30,7 +30,11 @@ matches; the slave has no relocations.
 play goes on to the waves' later phases), `frames` (fields between swaps, from a trace;
 the trace records no PCs on the 68030 and up, so use `sm` there), `cover`, `calls`,
 `incl`, `mem`, `hits`, `gdb` and `sm` (the enhanced framerate's statistics, SmV, read by
-the build's listing: `sm release`; also the fields a tick). The trigger is the
+the build's listing: `sm release`; also the fields a tick), `ops` and `opseq BUILD DIR K`
+(K consecutive ticks' recordings, paired, with the camera $780-$79f: what the in-between
+frames are drawn from), and `film N DIR` (N fields of sweep play, each field's displayed
+screen and copper list: what is shown, field by field). The checks below prove the exact
+and the band-drawn frames; the in-between frames' pairing is judged from these. The trigger is the
 joystick's fire button (`JOY1_FIRE_BUTTON`); a game starts from the wave select (state
 $0b, about 1.5 s with its countdown), firing at a planet: move the mouse at once (about
 6, -5 a field for 20 fields reaches wave 3).
@@ -47,10 +51,13 @@ icon does (`ENHANCED=0` leaves CUSTOM1 out). game.conf defines:
 | `name` | as `check`, booting into the name entry at the table's last rank (`SmNameTest`): no play reaches it reliably |
 | `timing` | colour clocks per op type and for the stages (`sv_tcost`, `sv_tcnt`: slot 0 SmPrep, 4 the whole frame in lines, 6 the band clears); a log of the last 256 ticks in ExpMem at `em_tring` (16 bytes each: the logic's lines, the frames and their lines, the wait for the queue, the ops, the field; `sv_tidx` the next entry) |
 | `direct` | every tick direct, hooks installed: the speed baseline for `sm`'s fields a tick |
+| `frail` | the release with no shields: the first hit ends the game (the game over's text) |
+| `nofast` | the release with the 3D code left in Chip RAM (`SmFast` skipped): an A/B for the copy |
 
 In the verify builds the cannons' crosshair words are recorded like any other (in the
 release they are read live), so a moving mouse does not show as a mismatch, and a site
-is recorded and then run with the interrupts off (INTENA): the VBL's input ($1890-$1a6a)
+is recorded and then run with the interrupts off (INTENA), and so is a site's replay
+from its words put back to their restore: the VBL's input ($1890-$1a6a)
 moves the crosshair, and between the record and the site's own read of it a moved
 crosshair drew the cannons a pixel apart (offset 6772, about once in 12000 exact frames
 on the a1200-030). The last mismatch's screens at `em_tick` and

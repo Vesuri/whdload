@@ -157,10 +157,22 @@ main loop's stack); without it, or on a 68000, nothing is patched.
   The cannons read the crosshair ($47db6, $47db8) as it is at the replay: they follow
   it at 50 frames a second, as the crosshair (a sprite) does.
 - **Pairing.** Ops are keyed by the object drawn and the place in its model's display
-  list (model lines, return $3fab6/$3fb34, object $752), by the lattice cell (the star
-  field, $5c3ba), else by the code address and its count in the tick; a hash table
-  pairs each with the previous tick's op of the same key. Pairs that moved more than 40
-  pixels (96 for keyed ones) are not interpolated.
+  list (model lines, return $3fab6/$3fb34, object $752), by the lattice cell (the
+  ground's dots, $5c3ba), by the star's index (space's stars, $45a66, d7), else by the
+  code address, the object $752 and their count in the tick (the shots' and the game
+  over's lines: one gone does not shift the others' keys); a hash table pairs each with
+  the previous tick's op of the same key and type (not colour: a face's shade changes),
+  ops of one key in order (each model is drawn twice). Lines that moved more than 1024
+  pixels, dots more than 96 (the ground's, space's) or 40 (others) are not interpolated.
+  A model's lines without a pair (a face turned into view), and those whose ends moved
+  more than 48 pixels off that (the place in its list drew another edge: an asteroid's
+  far side), move by the mean of its paired lines' ends (`SmObjOff`). A new op is cleared whole: the pairing compares all
+  four words, and plots and horizontal lines set fewer (their stale words left the
+  ground's dots unpaired).
+- **The hit flash.** $40ac4, from the swap, runs while the tick still records: at the
+  game over ($73e) it draws the text ($5ca40, lines), which as drawn after the
+  recording went into one of the game's screens only (flickering, and left behind in
+  the bands).
 - **Presenting.** At the swap the recording is drawn at 1/3 and 2/3 of the way from the
   previous one, then exactly. The exact frame goes into the game's back screen
   ($70000/$78000), as the game would have drawn it, and the game's screens are left as
@@ -212,7 +224,17 @@ main loop's stack); without it, or on a 68000, nothing is patched.
   in the copy: the slave's hooks go on into the copy, `SmJF`), $44888 a string, and
   $40658 a countdown the game writes by its address, now read by it ($40658 above).
   The ops' keys take the game's addresses (`SmUnF`: the model lines' returns $3fab6,
-  $3fb34).
+  $3fb34). The game also rewrites three calls in the range by the scene (`move.l
+  #routine` into the operand: the jsr at $41672, $3f7b6 or $34f0; the jsr at $4411c,
+  $44380 or $443c6; the jmp at $443ba, $4457c or $443c6; from $2948-$295c, $324e,
+  $326e and $4921a-$4922e): those eight writes also write the copy, relocated, and
+  flush the caches (`SmW`). Before, the copy kept the routines of the scene it was
+  copied in, and the probots and walkers did not turn with the camera: over turning
+  ticks their move was a median 0.06 of the ground's dots nearby, with the copy left
+  out 0.74, now 1.17 (`tools/esb.py opseq` recordings: each object's lines against the
+  ground's dots within 60 pixels, in ticks where the dots moved 5 or more; 22 to 157
+  samples). A scan of every
+  absolute write into executed code in the range found only these.
 - **Glyphs.** The HUD's glyphs are replayed by the slave's own routine: the font at
   $5c658, each plane set or cleared by the colour's bit, as the opcodes $5c56a copies
   from $43a8c do, without copying them or flushing the caches. After the exact frame the
@@ -299,6 +321,14 @@ exact frames, the `verify` build on the a1200-040 all 4037 exact and 6418 drawn 
 bands; the release build on the a1200-030 49.1 to 50.0 frames a second over eight
 windows. A `timing` window there of about 40 lines a frame: the clear 51 lines, a
 glyph 0.23 (queued; drawn during the blits), a frame 174 lines.
+
+Those measurements since the 3D code moved to ExpMem had the objects drawn by the copy's
+stale routines (`SmW`, above). With the copy's calls kept and the pairing's fixes, the
+release build on the a1200-030 over twelve 100-field windows of wave play: 43.1 to 50.0
+frames a second (46.7 on average), 2.94 to 3.08 fields a tick, none direct. The `check`
+build on the a1200-030 matched all 14871 exact frames over two runs, the `verify` build
+there all 2098 exact frames and all 3490 drawn by bands (a site's replay now holds the
+interrupts too, `development.md`: one frame by bands had differed at the cannons before).
 
 Direct mode on the stock a1200 (six windows of 150 fields of wave play each, release
 build, `fields` and `sv_all` from `sm`): the game takes 3.26 fields a tick and shows 23.5

@@ -381,4 +381,7 @@ _PL_Game	PL_START
 		IFD	VERIFY
 		PL_NOP	$462b0,2		;VERIFY: hits cost no shield
 		ENDC
+		IFD	SM_FRAIL
+		PL_W	$5db76,0		;SM_FRAIL: no shields, a hit ends the game
+		ENDC
 		PL_END

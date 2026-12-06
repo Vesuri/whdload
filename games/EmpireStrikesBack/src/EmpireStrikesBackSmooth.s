@@ -35,14 +35,18 @@ SM_OPS		= 1536			; ops per recording
 SM_OPSZ		= 16
 SM_HASH		= 2048			; hash table entries (a power of two)
 SM_T		= 40			; farther than this (pixels) is not interpolated
-SM_TID		= 96			; the same for keyed ops (objects, stars)
+SM_TID		= 96			; the same for keyed ops (the ground's dots)
+SM_TL		= 1024			; the same for lines
+SM_OOFF		= 64			; models moved a tick (SmObjOff)
+SM_TDEV		= 48			; a model's line moved more off its model's move
+					; than this takes the model's move (SmObjOff)
 SM_N		= 3			; fields a tick
 SM_MARGIN	= 12			; raster lines added to the last frame's time
 SM_LATE		= 128			; more of the recent ticks late than this (of 256, about
 					; the last 16 ticks): direct
 SM_GO		= 4			; quarters of the tick's fields a smooth tick must fit in
 SM_HOLD		= 50			; direct ticks at least, before trying again
-SM_KEYS		= 16			; code addresses counted a tick (SmSeq)
+SM_KEYS		= 64			; code addresses (by object) counted a tick (SmSeq)
 SM_X0		= $60000		; the screens for in-between frames: each in one 64 KB
 SM_X1		= $67d00		; bank, as the line drawer's address (low word) needs
 SM_STKSZ	= 4096			; the main loop's stack (from $70000), in ExpMem
@@ -110,6 +114,7 @@ SM_EXPMEM	= (em_cmp+$fff)&-$1000
 ;          (SM_CWORDS): SM_CALLSZ slots
 OPF_ID		= 7			; the key names the thing drawn (SM_TID)
 OPF_ABS		= 6			; GLYPH: an address, not a screen offset
+OPF_USED	= 5			; SmPair: the previous recording's op is paired
 OP_TYPE		= $1f
 OP_LINE		= 1
 OP_VLINE	= 2
@@ -217,6 +222,8 @@ sv_dq		rs.l	2*SM_DQ		;  each one's scratch and op
 sv_dqgo		rs.b	1		; SmDq1: drawing one during a line's blit
 sv_ovl		rs.b	1		; ExpMem is Fast RAM: SmDq1 and SmBClr's blits
 sv_crun		rs.l	2*4*13		; SmBClr: the runs to clear (four planes, 13 each)
+sv_ooff		rs.w	2*SM_OOFF	; SmObjOff: models' moves (x, y), for their lines
+sv_otmp		rs.w	4		; not paired; SmPrep: such a line's previous ends
 sv_SIZE		rs.b	0
 
 ;----------------------------------------------------------------------------
@@ -265,6 +272,9 @@ SmFast		movem.l	d0-d2/a0-a2,-(sp)
 		lea	SmV(pc),a2
 		move.l	sv_mem(a2),d0
 		beq.b	.x
+	IFD	SM_NOFAST
+		bra.b	.x			; (a test build: the code stays in Chip RAM)
+	ENDC
 		add.l	#em_fast,d0
 		move.l	d0,a1
 		lea	SM_FAST0,a0
@@ -346,6 +356,40 @@ SmUnF		move.l	d0,-(sp)
 		move.l	d0,d1
 .x		move.l	(sp)+,d0
 		rts
+
+; The game picks routines by rewriting three of its calls in the copied code (move.l
+; #routine, the operand): the jsr at $41672 ($3f7b6 or $34f0), the jsr at $4411c ($44380
+; or $443c6) and the jmp at $443ba ($4457c or $443c6), by the scene. The writes go to
+; the game's code; these write the copy's too (relocated), else the copy goes on calling
+; the routines of the scene it was copied in (the objects not turned with the camera).
+SmW		MACRO				; \1: the routine, \2: the operand
+		movem.l	d0-d1/a0-a1,-(sp)
+		move.l	SmV+sv_fd(pc),d0
+		beq.b	.n\@
+		movea.l	d0,a0
+		adda.l	#\2,a0
+	IFGE	\1-SM_FAST0
+	IFLT	\1-SM_FAST1
+		add.l	#\1,d0			; (in the copy: the copy's)
+		move.l	d0,(a0)
+	ELSE
+		move.l	#\1,(a0)
+	ENDC
+	ELSE
+		move.l	#\1,(a0)
+	ENDC
+		move.l	_resload(pc),a0
+		jsr	resload_FlushCache(a0)
+.n\@		movem.l	(sp)+,d0-d1/a0-a1
+		move.l	#\1,\2		; the original (its flags)
+		rts
+		ENDM
+SmW0		SmW	$4457c,$443bc		; $2948
+SmW1		SmW	$44380,$4411e		; $2952, $4922e
+SmW2		SmW	$3f7b6,$41674		; $295c, $4921a
+SmW3		SmW	$34f0,$41674		; $324e
+SmW4		SmW	$443c6,$4411e		; $326e
+SmW5		SmW	$443c6,$443bc		; $49224
 
 ; $40658 (copied, SmFast): move.w $40706(pc),d0; beq.w $406f8, a countdown that $40662
 ; and others write by its address: read by its address, as in the copy the PC-relative
@@ -511,9 +555,10 @@ SmNew		move.l	a1,-(sp)
 		move.l	sv_ptr(a1),a0
 		cmpa.l	sv_end(a1),a0
 		bhs.b	.full
-		clr.l	(a0)
-		move.w	#-1,14(a0)
-		lea	SM_OPSZ(a0),a0
+		clr.l	(a0)+		; all of it: SmPair compares the four words, and
+		clr.l	(a0)+		; plots and horizontal lines set fewer
+		clr.l	(a0)+
+		move.l	#$ffff,(a0)+	; no pair
 		move.l	a0,sv_ptr(a1)
 		lea	-SM_OPSZ(a0),a0
 		move.l	(sp)+,a1
@@ -526,6 +571,11 @@ SmNew		move.l	a1,-(sp)
 ; d1.l: a code address -> d1.l: a key, the address and how many ops it recorded before
 ; this tick (so each is unique). d0/a1 trashed.
 SmSeq		bsr	SmUnF
+		move.l	$752.w,d0		; and the object being drawn (the shots' and
+		and.l	#$3fff,d0		; explosions' lines): counted by object, so
+		ror.l	#8,d0			; one gone does not shift the others' keys
+		ror.l	#6,d0
+		eor.l	d0,d1
 		lea	SmV+sv_nkeys(pc),a1
 		move.w	(a1)+,d0		; a1: sv_keys
 		bra.b	.in
@@ -624,7 +674,7 @@ SmVline		SmRec	.run
 SmPlot		SmRec	.run
 		movem.l	d0-d2/a0-a1,-(sp)	; the return at 20(sp)
 		bsr	SmNew
-		beq.b	.x
+		beq.w	.x
 		move.b	#OP_PLOT,(a0)
 		move.b	$947.w,1(a0)
 		move.w	2(sp),6(a0)		; d0
@@ -633,7 +683,14 @@ SmPlot		SmRec	.run
 		bsr	SmUnF
 		cmp.l	#$5c3ba,d1
 		beq.b	.star
+		cmp.l	#$45a66,d1		; space's stars ($45a20): by their index d7
+		beq.b	.sky			; (clipped ones are not drawn)
 		bsr	SmSeq
+		move.l	d1,2(a0)
+		bra.w	.x
+.sky		bset	#OPF_ID,(a0)
+		lsl.l	#8,d1
+		move.b	d7,d1
 		move.l	d1,2(a0)
 		bra.b	.x
 .star		bset	#OPF_ID,(a0)		; $5c386 and $5c3a2 pushed the loops' d0-d2/d4
@@ -1079,7 +1136,9 @@ SmSwap		movem.l	d0-d7/a0-a6,-(sp)
 .sx		movem.l	(sp)+,d0/a3
 		rts
 
-.present	clr.b	sv_rec(a3)
+.present	jsr	$40ac4			; the hit flash, as the swap does: recorded
+		lea	SmV(pc),a3		; (at the game over it draws the text,
+		clr.b	sv_rec(a3)		; $5ca40; it can change a3)
 	IFD	SM_TIMING
 		bsr	SmNow
 		sub.l	sv_tk0(a3),d0
@@ -1109,8 +1168,6 @@ SmSwap		movem.l	d0-d7/a0-a6,-(sp)
 .tl
 	ENDC
 		addq.l	#1,sv_ticks(a3)
-		jsr	$40ac4			; the hit flash, as the swap does (it can
-		lea	SmV(pc),a3		; change a3)
 		addq.w	#1,$1884.w		; the frames counted
 		move.l	sv_ptr(a3),d0		; statistics
 		sub.l	sv_cur(a3),d0
@@ -1522,7 +1579,8 @@ SmH		MACRO
 
 ; a3: SmV. Pairs each line and plot of the current recording with the op of the same
 ; name in the previous one (its hash table), unless it moved too far.
-SmPair		move.l	sv_cur(a3),a0
+SmPair		move.l	d7,-(sp)
+		move.l	sv_cur(a3),a0
 		move.l	sv_ptr(a3),a2
 		moveq	#0,d5			; paired
 		moveq	#0,d6			; not
@@ -1541,9 +1599,10 @@ SmPair		move.l	sv_cur(a3),a0
 		bhi.w	.next
 		move.l	2(a0),d0
 		SmH	d1
-		moveq	#0,d1
-		move.w	(a5,d0.w),d1		; index + 1
-.chain		beq.b	.none
+		moveq	#-1,d7			; the earliest unused one near enough: ops of
+		moveq	#0,d1			; the same key pair in order (a model drawn
+		move.w	(a5,d0.w),d1		; twice), index + 1 (the chain: latest first)
+.chain		beq.b	.end
 		subq.w	#1,d1
 		move.l	d1,d2
 		lsl.l	#4,d2
@@ -1551,20 +1610,50 @@ SmPair		move.l	sv_cur(a3),a0
 		move.l	2(a1),d0
 		cmp.l	2(a0),d0
 		bne.b	.n
-		move.w	(a1),d0
-		cmp.w	(a0),d0
-		beq.b	.hit
+		move.b	(a1),d0			; the type (the colour can change: a face's
+		cmp.b	(a0),d0			; shade; a used one is marked: not the same)
+		bne.b	.n
+		bsr.b	.near
+		bne.b	.n
+		move.w	d1,d7
 .n		add.w	d1,d1
 		move.w	(a6,d1.w),d1
 		bra.b	.chain
-.hit		moveq	#SM_T,d3		; how far it may have moved
+.end		tst.w	d7
+		bmi.b	.none
+		move.w	d7,14(a0)
+		moveq	#0,d2
+		move.w	d7,d2
+		lsl.l	#4,d2
+		bset	#OPF_USED,(a4,d2.l)
+		addq.l	#1,d5
+		bra.b	.next
+.none		addq.l	#1,d6
+.next		lea	SM_OPSZ(a0),a0
+		bra.w	.loop
+.call		lea	SM_CALLSZ*SM_OPSZ(a0),a0
+		bra.w	.loop
+.done		move.l	d5,sv_paired(a3)
+		move.l	d6,sv_unpaired(a3)
+		tst.b	sv_ok(a3)
+		beq.b	.x
+		bsr.w	SmObjOff
+.x		move.l	(sp)+,d7
+		rts
+; a0: the op, a1: the previous one -> Z set if each word moved no more than allowed
+.near		move.w	#SM_TL,d3		; how far it may have moved: lines (named by
+		moveq	#OP_TYPE,d0		; their object, a near one's ends move far)
+		and.b	(a0),d0
+		cmp.b	#OP_LINE,d0
+		beq.b	.t
+		moveq	#SM_T,d3
 		btst	#OPF_ID,(a0)
 		beq.b	.t
 		moveq	#SM_TID,d3
-.t		moveq	#4-1,d4
-		addq.l	#6,a1
-		move.l	a0,d2
+.t		movem.l	a0-a1,-(sp)
 		addq.l	#6,a0
+		addq.l	#6,a1
+		moveq	#4-1,d4
 .c		move.w	(a0)+,d0
 		sub.w	(a1)+,d0
 		bvs.b	.far
@@ -1573,18 +1662,129 @@ SmPair		move.l	sv_cur(a3),a0
 .p		cmp.w	d3,d0
 		bgt.b	.far
 		dbf	d4,.c
-		move.l	d2,a0
-		move.w	d1,14(a0)
-		addq.l	#1,d5
-		bra.b	.next
-.far		move.l	d2,a0
-.none		addq.l	#1,d6
-.next		lea	SM_OPSZ(a0),a0
-		bra.w	.loop
-.call		lea	SM_CALLSZ*SM_OPSZ(a0),a0
-		bra.w	.loop
-.done		move.l	d5,sv_paired(a3)
-		move.l	d6,sv_unpaired(a3)
+		movem.l	(sp)+,a0-a1
+		moveq	#0,d0
+		rts
+.far		movem.l	(sp)+,a0-a1
+		moveq	#1,d0
+		rts
+
+; a3: SmV. A model's lines not paired (a face turned into view) move with the model:
+; by the mean move of its paired lines' ends, entry n of sv_ooff (pair -2-n). A model
+; is a run of its object's lines. d0-d6/a0-a2/a4-a5 trashed.
+SmObjOff	move.l	sv_cur(a3),a0
+		move.l	sv_prev(a3),a4
+		lea	sv_ooff(a3),a5
+		moveq	#0,d6			; entries used
+.l		cmp.l	sv_ptr(a3),a0
+		bhs.w	.x
+		move.b	(a0),d0
+		and.b	#1<<OPF_ID|OP_TYPE,d0
+		cmp.b	#1<<OPF_ID|OP_LINE,d0
+		beq.b	.st
+		moveq	#OP_TYPE,d0
+		and.b	(a0),d0
+		lea	SM_OPSZ(a0),a0
+		cmp.b	#OP_CALL,d0
+		bne.b	.l
+		lea	(SM_CALLSZ-1)*SM_OPSZ(a0),a0
+		bra.b	.l
+.st		move.l	a0,a1			; the run, a0 to a1
+		moveq	#0,d2			; its paired ends' moves, x
+		moveq	#0,d3			; y
+		moveq	#0,d4			; the ends
+		moveq	#0,d5			; lines not paired
+.r		cmp.l	sv_ptr(a3),a1
+		bhs.b	.re
+		move.b	(a1),d0
+		and.b	#1<<OPF_ID|OP_TYPE,d0
+		cmp.b	#1<<OPF_ID|OP_LINE,d0
+		bne.b	.re
+		move.w	2(a1),d0		; the object (the key's bits 17-31)
+		move.w	2(a0),d1
+		eor.w	d1,d0
+		and.w	#$fffe,d0
+		bne.b	.re
+		moveq	#0,d1
+		move.w	14(a1),d1
+		bmi.b	.ru
+		lsl.l	#4,d1
+		lea	6(a4,d1.l),a2
+		moveq	#2-1,d1
+.e		move.w	6(a1),d0
+		sub.w	(a2)+,d0
+		ext.l	d0
+		add.l	d0,d2
+		move.w	8(a1),d0
+		sub.w	(a2)+,d0
+		ext.l	d0
+		add.l	d0,d3
+		addq.l	#4,a1			; (the other end)
+		dbf	d1,.e
+		subq.l	#8,a1
+		addq.w	#2,d4
+		bra.b	.rn
+.ru		addq.w	#1,d5
+.rn		lea	SM_OPSZ(a1),a1
+		bra.b	.r
+.re		tst.w	d4
+		beq.b	.nx
+		cmp.w	#SM_OOFF,d6
+		bhs.b	.nx
+		divs	d4,d2			; (each end moved SM_TL at most: fits)
+		divs	d4,d3
+		move.w	d6,d0
+		lsl.w	#2,d0
+		move.w	d2,(a5,d0.w)
+		move.w	d3,2(a5,d0.w)
+		moveq	#-2,d1
+		sub.w	d6,d1
+		moveq	#0,d5			; lines given the model's move
+.m		move.w	14(a0),d0
+		bmi.b	.mu
+		bsr.b	.dev			; paired: unless far off the model's move
+		bls.b	.mn			; (the place in the list drew another edge)
+.mu		move.w	d1,14(a0)
+		moveq	#1,d5
+.mn		lea	SM_OPSZ(a0),a0
+		cmp.l	a1,a0
+		blo.b	.m
+		add.w	d5,d6
+.nx		move.l	a1,a0
+		bra.w	.l
+.x		rts
+; d0.w: a0's pair, d2/d3: the model's move -> LS if each end's move is within SM_TDEV
+; of it. d0/d4/a2 trashed.
+.dev		movem.l	d1/d5,-(sp)
+		ext.l	d0
+		lsl.l	#4,d0
+		lea	6(a4,d0.l),a2
+		moveq	#2-1,d5
+.dl		move.w	6(a0),d0
+		sub.w	(a2)+,d0
+		sub.w	d2,d0
+		bpl.b	.d1
+		neg.w	d0
+.d1		cmp.w	#SM_TDEV,d0
+		bhi.b	.dx
+		move.w	8(a0),d0
+		sub.w	(a2)+,d0
+		sub.w	d3,d0
+		bpl.b	.d2
+		neg.w	d0
+.d2		cmp.w	#SM_TDEV,d0
+		bhi.b	.dx
+		addq.l	#4,a0
+		dbf	d5,.dl
+		subq.l	#8,a0
+		movem.l	(sp)+,d1/d5
+		moveq	#0,d0			; LS
+		rts
+.dx		tst.w	d5			; (a0 back: 4 if the second end)
+		bne.b	.d3
+		subq.l	#4,a0
+.d3		movem.l	(sp)+,d1/d5
+		moveq	#1,d0			; HI
 		rts
 
 ; a3: SmV. The current recording's hash table, for the next tick's pairing.
@@ -1853,6 +2053,10 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		addq.l	#8,a0			; values now kept)
 		lea	72(a5),a1
 		lea	sv_cws(a3),a4
+	IFD	VERIFY
+		move.w	$dff01c,-(sp)		; no interrupts from the words put back to
+		move.w	#$7fff,$dff09a		; their restore (as SmCall: the VBL moves
+	ENDC					; the crosshair)
 .cw		move.l	(a0)+,d0
 		beq.b	.cg
 		bmi.b	.cw
@@ -1873,7 +2077,13 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		move.l	d0,a2
 		move.w	(a4)+,(a2)
 		bra.b	.cb
-.cx		rts
+.cx
+	IFD	VERIFY
+		move.w	(sp)+,d0
+		or.w	#$8000,d0
+		move.w	d0,$dff09a
+	ENDC
+		rts
 .cs		move.l	sv_jmp(a3),-(sp)	; the site, back after its rts
 		movem.l	sv_regs(a3),d0-d7/a0-a6
 		rts				; into its trampoline
@@ -2867,11 +3077,30 @@ SmPrep		lea	sv_nsig(a3),a2
 		bne.b	.cz
 		moveq	#0,d4
 		move.w	14(a5),d4
-		bmi.b	.cz
-		lsl.l	#4,d4
+		bpl.b	.cp
+		addq.w	#1,d4			; -1: not paired
+		beq.b	.cz
+		not.w	d4			; -2-n: its model's move, sv_ooff's n
+		lsl.w	#2,d4
+		lea	sv_ooff(a3),a0
+		add.w	d4,a0
+		move.w	(a0)+,d4
+		move.w	(a0),d5
+		lea	sv_otmp(a3),a0
+		move.w	d0,(a0)
+		sub.w	d4,(a0)+
+		move.w	d1,(a0)
+		sub.w	d5,(a0)+
+		move.w	d2,(a0)
+		sub.w	d4,(a0)+
+		move.w	d3,(a0)
+		sub.w	d5,(a0)
+		subq.l	#6,a0
+		bra.b	.cf
+.cp		lsl.l	#4,d4
 		move.l	sv_prev(a3),a0
 		lea	6(a0,d4.l),a0
-		move.w	sv_f(a3),d5
+.cf		move.w	sv_f(a3),d5
 		bsr.w	.lerp
 		exg	d0,d1
 		bsr.w	.lerp
@@ -3207,6 +3436,14 @@ _PL_Smooth	PL_START
 		PL_P	$1ed0,SmC11		; lea $1cb0.w,a4; move.w #7920,d5
 		PL_P	$44ccc,SmC12		; lea $40904,a1
 		PL_PSS	$40658,SmCount,2	; move.w $40706(pc),d0; beq.w $406f8 (SmFast)
+		PL_PSS	$2948,SmW0,4		; move.l #$4457c,$443bc (SmW)
+		PL_PSS	$2952,SmW1,4		; move.l #$44380,$4411e
+		PL_PSS	$295c,SmW2,4		; move.l #$3f7b6,$41674
+		PL_PSS	$324e,SmW3,4		; move.l #$34f0,$41674
+		PL_PSS	$326e,SmW4,4		; move.l #$443c6,$4411e
+		PL_PSS	$4921a,SmW2,4		; move.l #$3f7b6,$41674
+		PL_PSS	$49224,SmW5,4		; move.l #$443c6,$443bc
+		PL_PSS	$4922e,SmW1,4		; move.l #$44380,$4411e
 		PL_P	$49af0,SmC13		; movea.l $936.w,a0; adda.w #8232,a0
 	IFD	SM_NAMETEST
 		PL_P	$2250,SmNameTest	; move.w #14,$73a.w (the boot's roster)
