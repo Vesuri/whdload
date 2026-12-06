@@ -66,7 +66,11 @@ and the few that took two now take three.
 | $53864 | `PL_PSS FixAudioD0,2` over `move.w #$200,d0; dbf d0,*` | 11 to 12 lines |
 | $3f63e, $3f690 | `PL_PSS FixFadeStep,4` over `move.w #$800,d2; subi.w #1,d2; bne` | the pause fade's steps: 86 to 87 lines |
 
-The patches from $1806 on are `src/EmpireStrikesBackFixes.s`, always on. With CUSTOM1
+The patches from $1806 on are `src/EmpireStrikesBackFixes.s`, always on. CUSTOM2 (Unlimited
+Shields, named as in the Star Wars slave) adds `_PL_Shields`: `PL_NOP $462b0,2` over the
+`subq.w #1,d0` of the hit routine $46256. Every hit (the callers at $27fe, $42d56, $42e2c,
+$44428, $445e8) goes through it, and it is the only write that lowers the shields $74a
+(the wave start sets them to 5 at $5db74); with no shields left a hit ends the game. With CUSTOM1
 on a 68020 or better (and the optional ExpMem) `_PL_Smooth` adds the enhanced
 framerate's (below, `src/EmpireStrikesBackSmooth.s`):
 

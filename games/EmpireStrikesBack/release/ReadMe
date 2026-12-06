@@ -31,6 +31,7 @@ VERSION 2.0b: (27-Nov-2026) done by Vesuri
   (68020 or better, +88k other memory; slower machines draw as before)
 - Lines, digits and colours no longer go wrong on fast CPUs
 - Sound effects and the pause fade work on fast CPUs
+- Unlimited Shields trainer (CUSTOM2)
 
 Greetings to Jan and Christian for the originals, Christian again for the
 superb icon, Wepl for WHDLoad, all Action members, my testing crew and the

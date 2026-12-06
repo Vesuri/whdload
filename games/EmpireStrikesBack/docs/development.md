@@ -42,7 +42,8 @@ $0b, about 1.5 s with its countdown), firing at a planet: move the mouse at once
 ## Enhanced framerate builds
 
 `make run` on a 68020 or better setup passes `CACHE` and `CUSTOM1=1`, as the installed
-icon does (`ENHANCED=0` leaves CUSTOM1 out). game.conf defines:
+icon does (`ENHANCED=0` leaves CUSTOM1 out). `WHD_ARGS='CUSTOM1=1 CUSTOM2=1'` adds the Unlimited
+Shields trainer (any build). game.conf defines:
 
 | BUILD | What |
 |---|---|

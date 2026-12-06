@@ -47,7 +47,8 @@ _info		dc.b	"Installed by Codetapper/Action!",10
 		dc.b	"Version 2.0b (27.11.2026)",-1
 		dc.b	"Thanks to Jan Vieten and Christian Sauer",10
 		dc.b	"for sending the originals!",0
-_config		dc.b	"C1:B:Enhanced framerate;",0
+_config		dc.b	"C1:B:Enhanced framerate;"
+		dc.b	"C2:B:Unlimited Shields;",0
 		dc.b	"$VER: EmpireStrikesBack.Slave 2.0b (27.11.2026)",0
 _HighsName	dc.b	"EmpireStrikesBack.highs",0
 _Version	dc.b	1			;1: game at $dc00, 2: at $c800
@@ -113,7 +114,13 @@ _Start						;A0 = resident loader
 		suba.l	a1,a1
 		move.l	_resload(pc),a2
 		jsr	resload_Patch(a2)
-		move.l	_Custom1(pc),d0		;Enhanced framerate: a 68020 or better
+		move.l	_Custom2(pc),d0		;Unlimited Shields
+		beq.s	.Shields
+		lea	_PL_Shields(pc),a0
+		suba.l	a1,a1
+		move.l	_resload(pc),a2
+		jsr	resload_Patch(a2)
+.Shields	move.l	_Custom1(pc),d0		;Enhanced framerate: a 68020 or better
 		beq.s	.Go
 		move.l	_AttnFlags(pc),d0
 		btst	#AFB_68020,d0
@@ -327,6 +334,8 @@ _Tags		dc.l	WHDLTAG_BUTTONWAIT_GET
 _ButtonWait	dc.l	0
 		dc.l	WHDLTAG_CUSTOM1_GET
 _Custom1	dc.l	0
+		dc.l	WHDLTAG_CUSTOM2_GET
+_Custom2	dc.l	0
 		dc.l	WHDLTAG_ATTNFLAGS_GET
 _AttnFlags	dc.l	0
 		dc.l	TAG_DONE
@@ -384,4 +393,9 @@ _PL_Game	PL_START
 		IFD	SM_FRAIL
 		PL_W	$5db76,0		;SM_FRAIL: no shields, a hit ends the game
 		ENDC
+		PL_END
+
+; Every hit goes through $46256; its subq.w #1,d0 is the only shield loss.
+_PL_Shields	PL_START
+		PL_NOP	$462b0,2		;Unlimited Shields: hits cost no shield
 		PL_END
