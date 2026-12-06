@@ -25,12 +25,13 @@ Work is on the a1200-030 only until the game is correct and at 50 frames a secon
 2. Frame rate on the a1200-030. The 50.0 frames a second measured before were with the
    objects drawn by the wrong scene's routines; with them right and the pairing above,
    43.1 to 50.0 over twelve 100-field windows of wave play (46.7 on average). Single heavy ticks draw two frames.
-   A frame's largest costs: the line blits, the clear (about 40-50 lines; a recorded
-   frame's pixels leave almost no band empty, so clearing by columns would save under
-   5%), the sites (the cannons are four blits the CPU waits for). Next levers: the line
-   drawer's zero planes by pixels (0.85 a line against the columns' 1.2, simulated),
-   and more of the game's code in ExpMem ($45000-$4a000, $5b000-$5e000: their
-   PC-relative references and self-modified code checked as in `internals.md`).
+   The 3D scene is now drawn by the CPU in Fast RAM (`internals.md`, "Drawing in Fast
+   RAM"): at wave 6 45.7 to 49.7. Heavy ticks (about 460 ops) still draw one or two
+   frames: the logic takes 400 to 440 lines, a frame 360 to 410 (the run's band copies
+   to Chip RAM, 3.3 lines a band, the sites, SmPrep). Next levers: copy only the planes
+   with pixels in either screen, a profile of the logic (the recording's hooks, the
+   game's code still in Chip RAM: $45000-$4a000, $5b000-$5e000, their PC-relative
+   references and self-modified code checked as in `internals.md`).
 3. The stock a1200 (no Fast RAM: the glyph queue and the shared clear off) is not yet
    measured against the build before in the same phase of play (`internals.md`,
    "Bands"; the ungated build was slower there). After the a1200-030.

@@ -60,6 +60,8 @@ SM_TIMING	= 1			; (the costs by op type, sv_tcost)
 SM_BANDS	= 25			; the screen's bands of 8 rows (SmRender)
 SM_CWORDS	= 4			; words a site's CALL op records (+72)
 SM_DQ		= 32			; glyph runs queued for the lines' blits (SmDq1)
+SM_FRB		= 9			; SmFPre: a run's cost a band copied, against
+SM_FRP		= 15			; four lines (and a band read first)
 SM_CK		= 16			; blocks of 32 bytes a blit of the band clear (SmBClr)
 SM_FAST0	= $3f000		; the game's code run from ExpMem (SmFast): the 3D
 SM_FAST1	= $45000		; models, the line drawer, the plots
@@ -86,7 +88,8 @@ em_wcol		= em_stk		; each screen's columns with pixels (SM_WCOL bytes:
 SM_WCOL		= 4*SM_BANDS*4		; by plane, by band, a bit a column of SM_COLW pixels)
 SM_COLW		= 10
 em_xcol		= em_wcol+4*SM_WCOL	; a byte a pixel column: its column (x / SM_COLW)
-em_fast	= em_xcol+320		; the game's code SM_FAST0 to SM_FAST1, run from here
+em_fb		= em_xcol+320		; SmFRun: a screen in Fast RAM (32000 bytes)
+em_fast	= em_fb+32000		; the game's code SM_FAST0 to SM_FAST1, run from here
 em_cmp		= em_fast+SM_FAST1-SM_FAST0 ; VERIFY: a screen to compare with (SmPCheck),
 em_tick		= em_cmp+32000		; the screen as the tick drew it (SmCheck), and
 em_rep		= em_tick+32000		; as replayed, when they differed
@@ -230,6 +233,14 @@ sv_obox		rs.w	8		; SmObjOff: a model's ends' box, now and before
 sv_obj		rs.l	1		; the object drawn when not $752 (SmObjC; 0: $752)
 sv_fbo		rs.l	1		; SmLine: the fireball whose lines are counted,
 		rs.w	1		;  and its count
+sv_fr0		rs.l	1		; SmFPre: the run drawn in Fast RAM (0: none),
+sv_fr1		rs.l	1		;  the op after it,
+sv_fc		rs.l	1		;  its bands to draw,
+sv_fp		rs.l	1		;  and those the ops before it draw
+sv_fm		rs.b	1		; SmFRun: drawing into Fast RAM (SmLineF)
+	IFD	SM_BENCH
+sv_bench	rs.l	8		; SM_BENCH: lines each test took (SmBench)
+	ENDC
 sv_SIZE		rs.b	0
 
 ;----------------------------------------------------------------------------
@@ -417,6 +428,14 @@ SmTick		movem.l	d0-d2/a0-a1,-(sp)
 		move.w	_FixFields(pc),sv_f0+2(a1)
 .c		addq.l	#1,sv_all(a1)
 		clr.b	sv_rec(a1)
+	IFD	SM_BENCH
+		cmp.l	#200,sv_all(a1)
+		bne.b	.nb
+		movem.l	d0-d7/a0-a6,-(sp)
+		bsr	SmBench
+		movem.l	(sp)+,d0-d7/a0-a6
+.nb
+	ENDC
 	IFD	SM_DIRECT			; (the baseline: every tick direct)
 		st	sv_direct(a1)
 		move.w	#SM_HOLD,sv_hold(a1)
@@ -1614,6 +1633,88 @@ SmLine0		move.l	d1,-(sp)
 		move.l	(sp)+,d1
 		rts
 
+	IFD	SM_BENCH
+; Timings once (the 200th tick, before a frame of it): a1 SmV. Into sv_bench, lines:
+; 0 16000 bytes Fast to Chip ($60000), 1 Chip to Fast, 2 Fast cleared, 3 2000 pixels
+; of lines in Fast (four planes, bset/bclr each), 4 the same into Chip, 5 Chip cleared
+; by the CPU
+SmBench		move.l	a1,a3
+		move.l	sv_mem(a3),a5
+		add.l	#em_scr,a5		; (free before a frame)
+		lea	sv_bench(a3),a6
+		bsr	SmNow
+		move.l	d0,d7
+		move.l	a5,a0
+		lea	$60000,a1
+		move.w	#16000/32-1,d1
+.t0		REPT	8
+		move.l	(a0)+,(a1)+
+		ENDR
+		dbf	d1,.t0
+		bsr.w	.lap
+		move.l	a5,a1
+		lea	$60000,a0
+		move.w	#16000/32-1,d1
+.t1		REPT	8
+		move.l	(a0)+,(a1)+
+		ENDR
+		dbf	d1,.t1
+		bsr.w	.lap
+		move.l	a5,a0
+		moveq	#0,d0
+		move.w	#16000/32-1,d1
+.t2		REPT	8
+		move.l	d0,(a0)+
+		ENDR
+		dbf	d1,.t2
+		bsr.w	.lap
+		move.l	a5,a0
+		bsr.w	.lines
+		bsr.w	.lap
+		lea	$60000,a0
+		bsr.w	.lines
+		bsr.w	.lap
+		lea	$60000,a0
+		moveq	#0,d0
+		move.w	#16000/32-1,d1
+.t5		REPT	8
+		move.l	d0,(a0)+
+		ENDR
+		dbf	d1,.t5
+		bsr.w	.lap
+		rts
+.lap		bsr	SmNow
+		move.l	d0,d1
+		sub.l	d7,d1
+		move.l	d1,(a6)+
+		bsr	SmNow			; (SmNow itself not counted)
+		move.l	d0,d7
+		rts
+; 50 lines of 40 pixels (dx 40, dy 25) in planes of 4000 bytes at a0: a Bresenham
+; step a pixel, the colour's planes set, the others cleared
+.lines		moveq	#50-1,d6
+.ln		move.l	a0,a2
+		moveq	#7,d4			; the bit
+		moveq	#40-1,d5
+		moveq	#-20,d3			; the error
+.px		bset	d4,(a2)
+		bclr	d4,4000(a2)
+		bset	d4,8000(a2)
+		bclr	d4,12000(a2)
+		subq.b	#1,d4
+		bpl.b	.nx
+		moveq	#7,d4
+		addq.l	#1,a2
+.nx		add.w	#25,d3
+		bmi.b	.ny
+		sub.w	#40,d3
+		lea	40(a2),a2
+.ny		dbf	d5,.px
+		lea	40(a0),a0
+		dbf	d6,.ln
+		rts
+	ENDC
+
 ; d0.l: the time in lines (field * 313 + line; for differences)
 SmNow		move.l	d1,-(sp)
 .a		bsr.w	SmField
@@ -2003,8 +2104,15 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		moveq	#SM_WCOL/4-1,d2
 .wb		move.l	d1,(a0)+
 		dbf	d2,.wb
-.wn		tst.b	sv_part(a3)
+.wn		clr.l	sv_fr0(a3)
+		tst.b	sv_part(a3)
 		beq.b	.d
+	IFND	SM_NOFR			; (the build before, for A/B runs)
+		tst.b	sv_ovl(a3)
+		beq.b	.nf
+		bsr	SmFPre			; (d7: less the run's bands it copies)
+.nf
+	ENDC
 	IFD	SM_TIMING
 		bsr	SmCC
 		move.l	d0,-(sp)
@@ -2029,7 +2137,9 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 		cmp.b	#OP_CALL,d0
 		bne.b	.o
 		lea	SM_CALLSZ*SM_OPSZ(a5),a4
-.o		tst.b	sv_part(a3)
+.o		cmpa.l	sv_fr0(a3),a5
+		beq.w	.fr
+		tst.b	sv_part(a3)
 		beq.b	.go
 		move.l	12(a1),d1		; by bands: any of its to draw?
 		and.l	sv_dirty(a3),d1
@@ -2077,6 +2187,8 @@ SmRender	movem.l	d0-d7/a0-a6,-(sp)
 .tab		dc.w	.nop-.tab,.line-.tab,.vline-.tab,.plot-.tab,.hline-.tab
 		dc.w	.glyph-.tab,.clear-.tab,.call-.tab
 .nop		rts
+.fr		bsr	SmFRun			; (a5, a1: after the run)
+		bra.w	.loop
 .done		bsr	SmDqAll
 		bsr	SmSIdx			; what sv_tgt now shows
 		lea	sv_wok(a3),a0
@@ -2494,6 +2606,8 @@ SmLineF		lea	sv_clipw(a3),a0
 .out1		rts
 
 .in		move.l	(sp)+,d7
+		tst.b	sv_fm(a3)
+		bne.w	SmFIn
 		bsr	SmLCols			; the planes to blit
 		move.w	d7,d4
 		and.w	#$0f00,d4
@@ -2632,6 +2746,492 @@ SmLineF		lea	sv_clipw(a3),a0
 		move.w	d3,$776.w
 		move.b	d7,$947.w
 		rts
+
+;----------------------------------------------------------------------------
+; Drawing in Fast RAM. With ExpMem in Fast RAM, a frame drawn by bands draws its run of
+; lines, plots and vertical and horizontal lines (the 3D scene) into em_fb, a screen in
+; Fast RAM, by the CPU, and copies the run's bands to sv_tgt: the blitter's lines took
+; about 0.7 raster lines a plane, the CPU's 0.5 microseconds a pixel in all four. The
+; lines step as the blitter's line mode does (the octant, the sign and the error term
+; of $43624), the horizontal lines are $43d04's, the plots and the vertical lines the
+; game's own (by $936).
+
+; a3: SmV, d7: the bands to clear. The recording's first run worth it (more lines than
+; the bands it copies cost): sv_fr0, sv_fr1, sv_fc, sv_fp. d7 less the run's bands that
+; no op before it draws (the copy writes them whole).
+SmFPre		movem.l	d0-d6/a0-a2/a4-a5,-(sp)
+		moveq	#0,d4			; d4: the bands the ops before draw
+		suba.l	a2,a2			; a2: the run's first op (0: none)
+		move.l	sv_cur(a3),a5
+		move.l	sv_mem(a3),a1
+		add.l	#em_scr,a1
+		move.l	sv_dirty(a3),d3
+.l		cmpa.l	sv_ptr(a3),a5
+		bhs.b	.end
+		moveq	#OP_TYPE,d0
+		and.b	(a5),d0
+		lea	SM_OPSZ(a5),a4
+		cmp.b	#OP_CALL,d0
+		bne.b	.o
+		lea	SM_CALLSZ*SM_OPSZ(a5),a4
+.o		move.l	12(a1),d1
+		and.l	d3,d1			; drawn?
+		cmp.b	#OP_HLINE,d0
+		bhi.b	.nr
+		move.l	a2,d2			; (a nop does not end a run)
+		bne.b	.r1
+		move.l	a5,a2			; a run starts
+		moveq	#0,d5			; d5: its bands, d6: its ops drawn
+		moveq	#0,d6
+.r1		tst.l	d1
+		beq.b	.nx
+		or.l	12(a1),d5
+		addq.w	#1,d6
+		bra.b	.nx
+.nr		move.l	a2,d2			; a run ends here
+		beq.b	.p
+		bsr.b	.eval
+		bne.b	.got
+.p		tst.l	d1
+		beq.b	.nx
+		cmp.b	#OP_CLEAR,d0
+		beq.b	.nx
+		or.l	12(a1),d4
+.nx		move.l	a4,a5
+		lea	16(a1),a1
+		bra.b	.l
+.end		move.l	a2,d2
+		beq.b	.x
+		bsr.b	.eval
+		beq.b	.x
+.got		move.l	a2,sv_fr0(a3)
+		move.l	a5,sv_fr1(a3)
+		move.l	d5,sv_fc(a3)
+		move.l	d4,sv_fp(a3)
+		not.l	d4
+		and.l	d4,d5
+		not.l	d5
+		and.l	d5,d7
+.x		movem.l	(sp)+,d0-d6/a0-a2/a4-a5
+		rts
+.eval		tst.l	d4			; d5 its bands, d6 its ops, d4 those before
+		bpl.b	.e0			; (anywhere: all)
+		moveq	#-1,d4
+.e0		move.l	d5,d0
+		and.l	d3,d0
+		and.l	#(1<<SM_BANDS)-1,d0
+		moveq	#0,d1			; d1: the bands to copy, d2: those read
+		moveq	#0,d2
+		move.l	d0,-(sp)
+.e1		lsr.l	#1,d0
+		bcc.b	.e2
+		add.w	#SM_FRB,d1
+.e2		bne.b	.e1
+		move.l	(sp),d0
+		and.l	d4,d0
+.e3		lsr.l	#1,d0
+		bcc.b	.e4
+		add.w	#SM_FRP,d1
+.e4		bne.b	.e3
+		move.l	(sp)+,d0
+		lsl.w	#2,d6			; four lines' saving against the bands' cost
+		cmp.w	d1,d6
+		bls.b	.e5
+		move.l	d0,d5			; (NE)
+		rts
+.e5		or.l	d5,d4			; not worth it: its ops are before the next
+		suba.l	a2,a2
+		moveq	#0,d0			; (EQ)
+		rts
+
+; a3: SmV, a5: the run's first op (sv_fr0), a1: its scratch -> a5, a1: after the run.
+SmFRun
+	IFD	SM_TIMING
+		bsr	SmCC
+		move.l	d0,-(sp)
+	ENDC
+		bsr	SmDqAll			; (the glyphs queued: drawn before it)
+		bsr	FixBlitIdle
+		move.l	sv_mem(a3),a6
+		add.l	#em_fb,a6
+		move.l	sv_fc(a3),d6
+		moveq	#0,d4			; its bands: drawn by the ops before it
+.i		btst	d4,d6			; read, the others cleared
+		beq.b	.in
+		move.w	d4,d0
+		mulu	#320,d0
+		lea	(a6,d0.l),a2
+		move.l	sv_fp(a3),d1
+		btst	d4,d1
+		beq.b	.ic
+		move.l	sv_tgt(a3),a0
+		add.l	d0,a0
+		move.l	a2,a4
+		bsr.w	SmFCopy
+		bra.b	.in
+.ic		bsr.w	SmFClr
+.in		addq.w	#1,d4
+		cmp.w	#SM_BANDS,d4
+		blo.b	.i
+		move.l	a6,$936.w
+		st	sv_fm(a3)
+.d		cmpa.l	sv_fr1(a3),a5
+		bhs.b	.dd
+		move.l	12(a1),d1
+		and.l	sv_dirty(a3),d1
+		beq.b	.dn
+		moveq	#OP_TYPE,d0
+		and.b	(a5),d0
+		add.w	d0,d0
+		move.w	.tab(pc,d0.w),d0
+		movem.l	a1/a3/a5-a6,-(sp)
+		jsr	.tab(pc,d0.w)
+		movem.l	(sp)+,a1/a3/a5-a6
+.dn		lea	SM_OPSZ(a5),a5
+		lea	16(a1),a1
+		bra.b	.d
+.tab		dc.w	.nop-.tab,.line-.tab,.vline-.tab,.plot-.tab,.hline-.tab
+.dd		sf	sv_fm(a3)
+		move.l	sv_tgt(a3),$936.w
+		move.l	sv_fc(a3),d6		; copied, their columns all
+		move.l	sv_wcp(a3),a2
+		moveq	#0,d4
+.o		btst	d4,d6
+		beq.b	.on
+		move.w	d4,d0
+		mulu	#320,d0
+		lea	(a6,d0.l),a0
+		move.l	sv_tgt(a3),a4
+		add.l	d0,a4
+		bsr.w	SmFCopy
+		move.w	d4,d0
+		lsl.w	#2,d0
+		lea	(a2,d0.w),a0
+		moveq	#-1,d1
+		move.l	d1,(a0)
+		move.l	d1,SM_BANDS*4(a0)
+		move.l	d1,SM_BANDS*8(a0)
+		move.l	d1,SM_BANDS*12(a0)
+.on		addq.w	#1,d4
+		cmp.w	#SM_BANDS,d4
+		blo.b	.o
+	IFD	SM_TIMING
+		moveq	#OP_LINE,d1
+		bsr	SmCost
+	ENDC
+.nop		rts
+.line		moveq	#0,d7
+		move.b	1(a5),d7
+		movem.w	(a1),d0-d3
+		bra	SmLineF
+.vline		movem.w	(a1),d0-d3
+		move.b	1(a5),$947.w
+		move.w	d0,$774.w
+		move.w	d1,$770.w
+		move.w	d3,$776.w
+		jmp	$43832
+.plot		movem.w	(a1),d0-d1
+		move.b	1(a5),$947.w
+		jmp	$435a0
+.hline		movem.w	(a1),d0-d2
+		moveq	#0,d7
+		move.b	1(a5),d7
+		bra.w	SmFH
+
+; A band's four planes from a0 to a4; d0-d1/a0/a4 trashed. SmFClr: a2's cleared.
+SmFCopy		moveq	#4-1,d0
+.p		moveq	#10-1,d1
+.c		REPT	8
+		move.l	(a0)+,(a4)+
+		ENDR
+		dbf	d1,.c
+		lea	8000-320(a0),a0
+		lea	8000-320(a4),a4
+		dbf	d0,.p
+		rts
+SmFClr		move.l	a2,a0
+		moveq	#0,d1
+		moveq	#4-1,d0
+.p		REPT	80
+		move.l	d1,(a0)+
+		ENDR
+		lea	8000-320(a0),a0
+		dbf	d0,.p
+		rts
+
+; SmLineF's line, clipped, into Fast RAM ($936): d0.w, d1.w to d2.w, d3.w, d7 the colour.
+SmFIn		cmp.w	d0,d2
+		beq.w	.v
+		cmp.w	d1,d3
+		beq.w	.h
+		move.w	d7,-(sp)
+		move.w	#199,d4			; as $43624 (SmLineF)
+		sub.w	d3,d4
+		move.w	#199,d5
+		sub.w	d1,d5
+		move.w	d2,d1
+		move.w	d5,d2
+		move.w	d4,d3
+		cmp.w	d1,d0
+		blt.b	.o5
+		exg	d0,d1
+		exg	d2,d3
+.o5		sub.w	d0,d1
+		cmp.w	d2,d3
+		bge.b	.o6
+		move.w	d2,d4
+		sub.w	d3,d4
+		exg	d4,d3
+		cmp.w	d3,d1
+		beq.b	.o25
+		bgt.b	.o89
+		exg	d1,d3
+		moveq	#69,d5
+		bra.b	.o
+.o89		moveq	#89,d5
+		bra.b	.o
+.o25		moveq	#25,d5
+		bra.b	.o
+.o6		sub.w	d2,d3
+		cmp.w	d3,d1
+		beq.b	.o17
+		bgt.b	.o81
+		exg	d1,d3
+		moveq	#65,d5
+		bra.b	.o
+.o81		moveq	#81,d5
+		bra.b	.o
+.o17		moveq	#17,d5
+.o		move.w	d2,d4			; d0 x, d2 the row, d1 the major delta, d3
+		lsl.w	#3,d4			; the minor, d5 BLTCON1
+		lsl.w	#5,d2
+		add.w	d4,d2
+		move.w	d0,d4
+		lsr.w	#3,d4
+		add.w	d4,d2
+		movea.l	$936.w,a0
+		adda.w	d2,a0			; a0: the byte, d4: the bit
+		moveq	#7,d4
+		and.w	d0,d4
+		eor.w	#7,d4
+		add.w	d3,d3			; the error term 2dy - dx (BLTAPTL)
+		move.w	d3,d2
+		add.w	d2,d2			; d2: 4dy (BLTBMOD)
+		sub.w	d1,d3
+		move.w	d1,d7			; d7: the pixels after the first
+		add.w	d1,d1
+		add.w	d1,d1
+		move.w	d2,d6
+		sub.w	d1,d6			; d6: 4dy - 4dx (BLTAMOD)
+		moveq	#40,d1			; d1: a row's step
+		btst	#4,d5			; SUD: x major, the minor y by SUL
+		beq.b	.ym
+		btst	#3,d5
+		beq.b	.xp
+		moveq	#-40,d1
+.xp		lea	SmFXT(pc),a1
+		bra.b	.go
+.ym		btst	#2,d5			; else y major by AUL
+		beq.b	.yp
+		moveq	#-40,d1
+.yp		lea	SmFYT(pc),a1
+.go		tst.w	d3			; d5: the first step's sign, the error
+		smi	d5			; term's (as the blitter draws BLTCON1's)
+		move.w	(sp)+,d0
+		and.w	#15,d0
+		add.w	d0,d0
+		adda.w	(a1,d0.w),a1
+		jmp	(a1)
+.v		move.w	d0,$76e.w		; (the pen as SmLineF's)
+		move.w	d1,$770.w
+		move.w	d2,$774.w
+		move.w	d3,$776.w
+		move.b	d7,$947.w
+		SmJF	$43832
+.h		move.w	d1,d3			; x0 < x1
+		cmp.w	d0,d2
+		bgt.b	.h1
+		exg	d0,d2
+.h1		move.w	d2,d1
+		move.w	d3,d2
+
+; $43d04 into Fast RAM ($936): d0.w x0 to d1.w x1 (both in), row d2.w, d7 the colour.
+SmFH		cmp.w	$136e.w,d2
+		bgt.w	.x
+		cmp.w	d0,d1
+		ble.w	.x
+		cmp.w	$136c.w,d0
+		bge.w	.x
+		cmp.w	$1368.w,d1
+		ble.w	.x
+		cmp.w	$1368.w,d0
+		bge.b	.c0
+		move.w	$1368.w,d0
+.c0		cmp.w	$136c.w,d1
+		ble.b	.c1
+		move.w	$136c.w,d1
+.c1		move.w	#199,d3
+		sub.w	d2,d3
+		cmp.w	#199,d3
+		bhi.w	.x			; (off the screen)
+		move.w	d3,d2
+		lsl.w	#3,d2
+		lsl.w	#5,d3
+		add.w	d2,d3
+		movea.l	$936.w,a0
+		adda.w	d3,a0
+		move.w	d0,d3
+		lsr.w	#3,d3
+		adda.w	d3,a0			; a0: the first byte
+		move.w	d1,d4
+		lsr.w	#3,d4
+		sub.w	d3,d4			; d4: the bytes after it
+		moveq	#7,d3
+		and.w	d0,d3
+		move.w	#$ff,d5
+		lsr.w	d3,d5			; d5: the first's mask
+		moveq	#7,d3
+		and.w	d1,d3
+		move.w	#$ff80,d6
+		lsr.w	d3,d6			; d6: the last's
+		tst.w	d4
+		bne.b	.m
+		and.w	d6,d5
+.m		moveq	#4-1,d3
+.p		move.l	a0,a1
+		lsr.b	#1,d7
+		bcc.b	.cl
+		or.b	d5,(a1)+
+		move.w	d4,d0
+		beq.b	.n
+		subq.w	#2,d0
+		bmi.b	.sl
+.sf		st	(a1)+
+		dbf	d0,.sf
+.sl		or.b	d6,(a1)
+		bra.b	.n
+.cl		move.b	d5,d0
+		not.b	d0
+		and.b	d0,(a1)+
+		move.w	d4,d1
+		beq.b	.n
+		subq.w	#2,d1
+		bmi.b	.cz
+.cf		clr.b	(a1)+
+		dbf	d1,.cf
+.cz		move.b	d6,d0
+		not.b	d0
+		and.b	d0,(a1)
+.n		lea	8000(a0),a0
+		dbf	d3,.p
+.x		rts
+
+; The lines' loops by colour: a0 the byte, d4 its bit, d3 the error term, d6 and d2 what
+; it adds (sign clear, set), d1 a row's step, d7 the pixels after the first (the first
+; step's dbf counts too),
+; d5 the first step's sign. A pixel sets the colour's planes and clears the others, then
+; the steps: the blitter's (with the sign clear the minor step too, then the sign from
+; the error term).
+SmFPix		MACRO
+		IFNE	(\1)&1
+		bset	d4,(a0)
+		ELSE
+		bclr	d4,(a0)
+		ENDC
+		IFNE	(\1)&2
+		bset	d4,8000(a0)
+		ELSE
+		bclr	d4,8000(a0)
+		ENDC
+		IFNE	(\1)&4
+		bset	d4,16000(a0)
+		ELSE
+		bclr	d4,16000(a0)
+		ENDC
+		IFNE	(\1)&8
+		bset	d4,24000(a0)
+		ELSE
+		bclr	d4,24000(a0)
+		ENDC
+		ENDM
+SmFX		MACRO				; x major (the x step right)
+SmFX\1		SmFPix	\1
+		tst.b	d5
+		bne.b	.n\@
+		bra.b	.p\@
+.l\@		SmFPix	\1
+		tst.w	d3
+		bmi.b	.n\@
+.p\@		add.w	d6,d3
+		adda.w	d1,a0
+.n0\@		subq.b	#1,d4
+		bpl.b	.d\@
+		moveq	#7,d4
+		addq.l	#1,a0
+.d\@		dbf	d7,.l\@
+		rts
+.n\@		add.w	d2,d3
+		bra.b	.n0\@
+		ENDM
+SmFY		MACRO				; y major
+SmFY\1		SmFPix	\1
+		tst.b	d5
+		bne.b	.n\@
+		bra.b	.p\@
+.l\@		SmFPix	\1
+		tst.w	d3
+		bmi.b	.n\@
+.p\@		add.w	d6,d3
+		subq.b	#1,d4
+		bpl.b	.m\@
+		moveq	#7,d4
+		addq.l	#1,a0
+		bra.b	.m\@
+.n\@		add.w	d2,d3
+.m\@		adda.w	d1,a0
+		dbf	d7,.l\@
+		rts
+		ENDM
+SmFXT		dc.w	SmFX0-SmFXT,SmFX1-SmFXT,SmFX2-SmFXT,SmFX3-SmFXT
+		dc.w	SmFX4-SmFXT,SmFX5-SmFXT,SmFX6-SmFXT,SmFX7-SmFXT
+		dc.w	SmFX8-SmFXT,SmFX9-SmFXT,SmFX10-SmFXT,SmFX11-SmFXT
+		dc.w	SmFX12-SmFXT,SmFX13-SmFXT,SmFX14-SmFXT,SmFX15-SmFXT
+SmFYT		dc.w	SmFY0-SmFYT,SmFY1-SmFYT,SmFY2-SmFYT,SmFY3-SmFYT
+		dc.w	SmFY4-SmFYT,SmFY5-SmFYT,SmFY6-SmFYT,SmFY7-SmFYT
+		dc.w	SmFY8-SmFYT,SmFY9-SmFYT,SmFY10-SmFYT,SmFY11-SmFYT
+		dc.w	SmFY12-SmFYT,SmFY13-SmFYT,SmFY14-SmFYT,SmFY15-SmFYT
+		SmFX	0
+		SmFY	0
+		SmFX	1
+		SmFY	1
+		SmFX	2
+		SmFY	2
+		SmFX	3
+		SmFY	3
+		SmFX	4
+		SmFY	4
+		SmFX	5
+		SmFY	5
+		SmFX	6
+		SmFY	6
+		SmFX	7
+		SmFY	7
+		SmFX	8
+		SmFY	8
+		SmFX	9
+		SmFY	9
+		SmFX	10
+		SmFY	10
+		SmFX	11
+		SmFY	11
+		SmFX	12
+		SmFY	12
+		SmFX	13
+		SmFY	13
+		SmFX	14
+		SmFY	14
+		SmFX	15
+		SmFY	15
 
 ; The replay's glyph ($5c5ac, $5c5f2, without their self-modified opcodes): a0 the
 ; address, d0.w the character, d1.w 0 (at a byte) or 1 (half a byte on), d3.b the text

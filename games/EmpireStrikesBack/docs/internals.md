@@ -142,8 +142,8 @@ speed, in every state the game has: the waves (states 0, 1, 2, $03, $08, $09, $0
 and $15) and their phases' title cards ($04 to $07: a tick or two each, shown when the
 wave select timed out or after a wave's end, $75a clear), the wave select ($0b), the
 name entry ($0f), the roster ($0e) and the attract's pages ($11 to $14). The
-slave asks for an optional ExpMem of about 90 KB (two recordings, a work area and the
-main loop's stack); without it, or on a 68000, nothing is patched.
+slave asks for an optional ExpMem of about 150 KB (two recordings, a work area, the
+main loop's stack, the 3D code's copy and a screen in Fast RAM); without it, or on a 68000, nothing is patched.
 
 - **Recording.** Each tick (one pass of the main loop, from $226c to the swap) still runs
   once, but the drawing routines record their calls instead of drawing (a 16-byte op:
@@ -227,6 +227,23 @@ main loop's stack); without it, or on a 68000, nothing is patched.
   pixels in that plane. By bands alone a line blitted 3.9 planes in play; a recorded
   play frame (96 lines, simulated): 2.00 zero planes a line by bands, 1.2 by these
   columns, 0.85 by pixels. Vertical and horizontal lines go to the game's routines.
+- **Drawing in Fast RAM.** With ExpMem in Fast RAM, a frame drawn by bands draws its
+  run of lines, plots and vertical and horizontal lines (the 3D scene: one run of up to
+  about 400 ops after the HUD) into a screen in ExpMem by the CPU, and copies the run's
+  bands to the frame's screen (`SmFPre`, `SmFRun`). The run is taken when four times its
+  ops outweigh 9 a band copied and 15 more a band read first (`SM_FRB`, `SM_FRP`): its
+  bands that an op before it drew (the HUD's text, the scanner) are read from the
+  screen first, the others are cleared in Fast RAM and left out of the screen's clear.
+  The lines step as the blitter's line mode does: the octant, the error term and its
+  sign, with the first step's sign the error term's (the game's `BLTCON1` sets SIGN by
+  the octant alone; the blitter's lines, the game's and the slave's, take the first step
+  by the error term, as a recorded line in the `check` build showed: SIGN's would put
+  that step in another column). A pixel sets the colour's planes and clears the others.
+  The horizontal lines are $43d04's (the clip, both ends in); the plots and vertical
+  lines are the game's own routines, by $936. Measured on the a1200-030 (the `bench`
+  build): 16000 bytes from Fast to Chip RAM 41 raster lines, 2000 pixels of lines in
+  four planes 16 in Fast RAM (142 into Chip RAM by the CPU); a heavy frame's line blits
+  took about 0.7 raster lines a plane. The stock a1200 (no Fast RAM) draws as before.
 - **The game's code in ExpMem.** The 3D code ($3f000-$45000) runs from its copy
   (above): from Chip RAM each instruction fetch waited for the chip bus. The copy
   reads and writes the game's data by the game's absolute addresses, so variables in
@@ -341,6 +358,15 @@ frames a second (46.7 on average), 2.94 to 3.08 fields a tick, none direct. The 
 build on the a1200-030 matched all 14871 exact frames over two runs, the `verify` build
 there all 2098 exact frames and all 3490 drawn by bands (a site's replay now holds the
 interrupts too, `development.md`: one frame by bands had differed at the cannons before).
+
+With the 3D scene drawn in Fast RAM, at wave 6 (the `timing6` build, eight 250-field
+windows of play, CUSTOM2): ticks of about 460 ops draw a frame in 360 to 410 raster
+lines (before, about 400 ops took 610 to 700); 45.7 to 49.7 frames a second (before
+41.5 to 48.8), the tick's logic now the most (400 to 440 lines in those ticks). The
+release build at wave 6 against the build before (`wave6`, twelve 150-field windows
+each, the play differing): in states 0 and 1 42.7 to 50.0 (46.9 on average) against
+39.0 to 49.7 (45.1). The `check` build on the a1200-030 matched all 1881 exact frames,
+the `verify` build all 361 exact frames and all 596 drawn by bands.
 
 Direct mode on the stock a1200 (six windows of 150 fields of wave play each, release
 build, `fields` and `sv_all` from `sm`): the game takes 3.26 fields a tick and shows 23.5

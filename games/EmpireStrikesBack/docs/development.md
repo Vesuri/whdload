@@ -54,6 +54,7 @@ Shields trainer (any build). game.conf defines:
 | `direct` | every tick direct, hooks installed: the speed baseline for `sm`'s fields a tick |
 | `frail` | the release with no shields: the first hit ends the game (the game over's text) |
 | `wave6`, `timing6` | the release and `timing`, the game starting at wave 6 whatever is picked (`SM_WAVE`: more probots, walkers and TIE fighters) |
+| `bench` | as `timing`, with `SmBench` run once (the 200th tick): Chip and Fast RAM copies and clears and lines drawn by the CPU, in raster lines (`sv_bench`) |
 | `nofast` | the release with the 3D code left in Chip RAM (`SmFast` skipped): an A/B for the copy |
 
 In the verify builds the cannons' crosshair words are recorded like any other (in the
