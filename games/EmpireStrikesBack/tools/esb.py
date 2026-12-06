@@ -20,6 +20,8 @@
     python3 tools/esb.py sm [BUILD]          the enhanced framerate's state and statistics
                                              (SmV, by the BUILD's listing: verify)
     python3 tools/esb.py gdb CMD...          stop, run each gdb command (separated by ;), go on
+    python3 tools/esb.py opseq BUILD DIR K   K consecutive ticks' recordings (paired) and camera to DIR
+    python3 tools/esb.py film N DIR          N fields of sweep play: each displayed screen to DIR
     python3 tools/esb.py calls N FILE        profile N fields; every call (jsr, bsr) made in
                                              the game image to FILE: callee, caller, count
 
@@ -106,6 +108,33 @@ def sweep(server, g, rest):
             g.cmd(f'monitor mouse {dx} {dy}')
             g.cmd(f'monitor input JOY1_FIRE_BUTTON {1 if i % 8 < 4 else 0}')
             g.cmd('monitor fields 1')
+        g.cmd('monitor input JOY1_FIRE_BUTTON 0')
+    finally:
+        g.cont()
+    return 'ok'
+
+
+def film(server, g, rest):
+    """N DIR: N fields of sweep-like play, each field's displayed screen (the copper list's
+    BPL1PT, four planes of 8000 bytes) and the copper list dumped to DIR (NNNN.scr, .cop)."""
+    import struct
+    n, d = rest.split()
+    d = os.path.abspath(d)
+    os.makedirs(d, exist_ok=True)
+    g.stop()
+    try:
+        for i in range(int(n)):
+            dx = 6 if (i // 48) % 2 == 0 else -6
+            dy = 3 if (i // 28) % 2 == 0 else -3
+            g.cmd(f'monitor mouse {dx} {dy}')
+            g.cmd(f'monitor input JOY1_FIRE_BUTTON {1 if i % 8 < 4 else 0}')
+            g.cmd('monitor fields 1')
+            cop = _read(g, '0x1bc4', 32)
+            hi, lo = struct.unpack('>H', cop[2:4])[0], struct.unpack('>H', cop[6:8])[0]
+            scr = hi << 16 | lo
+            g.cmd(f'dump binary memory {d}/{i:04d}.scr {scr} {scr + 32000}')
+            with open(f'{d}/{i:04d}.cop', 'wb') as f:
+                f.write(cop)
         g.cmd('monitor input JOY1_FIRE_BUTTON 0')
     finally:
         g.cont()
@@ -398,7 +427,45 @@ def ops(server, g, rest):
     return f'{(ptr - cur) // 16} ops'
 
 
-server = game_server('esb', commands={'fire': fire, 'mouse': mouse, 'sweep': sweep, 'cover': cover,
+def opseq(server, g, rest):
+    """BUILD DIR K: at SmRender, K consecutive ticks' recordings (cur to ptr, paired) to
+    DIR/NNN.ops, with the game's $752 object, camera $790-$79f and the field."""
+    import re
+    import struct
+    build, d, k = rest.split()
+    d = os.path.abspath(d)
+    os.makedirs(d, exist_ok=True)
+    lst = Path(__file__).resolve().parents[1] / f'tmp/build/{build}/EmpireStrikesBack.lst'
+    text = lst.read_text(errors='replace')
+
+    def sym(name):
+        return int(re.search(r'^([0-9A-F]{8}) ' + name + r'$', text, re.M).group(1), 16)
+    off = {name: o for name, o, _, _ in _sv_fields()}
+    g.stop()
+    g.cmd('delete')
+    n = 0
+    last = None
+    try:
+        swap = struct.unpack('>I', _read(g, '0x5dc04', 4))[0]
+        base = swap - sym('SmSwap')
+        sv = base + sym('SmV')
+        g.cmd(f'break *0x{base + sym("SmRender"):x}')
+        while n < int(k):
+            g.cmd('continue', timeout=120)
+            cur, prev, ptr = struct.unpack('>III', _read(g, hex(sv + off['sv_cur']), 12))
+            if (cur, ptr) == last:
+                continue
+            last = (cur, ptr)
+            g.cmd(f'dump binary memory {d}/{n:03d}.ops {cur} {ptr}', timeout=300)
+            g.cmd(f'dump binary memory {d}/{n:03d}.cam 0x780 0x7a0')
+            n += 1
+    finally:
+        g.cmd('delete')
+        g.cont()
+    return f'{n} ticks'
+
+
+server = game_server('esb', commands={'film': film, 'opseq': opseq, 'fire': fire, 'mouse': mouse, 'sweep': sweep, 'cover': cover,
                                       'mem': mem, 'hits': hits, 'frames': frames, 'span': span, 'key': key, 'keyspan': keyspan,
                                       'calls': calls, 'incl': incl, 'sm': sm, 'ops': ops,
                                       'gdb': gdb})
