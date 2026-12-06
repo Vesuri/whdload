@@ -37,9 +37,10 @@ SM_HASH		= 2048			; hash table entries (a power of two)
 SM_T		= 40			; farther than this (pixels) is not interpolated
 SM_TID		= 96			; the same for keyed ops (the ground's dots)
 SM_TL		= 1024			; the same for lines
-SM_OOFF		= 64			; models moved a tick (SmObjOff)
-SM_TDEV		= 48			; a model's line moved more off its model's move
-					; than this takes the model's move (SmObjOff)
+SM_OOFF		= 256			; lines moved with their model a tick (SmObjOff)
+SM_TDEV		= 48			; a model's line whose end before is farther than
+					; this from where the model's box puts it takes
+					; its ends from the model (SmObjOff)
 SM_TJ		= 8			; a model moved farther than its size and this is
 					; another one (its slot reused: SmObjOff)
 SM_N		= 3			; fields a tick
@@ -89,7 +90,8 @@ em_wcol		= em_stk		; each screen's columns with pixels (SM_WCOL bytes:
 SM_WCOL		= 4*SM_BANDS*4		; by plane, by band, a bit a column of SM_COLW pixels)
 SM_COLW		= 10
 em_xcol		= em_wcol+4*SM_WCOL	; a byte a pixel column: its column (x / SM_COLW)
-em_fb		= em_xcol+320		; SmFRun: a screen in Fast RAM (32000 bytes)
+em_oprv		= em_xcol+320		; SmObjOff: SM_OOFF lines' ends before (8 bytes)
+em_fb		= em_oprv+SM_OOFF*8	; SmFRun: a screen in Fast RAM (32000 bytes)
 em_fast	= em_fb+32000		; the game's code SM_FAST0 to SM_FAST1, run from here
 em_cmp		= em_fast+SM_FAST1-SM_FAST0 ; VERIFY: a screen to compare with (SmPCheck),
 em_tick		= em_cmp+32000		; the screen as the tick drew it (SmCheck), and
@@ -228,8 +230,6 @@ sv_dq		rs.l	2*SM_DQ		;  each one's scratch and op
 sv_dqgo		rs.b	1		; SmDq1: drawing one during a line's blit
 sv_ovl		rs.b	1		; ExpMem is Fast RAM: SmDq1 and SmBClr's blits
 sv_crun		rs.l	2*4*13		; SmBClr: the runs to clear (four planes, 13 each)
-sv_ooff		rs.w	2*SM_OOFF	; SmObjOff: models' moves (x, y), for their lines
-sv_otmp		rs.w	4		; not paired; SmPrep: such a line's previous ends
 sv_obox		rs.w	8		; SmObjOff: a model's ends' box, now and before
 sv_obj		rs.l	1		; the object drawn when not $752 (SmObjC; 0: $752)
 sv_fbo		rs.l	1		; SmLine: the fireball whose lines are counted,
@@ -1861,12 +1861,12 @@ SmBox		MACRO
 .b\@
 		ENDM
 
-; a3: SmV. A model's lines not paired (a face turned into view) move with the model:
-; by the mean move of its paired lines' ends, entry n of sv_ooff (pair -2-n). A model
-; is a run of its object's lines. d0-d6/a0-a2/a4-a5 trashed.
+; a3: SmV. A model's lines not paired (a face turned into view), or far off the model's
+; move, move with the model: their ends before (em_oprv's entry n, pair -2-n) are the
+; corners other lines share, else by the model's box (.vtx). A model is a run of its
+; object's lines. d0-d6/a0-a2/a4-a6 trashed.
 SmObjOff	move.l	sv_cur(a3),a0
 		move.l	sv_prev(a3),a4
-		lea	sv_ooff(a3),a5
 		moveq	#0,d6			; entries used
 .l		cmp.l	sv_ptr(a3),a0
 		bhs.w	.x
@@ -1955,25 +1955,55 @@ SmObjOff	move.l	sv_cur(a3),a0
 		neg.w	d1
 .ay		cmp.w	d0,d1
 		bgt.w	.new
-		cmp.w	#SM_OOFF,d6
-		bhs.w	.nx
-		move.w	d6,d0
-		lsl.w	#2,d0
-		move.w	d2,(a5,d0.w)
-		move.w	d3,2(a5,d0.w)
-		moveq	#-2,d1
-		sub.w	d6,d1
-		moveq	#0,d5			; lines given the model's move
-.m		move.w	14(a0),d0
-		bmi.w	.mu
-		bsr.b	.dev			; paired: unless far off the model's move
-		bls.w	.mn			; (the place in the list drew another edge)
-.mu		move.w	d1,14(a0)
-		moveq	#1,d5
-.mn		lea	SM_OPSZ(a0),a0
+		move.l	a0,-(sp)		; its lines far off the model's box (the
+		moveq	#0,d1			; place in the list drew another edge): not
+		moveq	#0,d5			; paired, when most fit it (a model near the
+.pc		move.w	14(a0),d0		; camera grows faster than its box)
+		bmi.b	.pd
+		addq.w	#1,d1
+		bsr.w	.dev
+		bls.b	.pd
+		addq.w	#2,d5
+.pd		lea	SM_OPSZ(a0),a0
 		cmp.l	a1,a0
-		blo.w	.m
-		add.w	d5,d6
+		blo.b	.pc
+		move.l	(sp),a0
+		cmp.w	d1,d5
+		bhi.b	.pb
+.pa		move.w	14(a0),d0
+		bmi.b	.pn
+		bsr.w	.dev
+		bls.b	.pn
+		move.w	#-1,14(a0)
+.pn		lea	SM_OPSZ(a0),a0
+		cmp.l	a1,a0
+		blo.b	.pa
+		move.l	(sp),a0
+.pb		cmp.w	#-1,14(a0)		; those not paired: their ends before
+		bne.b	.pe
+		cmp.w	#SM_OOFF,d6
+		bhs.b	.pe
+		move.l	sv_mem(a3),a2
+		add.l	#em_oprv,a2
+		move.w	d6,d0
+		lsl.w	#3,d0
+		add.w	d0,a2
+		movem.w	6(a0),d0-d1
+		bsr.w	.vtx
+		move.w	d0,(a2)+
+		move.w	d1,(a2)+
+		movem.w	10(a0),d0-d1
+		bsr.w	.vtx
+		move.w	d0,(a2)+
+		move.w	d1,(a2)
+		moveq	#-2,d0
+		sub.w	d6,d0
+		move.w	d0,14(a0)
+		addq.w	#1,d6
+.pe		lea	SM_OPSZ(a0),a0
+		cmp.l	a1,a0
+		blo.b	.pb
+		addq.l	#4,sp
 .nx		move.l	a1,a0
 		bra.w	.l
 .new		move.w	#-1,14(a0)		; (the run: not paired)
@@ -1982,6 +2012,58 @@ SmObjOff	move.l	sv_cur(a3),a0
 		blo.w	.new
 		bra.w	.l
 .x		rts
+; d0.w, d1.w: an end now -> d0.w, d1.w: before. 4(sp): the run's first op, a1 after it.
+; The end of a paired line at the same place now (the corner the faces share), else
+; the box of the paired lines' ends now mapped to theirs before (the move and the
+; model's growth), else the model's move (d2, d3). d4/d5/a5/a6 trashed.
+.vtx		move.l	4(sp),a5
+.vl		cmp.l	a1,a5
+		bhs.b	.vb
+		move.w	14(a5),d4
+		bmi.b	.vn
+		moveq	#0,d5
+		cmp.w	6(a5),d0
+		bne.b	.v2
+		cmp.w	8(a5),d1
+		beq.b	.vf
+.v2		moveq	#4,d5
+		cmp.w	10(a5),d0
+		bne.b	.vn
+		cmp.w	12(a5),d1
+		beq.b	.vf
+.vn		lea	SM_OPSZ(a5),a5
+		bra.b	.vl
+.vf		ext.l	d4
+		lsl.l	#4,d4
+		lea	6(a4,d4.l),a6
+		add.w	d5,a6
+		move.w	(a6)+,d0
+		move.w	(a6),d1
+		rts
+.vb		lea	sv_obox(a3),a6
+		bsr.b	.vm
+		exg	d0,d1
+		exg	d2,d3
+		addq.l	#4,a6
+		bsr.b	.vm
+		exg	d2,d3
+		exg	d0,d1
+		rts
+.vm		move.w	2(a6),d4		; d0 by the box at a6 (now; +8 before)
+		sub.w	(a6),d4
+		ble.b	.vt
+		move.w	d0,a5
+		move.w	10(a6),d5
+		sub.w	8(a6),d5
+		sub.w	(a6),d0
+		muls	d5,d0
+		divs	d4,d0
+		bvs.b	.vo
+		add.w	8(a6),d0
+		rts
+.vo		move.w	a5,d0			; (overflow: the move)
+.vt		sub.w	d2,d0
+		rts
 ; a2: a box (x min, max, y min, max) -> d0.w: its larger side. d4 trashed.
 .size		move.w	2(a2),d0
 		sub.w	(a2),d0
@@ -1991,38 +2073,36 @@ SmObjOff	move.l	sv_cur(a3),a0
 		bge.w	.sz
 		move.w	d4,d0
 .sz		rts
-; d0.w: a0's pair, d2/d3: the model's move -> LS if each end's move is within SM_TDEV
-; of it. d0/d4/a2 trashed.
-.dev		movem.l	d1/d5,-(sp)
+; d0.w: a0's pair -> LS if each end before is within SM_TDEV of where the model's box
+; puts it (.vb: the model's move and growth). d0/d4/a2 trashed.
+.dev		movem.l	d1/d5/a5-a6,-(sp)
 		ext.l	d0
 		lsl.l	#4,d0
 		lea	6(a4,d0.l),a2
-		moveq	#2-1,d5
-.dl		move.w	6(a0),d0
-		sub.w	(a2)+,d0
-		sub.w	d2,d0
-		bpl.b	.d1
-		neg.w	d0
-.d1		cmp.w	#SM_TDEV,d0
+		movem.w	6(a0),d0-d1
+		bsr.w	.vb
+		bsr.b	.dd
 		bhi.b	.dx
-		move.w	8(a0),d0
-		sub.w	(a2)+,d0
-		sub.w	d3,d0
-		bpl.b	.d2
-		neg.w	d0
-.d2		cmp.w	#SM_TDEV,d0
+		movem.w	10(a0),d0-d1
+		bsr.w	.vb
+		bsr.b	.dd
 		bhi.b	.dx
-		addq.l	#4,a0
-		dbf	d5,.dl
-		subq.l	#8,a0
-		movem.l	(sp)+,d1/d5
+		movem.l	(sp)+,d1/d5/a5-a6
 		moveq	#0,d0			; LS
 		rts
-.dx		tst.w	d5			; (a0 back: 4 if the second end)
-		bne.b	.d3
-		subq.l	#4,a0
-.d3		movem.l	(sp)+,d1/d5
+.dx		movem.l	(sp)+,d1/d5/a5-a6
 		moveq	#1,d0			; HI
+		rts
+.dd		sub.w	(a2)+,d0		; d0, d1 against the end at a2 -> HI if far
+		bpl.b	.d1
+		neg.w	d0
+.d1		sub.w	(a2)+,d1
+		bpl.b	.d2
+		neg.w	d1
+.d2		cmp.w	d1,d0
+		bhs.b	.d3
+		move.w	d1,d0
+.d3		cmp.w	#SM_TDEV,d0
 		rts
 
 ; a3: SmV. The current recording's hash table, for the next tick's pairing.
@@ -4025,22 +4105,11 @@ SmPrep		lea	sv_nsig(a3),a2
 		bpl.b	.cp
 		addq.w	#1,d4			; -1: not paired
 		beq.b	.cz
-		not.w	d4			; -2-n: its model's move, sv_ooff's n
-		lsl.w	#2,d4
-		lea	sv_ooff(a3),a0
+		not.w	d4			; -2-n: its ends before, em_oprv's n
+		lsl.w	#3,d4
+		move.l	sv_mem(a3),a0
+		add.l	#em_oprv,a0
 		add.w	d4,a0
-		move.w	(a0)+,d4
-		move.w	(a0),d5
-		lea	sv_otmp(a3),a0
-		move.w	d0,(a0)
-		sub.w	d4,(a0)+
-		move.w	d1,(a0)
-		sub.w	d5,(a0)+
-		move.w	d2,(a0)
-		sub.w	d4,(a0)+
-		move.w	d3,(a0)
-		sub.w	d5,(a0)
-		subq.l	#6,a0
 		bra.b	.cf
 .cp		lsl.l	#4,d4
 		move.l	sv_prev(a3),a0

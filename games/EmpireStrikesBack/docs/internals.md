@@ -174,9 +174,17 @@ main loop's stack, the 3D code's copy and a screen in Fast RAM); without it, or 
   key and type (not colour: a face's shade changes), ops of one key in order (each model
   is drawn twice). Lines that moved more than 1024 pixels, dots more than 96 (the
   ground's, space's) or 40 (others) are not interpolated. A model's lines without a pair
-  (a face turned into view), and those whose ends moved more than 48 pixels off that
-  (the place in its list drew another edge: an asteroid's far side), move by the mean of
-  its paired lines' ends (`SmObjOff`). A model whose paired lines moved on average more
+  (a face turned into view), and those whose ends before are more than 48 pixels from
+  where the model's box puts them (the place in its list drew another edge: an
+  asteroid's far side), take their ends before from the model (`SmObjOff`, `em_oprv`):
+  an end at a paired line's end now (a corner the faces share) that line's end before,
+  else the box of the paired lines' ends now mapped to theirs before (the move and the
+  growth of a model coming near). Moving them by the paired lines' mean move instead
+  left a fifth of their ends off the model's corners in the in-between frames (an
+  approaching asteroid, the recorded ticks simulated: 176 of 856 ends; none by corners
+  and box), and a walker passing the camera grows faster than its mean move: most of its
+  lines were taken as other edges. A model whose lines mostly miss the box (vertices at
+  the camera, projected thousands of pixels out) keeps its pairs. A model whose paired lines moved on average more
   than its size (the smaller of now and before) plus 8 pixels is another one in its
   slot (an asteroid replaced): drawn where it is. A new op is cleared whole: the pairing
   compares all four words, and plots and horizontal lines set fewer (their stale words
