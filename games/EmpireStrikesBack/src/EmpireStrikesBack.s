@@ -44,12 +44,12 @@ _name		dc.b	"Empire Strikes Back",0
 _copy		dc.b	"1989 Vektor Grafix/Domark",0
 _info		dc.b	"Installed by Codetapper/Action!",10
 		dc.b	"Enhanced by Vesuri",10
-		dc.b	"Version 2.0b (27.11.2026)",-1
+		dc.b	"Version 2.0b (07.12.2026)",-1
 		dc.b	"Thanks to Jan Vieten and Christian Sauer",10
 		dc.b	"for sending the originals!",0
 _config		dc.b	"C1:B:Enhanced framerate;"
 		dc.b	"C2:B:Unlimited Shields;",0
-		dc.b	"$VER: EmpireStrikesBack.Slave 2.0b (27.11.2026)",0
+		dc.b	"$VER: EmpireStrikesBack.Slave 2.0b (07.12.2026)",0
 _HighsName	dc.b	"EmpireStrikesBack.highs",0
 _Version	dc.b	1			;1: game at $dc00, 2: at $c800
 		EVEN
