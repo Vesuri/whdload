@@ -33,7 +33,9 @@ the trace records no PCs on the 68030 and up, so use `sm` there), `cover`, `call
 the build's listing: `sm release`; also the fields a tick), `ops` and `opseq BUILD DIR K`
 (K consecutive ticks' recordings, paired, with the camera $780-$79f: what the in-between
 frames are drawn from), and `film N DIR` (N fields of sweep play, each field's displayed
-screen and copper list: what is shown, field by field). The checks below prove the exact
+screen and copper list: what is shown, field by field), and `watch N DIR` (the same as
+the game plays, no input, with the ship's sprite control words: run it while someone
+plays). The checks below prove the exact
 and the band-drawn frames; the in-between frames' pairing is judged from these. The trigger is the
 joystick's fire button (`JOY1_FIRE_BUTTON`); a game starts from the wave select (state
 $0b, about 1.5 s with its countdown), firing at a planet: move the mouse at once (about

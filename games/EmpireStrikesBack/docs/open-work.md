@@ -19,9 +19,12 @@ Work is on the a1200-030 only until the game is correct and at 50 frames a secon
    edges, the probots and walkers not turning with the camera (the copy's self-modified
    calls, `internals.md`, "The game's code in ExpMem"), the asteroids and the scripted
    flights keyed by their own object, the fireballs' lines by their fireball, and a
-   model replaced in its slot (`internals.md`, "Pairing"). Still to look at in play:
-   Vader's ship's flight at the TIE fighters' start (not reached here: keyed by its
-   site now), near TIE fighters, faces turning out of view (gone two frames early).
+   model replaced in its slot (`internals.md`, "Pairing"), and the ship's sprite at the
+   TIE fighters and the flight before them, moved by each frame ("The ship's sprite").
+   Still to look at in play: near TIE fighters, faces turning out of view (gone two
+   frames early), the TIE fighters' fireballs wobbling, the walkers' scene showing a
+   frame three times, the JEDI letter I's flight (its bars come apart for three frames
+   as it starts, its path wobbles and misses the small I).
 2. Frame rate on the a1200-030. The 50.0 frames a second measured before were with the
    objects drawn by the wrong scene's routines; with them right and the pairing above,
    43.1 to 50.0 over twelve 100-field windows of wave play (46.7 on average). Single heavy ticks draw two frames.

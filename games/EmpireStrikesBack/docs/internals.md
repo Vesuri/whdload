@@ -160,6 +160,17 @@ main loop's stack, the 3D code's copy and a screen in Fast RAM); without it, or 
   $746 is 2) record the letters won ($5cf70).
   The cannons read the crosshair ($47db6, $47db8) as it is at the replay: they follow
   it at 50 frames a second, as the crosshair (a sprite) does.
+- **The ship's sprite.** Vader's ship in the TIE fighters (state 2) and the ship in the
+  flight before them ($15) is sprites 0 and 1 side by side, not lines: $4704a sets their
+  control words ($470ba, $470da) from its position ($47046, $47048, which the tick moves),
+  $470aa clears them. Written in the tick, the ship moved once a tick and ahead of the
+  frames still queued. A recording tick keeps the position (`SmSpr`); each frame queued
+  carries it, an in-between frame's interpolated from the tick before's to the nearest
+  line and pixel (`SmSprQ`: HSTART counts two pixels, the control word's H0 bit the one,
+  which the game leaves clear, as the exact frame does), and the VBL writes it as it
+  shows the frame. Clearing them cancels the one queued. Watched field by field (`watch`,
+  a1200-030): the approach moves every field, the flight away 1, 2, 1 pixels a field
+  (it moved every third field before, then by 2 pixels every field but one in three).
 - **Pairing.** Ops are keyed by the object drawn and the place in its model's display
   list (model lines, return $3fab6/$3fb34), by the lattice cell (the ground's dots,
   $5c3ba), by the star's index (space's stars, $45a66, d7), by the object and the line's

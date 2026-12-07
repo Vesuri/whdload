@@ -38,6 +38,7 @@ SM_T		= 40			; farther than this (pixels) is not interpolated
 SM_TID		= 96			; the same for keyed ops (the ground's dots)
 SM_TL		= 1024			; the same for lines
 SM_OOFF		= 256			; lines moved with their model a tick (SmObjOff)
+SM_SPRD		= 64			; the ship's sprite moved more in a tick: not interpolated
 SM_TDEV		= 48			; a model's line whose end before is farther than
 					; this from where the model's box puts it takes
 					; its ends from the model (SmObjOff)
@@ -232,6 +233,10 @@ sv_ovl		rs.b	1		; ExpMem is Fast RAM: SmDq1 and SmBClr's blits
 sv_crun		rs.l	2*4*13		; SmBClr: the runs to clear (four planes, 13 each)
 sv_obox		rs.w	8		; SmObjOff: a model's ends' box, now and before
 sv_obj		rs.l	1		; the object drawn when not $752 (SmObjC; 0: $752)
+sv_spc		rs.b	4		; SmSpr: the ship's sprite this tick (VSTART, HSTART, VSTOP;
+sv_spp		rs.b	4		;  +3 set), the previous tick's,
+sv_rspr		rs.b	8		;  and the queued frame's control words (+0 the first's, +4
+					;  the second's VSTART, HSTART; +6 set: the VBL writes them)
 sv_fbo		rs.l	1		; SmLine: the fireball whose lines are counted,
 		rs.w	1		;  and its count
 sv_fr0		rs.l	1		; SmFPre: the run drawn in Fast RAM (0: none),
@@ -494,6 +499,8 @@ SmTick		movem.l	d0-d2/a0-a1,-(sp)
 		move.l	sv_prev(a1),d1
 		move.l	a0,sv_prev(a1)
 		move.l	d1,sv_cur(a1)
+		move.l	sv_spc(a1),sv_spp(a1)	; (the ship's sprite: this tick's to come)
+		clr.b	sv_spc+3(a1)
 		move.l	d1,sv_ptr(a1)
 		add.l	#(SM_OPS-SM_CALLSZ)*SM_OPSZ,d1
 		move.l	d1,sv_end(a1)
@@ -1439,7 +1446,8 @@ SmSwap		movem.l	d0-d7/a0-a6,-(sp)
 		tst.b	sv_ok(a3)
 		beq.b	.qq
 		bsr	SmLate
-.qq		move.l	sv_tgt(a3),sv_ready(a3)
+.qq		bsr	SmSprQ
+		move.l	sv_tgt(a3),sv_ready(a3)
 		cmp.w	#SM_N,d6
 		blo.w	.frame
 		add.w	#SM_N,sv_base(a3)	; the tick is presented
@@ -1578,16 +1586,22 @@ SmVbl		lea	_FixFields(pc),a0
 		addq.w	#1,(a0)
 		lea	SmV(pc),a3
 		move.l	sv_ready(a3),d1
-		beq.b	.x
+		beq.w	.x
 		move.w	(a0),d0
 		sub.w	sv_rt(a3),d0
 		bpl.b	.show
 		cmp.w	#-6,d0			; (implausibly far ahead)
-		bge.b	.x
+		bge.w	.x
 .show		clr.l	sv_ready(a3)
 		move.l	sv_disp(a3),sv_odisp(a3)
 		move.l	d1,sv_disp(a3)
 		move.w	(a0),d2			; on display from this field, or the next
+		tst.b	sv_rspr+6(a3)		; the ship's sprite as of this frame
+		beq.b	.ns
+		move.l	sv_rspr(a3),$470ba
+		move.w	sv_rspr+4(a3),$470da
+		move.w	sv_rspr+2(a3),$470dc
+.ns
 		bsr.w	SmLine0
 		cmp.w	#SM_VLINE,d0
 		bhi.b	.late
@@ -1617,6 +1631,129 @@ SmVbl		lea	_FixFields(pc),a0
 		move.w	d1,$1bd6.w
 		move.w	d1,$1bde.w
 .x		jmp	$52690			; the original call, returns to the VBL server
+
+; The ship's sprite (sprites 0 and 1, side by side: Vader's in the TIE fighters, state 2,
+; and its flight away, $15): $4704a sets their control words ($470ba, $470da) from its
+; position ($47046, $47048, moved by the tick), $470aa clears them. Written in the tick,
+; it jumped once a tick, ahead of the frames still queued. A recording tick keeps it
+; (sv_spc) and each frame queued carries it, interpolated from the tick before's
+; (SmSprQ), for the VBL to write as it shows the frame.
+SmSpr		move.w	$47046,d0		; (as $4704a)
+		move.w	$47048,d1
+		cmp.w	#196,d0
+		blt.b	.a
+		move.w	#196,d0
+.a		cmp.w	#114,d1
+		blt.b	.b
+		move.w	#114,d1
+.b		cmp.w	#-168,d0
+		bgt.b	.c
+		move.w	#-168,d0
+.c		cmp.w	#-96,d1
+		bgt.b	.d
+		move.w	#-96,d1
+.d		add.w	#265,d0
+		add.w	#50,d1
+		move.w	#199,d2
+		sub.w	d1,d2
+		lsr.w	#1,d0
+		lea	SmV(pc),a1
+		tst.b	sv_rec(a1)
+		beq.b	.w
+		lea	sv_spc(a1),a0
+		move.b	d2,(a0)+
+		move.b	d0,(a0)+
+		addq.w	#6,d2
+		move.b	d2,(a0)+
+		st	(a0)
+		rts
+.w		lea	$470ba,a0
+		lea	$470da,a1
+		move.b	d2,(a0)+
+		move.b	d2,(a1)+
+		move.b	d0,(a0)+
+		addq.w	#8,d0
+		move.b	d0,(a1)+
+		addq.w	#6,d2
+		move.b	d2,(a0)
+		move.b	d2,(a1)
+		rts
+
+SmSprOff	move.l	a0,-(sp)		; (as $470aa: none queued after it)
+		lea	SmV(pc),a0
+		clr.b	sv_rspr+6(a0)
+		clr.b	sv_spc+3(a0)
+		clr.b	sv_spp+3(a0)
+		move.l	(sp)+,a0
+		moveq	#0,d0
+		move.l	d0,$470ba
+		move.l	d0,$470da
+		rts
+
+; a3: SmV, d6: the frame (1 to SM_N) -> sv_rspr: the ship's sprite for it. An in-between
+; frame's is d6/SM_N of the way from the tick before's, to the nearest line and pixel:
+; HSTART counts two pixels, the control word's H0 the one (the game leaves it clear, as
+; the exact frame does); the flight's 4 pixels a tick step 1, 2, 1, not 0, 2, 2.
+SmSprQ		movem.l	d0-d3/a0-a1,-(sp)
+		lea	sv_spc(a3),a0
+		lea	sv_rspr(a3),a1
+		move.b	3(a0),6(a1)
+		beq.b	.x
+		moveq	#0,d0			; VSTART, HSTART (pixels), this tick's
+		move.b	(a0),d0
+		moveq	#0,d1
+		move.b	1(a0),d1
+		add.w	d1,d1
+		cmp.w	#SM_N,d6
+		bhs.b	.s
+		tst.b	sv_ok(a3)
+		beq.b	.s
+		tst.b	sv_spp+3(a3)
+		beq.b	.s
+		moveq	#0,d2			; or the tick before's, and the way from it
+		move.b	sv_spp(a3),d2
+		bsr.b	.i
+		bne.b	.s
+		move.w	d3,d0
+		exg	d0,d1
+		moveq	#0,d2
+		move.b	sv_spp+1(a3),d2
+		add.w	d2,d2
+		bsr.b	.i
+		exg	d0,d1
+		bne.b	.s
+		move.w	d3,d1
+.s		move.b	d0,(a1)			; VSTART, VSTOP
+		move.b	d0,4(a1)
+		addq.b	#6,d0
+		move.b	d0,2(a1)
+		moveq	#1,d0			; H0
+		and.b	d1,d0
+		move.b	d0,3(a1)
+		lsr.w	#1,d1			; HSTART, the second's 16 pixels on
+		move.b	d1,1(a1)
+		addq.b	#8,d1
+		move.b	d1,5(a1)
+.x		movem.l	(sp)+,d0-d3/a0-a1
+		rts
+; d0: now, d2: before -> d3: d6/SM_N of the way, rounded; NE: moved more than SM_SPRD
+.i		move.w	d0,d3
+		sub.w	d2,d3
+		bpl.b	.ip
+		neg.w	d3
+.ip		cmp.w	#SM_SPRD,d3
+		bhi.b	.ix
+		move.w	d0,d3
+		sub.w	d2,d3
+		muls	d6,d3
+		bmi.b	.in
+		addq.l	#SM_N/2,d3
+		bra.b	.id
+.in		subq.l	#SM_N/2,d3
+.id		divs	#SM_N,d3
+		add.w	d2,d3
+		cmp.w	d3,d3			; (EQ)
+.ix		rts
 
 ; d0.w: this field: the timing fix's count, plus one while the VBL server has not
 ; counted it yet (VERTB pending)
@@ -4428,6 +4565,8 @@ _PL_Smooth	PL_START
 		PL_PS	$226c,SmTick		; lea $90e.w,a0; move.w (a0)+,d0
 		PL_P	$5dc02,SmSwap		; jsr $40ac4
 		PL_PS	$1806,SmVbl		; jsr $52690 (FixVblCount)
+		PL_P	$4704a,SmSpr		; move.w $47046,d0
+		PL_P	$470aa,SmSprOff		; moveq #0,d0; move.l d0,$470ba
 		PL_P	$435f2,SmLine		; move.w $774,$77a
 		PL_P	$43832,SmVline		; move.w $946,d0; cmp.w $940,d0
 		PL_P	$435a0,SmPlot		; move.w d0,d4; lea $43b74,a0

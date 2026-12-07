@@ -22,6 +22,8 @@
     python3 tools/esb.py gdb CMD...          stop, run each gdb command (separated by ;), go on
     python3 tools/esb.py opseq BUILD DIR K   K consecutive ticks' recordings (paired) and camera to DIR
     python3 tools/esb.py film N DIR          N fields of sweep play: each displayed screen to DIR
+    python3 tools/esb.py watch N DIR         N fields as they play (no input): each displayed
+                                             screen and the ship's sprite words to DIR
     python3 tools/esb.py calls N FILE        profile N fields; every call (jsr, bsr) made in
                                              the game image to FILE: callee, caller, count
 
@@ -136,6 +138,29 @@ def film(server, g, rest):
             with open(f'{d}/{i:04d}.cop', 'wb') as f:
                 f.write(cop)
         g.cmd('monitor input JOY1_FIRE_BUTTON 0')
+    finally:
+        g.cont()
+    return 'ok'
+
+
+def watch(server, g, rest):
+    """N DIR: N fields as they play, no input: each field's displayed screen (NNNN.scr), the
+    copper list's first 32 bytes and the ship's sprite control words ($470ba, $470da) (NNNN.cop:
+    32 bytes, then 4 and 4) to DIR."""
+    import struct
+    n, d = rest.split()
+    d = os.path.abspath(d)
+    os.makedirs(d, exist_ok=True)
+    g.stop()
+    try:
+        for i in range(int(n)):
+            g.cmd('monitor fields 1')
+            cop = _read(g, '0x1bc4', 32)
+            hi, lo = struct.unpack('>H', cop[2:4])[0], struct.unpack('>H', cop[6:8])[0]
+            scr = hi << 16 | lo
+            g.cmd(f'dump binary memory {d}/{i:04d}.scr {scr} {scr + 32000}')
+            with open(f'{d}/{i:04d}.cop', 'wb') as f:
+                f.write(cop + _read(g, '0x470ba', 4) + _read(g, '0x470da', 4))
     finally:
         g.cont()
     return 'ok'
@@ -466,7 +491,7 @@ def opseq(server, g, rest):
     return f'{n} ticks'
 
 
-server = game_server('esb', commands={'film': film, 'opseq': opseq, 'fire': fire, 'mouse': mouse, 'sweep': sweep, 'cover': cover,
+server = game_server('esb', commands={'film': film, 'watch': watch, 'opseq': opseq, 'fire': fire, 'mouse': mouse, 'sweep': sweep, 'cover': cover,
                                       'mem': mem, 'hits': hits, 'frames': frames, 'span': span, 'key': key, 'keyspan': keyspan,
                                       'calls': calls, 'incl': incl, 'sm': sm, 'ops': ops,
                                       'gdb': gdb})
