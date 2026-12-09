@@ -1,0 +1,24 @@
+{
+  "archives": [
+    {
+      "input": "F-18Interceptor.lha",
+      "output": "F18InterceptorEnhanced-{version}-{date}.lha",
+      "replace": {
+        "F-18InterceptorInstall/F-18Interceptor.slave": "build:F18Interceptor",
+        "F-18InterceptorInstall/ReadMe": "release/ReadMe"
+      },
+      "add": {},
+      "remove": [],
+      "source": {
+        "dir": "F-18InterceptorInstall/source",
+        "variants": [
+          "F18Interceptor"
+        ],
+        "keep": [
+          "Makefile",
+          "Makefile_windows.mak"
+        ]
+      }
+    }
+  ]
+}
