@@ -16,8 +16,9 @@ harness runs the opening and walk routes (D1), and the baseline is measured (D2,
 done ([internals](internals.md#the-performance-slave-plan-b)), and so are L1, the logic gate
 and the opening's pace ([internals](internals.md#the-logic-gate-plan-l1)), P1, walking
 presentation frames ([internals](internals.md#presentation-frames-plan-p1)), P3, objects
-([internals](internals.md#objects-plan-p3)), and P4, presentation frames in vehicles,
-flight and space ([internals](internals.md#vehicles-flight-and-space-plan-p4)). P2 and P5 wait for routes: into a building,
+([internals](internals.md#objects-plan-p3)), P4, presentation frames in vehicles,
+flight and space ([internals](internals.md#vehicles-flight-and-space-plan-p4)), and M1, the hot code in
+fast memory ([internals](internals.md#hot-code-plan-m1)). P2 and P5 wait for routes: into a building,
 and in a vehicle drawn with the camera; P3's moving objects need one too. Vehicles,
 weapons and shots need progress in play, so a saved game from later in the game is the
 next input.

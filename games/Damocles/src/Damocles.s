@@ -18,16 +18,17 @@
 
 SAVESIZE	= $1cd8				;one saved game
 STACKSIZE	= $1000				;bit 2: the supervisor stack
+HOTSIZE		= $1000				;bit 5: the hot code, 2,710 bytes
 RESTOREMEM	= $6000				;bits 4/14: _restore_ranges, 24,488 bytes
 OBJECTMEM	= $3000				;bit 11: 256 pose histories (40 bytes each), page rounded
 OBJECTSAVE	= 256*40			;then live positions replaced for the depth sort
 OBJECTSAVES	= (OBJECTMEM-OBJECTSAVE)/14
-EXPSIZE		= STACKSIZE+RESTOREMEM+OBJECTMEM	;ws_ExpMem, whole 4 KB pages
+EXPSIZE		= STACKSIZE+HOTSIZE+RESTOREMEM+OBJECTMEM ;ws_ExpMem, whole 4 KB pages
 DELAYLINES	= 14063				;45 PAL fields: $50A24 on the A500
 ; Custom1 bits (Mercenary 3's numbers, docs/plan.md "Bits"). FIXES are on in both
 ; settings; Custom5 (Enhanced framerate) selects ACCEPTED.
 FIXES		= 1<<15
-ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<8|1<<11|1<<12|1<<14|1<<15|1<<24
+ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<8|1<<11|1<<12|1<<14|1<<15|1<<24
 
 ;======================================================================
 
@@ -198,6 +199,7 @@ _Start						;A0 = resident loader
 		bsr.w	_Stack
 		bsr.w	_Gate
 		bsr.w	_presentinit
+		bsr.w	_hotcode		;after every patch: the copies inherit them
 
 	;68040 and up: four jsr targets through vectors at $c0-$cc
 		move.w	_attnflags+2(pc),d0
@@ -232,6 +234,77 @@ _Start						;A0 = resident loader
 		bsr.w	_Fmode
 		move.w	#$2700,sr
 		jmp	$59472
+
+;----------------------------------------------------------------------
+; Custom1 bit 5, 68020 and up with fast memory: the hot code in fast memory (Mercenary 3's
+; M1). The numeric helpers $4B134..$4B2E2 and the projection kernels $564A6..$56D8E are
+; copied whole: their branches stay inside each block, they have no PC-relative operands,
+; and outside code enters them only at the seven entries, which become jumps to the
+; copies. The long-input entry $4B1D4 keeps its first two instructions and falls through the
+; $4B1D8 entry. The copy comes before the jumps; the SetCACR at boot flushes both.
+
+_hotcode	btst	#5,_custom1+3(pc)
+		beq.b	.done
+		bsr.b	_fastexp
+		beq.b	.done
+		addi.l	#STACKSIZE,d0
+		movea.l	d0,a1
+		movea.l	d0,a2
+		lea	$4b134,a0
+		move.w	#($4b2e2-$4b134)/2-1,d0
+.copy1		move.w	(a0)+,(a1)+
+		dbra	d0,.copy1
+		lea	$564a6,a0
+		move.w	#($56d8e-$564a6)/2-1,d0
+.copy2		move.w	(a0)+,(a1)+
+		dbra	d0,.copy2
+		lea	_hotentries(pc),a0
+.next		move.l	(a0)+,d0
+		beq.b	.done
+		movea.l	d0,a1
+		moveq	#0,d0
+		move.w	(a0)+,d0
+		add.l	a2,d0
+		move.w	#$4ef9,(a1)+		;jmp abs.l
+		move.l	d0,(a1)
+		bra.b	.next
+.done		rts
+
+; The ExpMem block in fast memory, on a 68020 or better: d0 its base and Z clear, else
+; d0 0 and Z set. Zorro II fast memory ($200000..$9FFFFF) or 32-bit memory; not chip
+; memory and not the $C00000 slow memory. After Mercenary 3's test.
+_fastexp	move.w	_attnflags+2(pc),d0
+		btst	#AFB_68020,d0
+		beq.b	.no
+		move.l	_expmem(pc),d0
+		cmpi.l	#$200000,d0
+		blo.b	.no
+		cmpi.l	#$a00000,d0
+		blo.b	.yes
+		cmpi.l	#$1000000,d0
+		blo.b	.no
+.yes		tst.l	d0
+		rts
+.no		moveq	#0,d0
+		rts
+
+; Each entry and its offset in the copy (Mercenary 3's $4B134, $4B1C6, $4B1D8, $57380,
+; $57388, $573A0 and $57914).
+_hotentries	dc.l	$4b134
+		dc.w	0
+		dc.l	$4b1c6
+		dc.w	$4b1c6-$4b134
+		dc.l	$4b1d8
+		dc.w	$4b1d8-$4b134
+		dc.l	$564a6
+		dc.w	$4b2e2-$4b134
+		dc.l	$564ae
+		dc.w	$4b2e2-$4b134+$564ae-$564a6
+		dc.l	$564c6
+		dc.w	$4b2e2-$4b134+$564c6-$564a6
+		dc.l	$56a3a
+		dc.w	$4b2e2-$4b134+$56a3a-$564a6
+		dc.l	0
 
 ;----------------------------------------------------------------------
 ; Custom1 bit 15, 68040 and up: the self-modifying code the shipped slave leaves alone
@@ -464,7 +537,7 @@ _presentinit	btst	#4,_custom1+3(pc)
 		beq.w	.done
 		move.l	_expmem(pc),d0
 		beq.w	.done
-		add.l	#STACKSIZE,d0
+		add.l	#STACKSIZE+HOTSIZE,d0
 		lea	_restore_buffer(pc),a0
 		move.l	d0,(a0)
 		lea	_cliplimit(pc),a1
@@ -564,7 +637,7 @@ _objectinit	btst	#3,_custom1+2(pc)
 		move.w	_attnflags+2(pc),d1
 		btst	#AFB_68020,d1
 		beq.w	.done
-		addi.l	#STACKSIZE+RESTOREMEM,d0
+		addi.l	#STACKSIZE+HOTSIZE+RESTOREMEM,d0
 		lea	_object_buffer(pc),a0
 		move.l	d0,(a0)
 		movea.l	d0,a0

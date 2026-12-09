@@ -239,10 +239,12 @@ The order follows their dependencies. Each is measured off and on, on the routin
 and `a1200-fast`, and checked with options off, world speed, the replay, restore hashes,
 and identical still-scene screenshots off and on.
 
-**M1. Hot code** (bit 5, `_hotcode`, `_hotentries`). The numeric helpers `$4B134..$4B2E2`
+**M1. Hot code** ✓ (bit 5, `_hotcode`, `_hotentries`, `_fastexp`). The numeric helpers `$4B134..$4B2E2`
 are byte-identical at the same address. The projection kernels are `$564A6..$56D8E`,
 with entries mapped from Mercenary 3's `$4B134`, `$4B1C6`, `$4B1D8`, `$57380`, `$57388`,
-`$573A0` and `$57914`.
+`$573A0` and `$57914`. Measured ([internals](internals.md#hot-code-plan-m1)): the
+`a1200-fast` walks at 100 frames (84 without), the `a1200-030` reaches the gate's 125
+(106), and nothing loses.
 
 **M2. Lookup tables** (bit 6). `$60000..$66104` is identical at the same address. Make a
 new list of the table-base loads by scanning Damocles' code. Six of Mercenary 3's 77
@@ -299,5 +301,5 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 - [x] B1 [x] B2 [x] B3 [x] B4
 - [x] L1
 - [x] P1 [ ] P2 [x] P3 [x] P4 [ ] P5
-- [ ] M1 [ ] M2 [ ] R1 [ ] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
+- [x] M1 [ ] M2 [ ] R1 [ ] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
 - [ ] X1
