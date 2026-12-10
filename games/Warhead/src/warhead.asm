@@ -193,6 +193,10 @@ _loader		mulu	#512,d1			;start on disk
 		lea	MAIN,a0
 		lea	MAINEND,a1
 		bsr	_fixbw
+		lea	_pl020,a0		;and the code that changes itself
+		lea	0,a1
+		move.l	_resload,a2
+		jsr	(resload_Patch,a2)
 
 		move.l	_custom1(pc),d0		;and with Enhanced framerate the pace
 		beq	.2
@@ -238,6 +242,15 @@ _loader		mulu	#512,d1			;start on disk
 		PL_P	$5d310-$ab2,_savegame
 		PL_END
 
+	;68020 or better
+_pl020		PL_START
+		PL_PSS	$46b78-$ab2,_hline,2	;a HUD line's case: a jump, not a branch
+		PL_S	$46b80-$ab2,8		;it rewrites before taking it (cached
+		PL_PS	$46bb2-$ab2,_hline2	;stale with the caches on)
+		PL_W	$46bba-$ab2,$4ed0	;jmp (a0)
+		PL_W	$46bbc-$ab2,$4e71	;nop
+		PL_END
+
 	;68020 or better, Enhanced framerate
 _plfast		PL_START
 		PL_P	$5af5a-$ab2,_vbl1	;set the swap flag, wait for the VBL
@@ -257,7 +270,6 @@ _plfast		PL_START
 		PL_PSS	$5ba8e-$ab2,_sk5ba8e,2	;bobs, text, HUD lines and points, the
 		PL_PS	$5ba56-$ab2,_sk5ba56	;target box, the screen fill
 		PL_PSS	$46b50-$ab2,_sk46b50,2
-		PL_PSS	$46b78-$ab2,_sk46b78,2
 		PL_PS	$46912-$ab2,_sk46912
 		PL_PSS	$46964-$ab2,_sk46964,2
 		PL_PS	$4ced8-$ab2,_sk4ced8
@@ -867,11 +879,26 @@ _sk46b50	btst	#0,_skip(pc)
 		add.w	d7,d7
 		lea	$44222,a0
 		rts
-_sk46b78	btst	#0,_skip(pc)
+; The HUD line ($46b78) picks its case (d7) by writing the branch displacement at $46bbc
+; from the table at $46d3e and taking the branch at $46bba. _hline keeps the displacement,
+; _hline2 (at $46bb2) puts the target in a0, which the cases do not use, for a jmp (a0)
+; at $46bba: from its own return address, so the same in any copy of the code.
+_hline		btst	#0,_skip(pc)		;an undrawn tick (Enhanced framerate)
 		bne	_skret
 		add.w	d7,d7
 		lea	$46d3e,a0
+		move.l	a1,-(a7)
+		lea	_hdisp(pc),a1
+		move.w	(a0,d7.w),(a1)
+		move.l	(a7)+,a1
 		rts
+_hline2		move.w	(a0,d0.w),d0		;$46bb2-$46bb7
+		move.w	d0,d3
+		move.l	(a7),a0			;$46bb8: the branch's displacement
+		addq.l	#4,a0			;counts from $46bbc
+		add.w	_hdisp(pc),a0
+		rts
+_hdisp		dc.w	0
 _sk46912	btst	#0,_skip(pc)
 		bne	_skret
 		cmp.w	#198,d1

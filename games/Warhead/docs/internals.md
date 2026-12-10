@@ -125,6 +125,11 @@ On a 68020 or better:
   the long before `_swap3`. The `VERIFY` test build checks the split: every 16th drawn tick
   it runs the drawn and the undrawn variant from the same saved Chip RAM and compares. It also
   draws the frame a second time through the game's own clipping and compares the pictures.
+- **The HUD line no longer changes its own code** (68020 or better). `$46b78` (program offset
+  `$3f50a`) picks a line's case by writing a branch displacement at `$46bbc` from the table
+  at `$46d3e` and then taking that branch (`$46bba`); with the caches on the branch can run
+  stale. `_hline` keeps the displacement, `_hline2` (at `$46bb2`) puts the target into `a0`
+  (unused by the cases), computed from its own return address, and `$46bba` is `jmp (a0)`.
 - **Polygons on the screen are not clipped** (with `CUSTOM1`). The clipper (`$465e6`,
   program offset `$3ef78`) clips against the four screen edges in four passes, each copying
   the corners that are inside, then fills (`$46458`) from the last copy. `_clip` fills a
