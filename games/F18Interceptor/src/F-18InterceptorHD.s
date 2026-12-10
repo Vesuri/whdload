@@ -303,6 +303,31 @@ _patchexe
 	rts
 
 	
+	IFD	RENDER2
+; DBL n,site,target: the jsr at SITE goes to dbl, which calls TARGET twice
+DBL	MACRO
+	PL_PS	\2,dbl
+	PL_GA	\2,dbl_tab+8*\1
+	PL_GA	\3,dbl_tab+8*\1+4
+	ENDM
+
+dbl
+	move.l	(a7),a0
+	subq.l	#6,a0
+	lea	dbl_tab(pc),a1
+.find	cmp.l	(a1)+,a0
+	beq.b	.hit
+	addq.l	#4,a1
+	bra.b	.find
+.hit	move.l	(a1),-(a7)
+	move.l	(a7),a0
+	jsr	(a0)
+	move.l	(a7)+,a0
+	jmp	(a0)
+
+dbl_tab	ds.l	2*48
+	ENDC
+
 pl_main
 	PL_START
 	; section 1: cpu dependent loop
@@ -339,6 +364,61 @@ pl_main
 	; its fps measurement ($1994e, 800000/ms per 8 frames) would then divide by zero
 	PL_W	$198e4,$4e75
 	PL_W	$1994e,$4e75
+	ENDC
+
+	; experiment only (docs/development.md): the listed calls of the frame $1124 run twice
+	IFD	RENDER2
+	IFD	R2A
+	DBL	0,$11ac,$22e38
+	DBL	1,$11cc,$1f19c
+	DBL	2,$11da,$231f6
+	DBL	3,$11f6,$fa24
+	DBL	4,$1204,$fa36
+	DBL	5,$1212,$1c0ec
+	DBL	6,$1228,$72dc
+	DBL	7,$1242,$72dc
+	DBL	8,$1250,$fbcc
+	DBL	9,$1260,$fbcc
+	DBL	10,$126e,$72dc
+	DBL	11,$12cc,$25238
+	DBL	12,$12d2,$2548a
+	DBL	13,$12d8,$25cf2
+	DBL	14,$12de,$27d78
+	DBL	15,$12e4,$25bf6
+	DBL	16,$12ea,$25a4c
+	DBL	17,$1308,$2697a
+	DBL	18,$130e,$26a10
+	DBL	19,$132c,$26c3c
+	DBL	20,$1356,$26ade
+	DBL	21,$1374,$26bee
+	DBL	22,$1392,$253ec
+	DBL	23,$13a0,$24b1a
+	DBL	24,$13a6,$2736c
+	DBL	25,$13ac,$254d4
+	DBL	26,$13b2,$26c96
+	DBL	27,$13b8,$26d24
+	DBL	28,$13be,$26590
+	DBL	29,$13c4,$25808
+	DBL	30,$13ca,$26528
+	DBL	31,$13d0,$26db2
+	DBL	32,$13d6,$25630
+	DBL	33,$1408,$26a10
+	DBL	34,$140e,$26ade
+	DBL	35,$1414,$2697a
+	DBL	36,$1426,$26db2
+	DBL	37,$1440,$1fc58
+	DBL	38,$14d0,$1fab6
+	ENDC
+	IFD	R2B
+	DBL	0,$1192,$f770
+	DBL	1,$11a0,$19a5e
+	DBL	2,$127c,$3d4c
+	DBL	3,$1282,$4aa0
+	DBL	4,$1434,$4392
+	DBL	5,$150a,$277b2
+	DBL	6,$1186,$199ac
+	DBL	7,$118c,$43f2
+	ENDC
 	ENDC
 
 	PL_IFC3

@@ -9,8 +9,10 @@
                         the VBL's field counter ($3a82c), the frame counter ($3a992) and the
                         words at each PatchSeg offset OFF (hex), LEN words (default 1)
   toframe N             run (in 10-field steps, then frame by frame) until the frame
-                        counter ($3a992) is N-1 at the swap call; stays stopped there
+                        counter ($3a992) is at least N-1 at the swap call; stays stopped
+                        there
   dump ADDR LEN FILE    raw memory to FILE (repo-relative or absolute)
+  snap FILE             the game's state hunks (2, 71, 72; SNAP_HUNKS) to FILE, end to end
 
     python3 tools/f18.py serve          (INSTANCE=, SETUP=, WHD_ARGS=, ... as for make run)
     python3 tools/f18.py hunks
@@ -211,15 +213,16 @@ def cmd_toframe(server, g, rest):
     n = int(rest.split()[0], 0)
     g.stop()
     for _ in range(3000):
-        if read_word(g, 0x3a992) >= n - 3:
+        if read_word(g, 0x3a992) >= n - 4:
             break
         g.cmd('monitor fields 10', timeout=300)
+    # always end on the breakpoint: the 10-field steps stop anywhere in a frame
     g.cmd(f'break *{runtime(0x7efe):#x}')
     try:
         for _ in range(50):
+            g.cmd('continue', timeout=600)
             if read_word(g, 0x3a992) >= n - 1:
                 break
-            g.cmd('continue', timeout=600)
     finally:
         g.cmd('delete')
     return f'frame counter {read_word(g, 0x3a992):#x}\n'
@@ -259,8 +262,29 @@ def cmd_dump(server, g, rest):
     return f'{len(data)} bytes\n'
 
 
+SNAP_HUNKS = (2, 71, 72)
+
+
+def cmd_snap(server, g, rest):
+    target = Path(os.path.abspath(rest.strip()))
+    hunks = json.loads(hunks_json().read_text())['hunks']
+    was = g.running
+    g.stop()
+    try:
+        parts = []
+        for i in SNAP_HUNKS:
+            h = hunks[i]
+            parts.append(dump(g, h['addr'], h['size'], str(target) + '.part'))
+    finally:
+        if was:
+            g.cont()
+    os.remove(str(target) + '.part')
+    target.write_bytes(b''.join(parts))
+    return f'{sum(map(len, parts))} bytes\n'
+
+
 server = game_server('f18', commands={'hunks': cmd_hunks, 'frames': cmd_frames, 'toframe': cmd_toframe, 'key': cmd_key, 'menu': cmd_menu,
-                                      'dump': cmd_dump})
+                                      'dump': cmd_dump, 'snap': cmd_snap})
 
 if __name__ == '__main__':
     server.main(sys.argv[1:])

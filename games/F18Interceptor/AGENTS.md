@@ -1,8 +1,9 @@
 # F/A-18 Interceptor
 
 Intellisoft/Electronic Arts' F/A-18 Interceptor (1988) as JOTD's WHDLoad slave 2.0, brought
-in unchanged; no improvement work has been done yet. The slave is by JOTD (1.0, 2001, to 2.0,
-11.06.2022; 2.0's speed regulation fix is paraj's), credited in the ReadMe and the source
+in unchanged; the 50 fps work is in analysis (docs/open-work.md), the release unchanged.
+The slave is by JOTD (1.0, 2001, to 2.0, 11.06.2022; 2.0's speed regulation fix is
+paraj's), credited in the ReadMe and the source
 header. Its source is kept in JOTD's whdload_slaves (`F/F-18Interceptor/usr` at b6abf976), so
 game.conf `AUTHOR` is JOTD and `UPSTREAM` that path.
 The repository's rules and shared docs are in the root `AGENTS.md` and `docs/index.md`;
@@ -18,5 +19,6 @@ Read `docs/open-work.md` first.
 
 The slave source is `src/` (`F-18InterceptorHD.s` with `ReadJoypad.s`). `tools/f18.py` is
 the game server (the demo, hunk map, frame stepping); `tools/image.py`, `prof.py`,
-`decompile.py` and `callgraph.py` are the static and profile tools
+`decompile.py`, `callgraph.py` and `globals.py` are the static and profile tools;
+`demo_states.sh` and `statecmp.py` compare the demo's state between builds
 ([development.md](docs/development.md), "Tools").

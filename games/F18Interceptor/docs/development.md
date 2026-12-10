@@ -83,6 +83,7 @@ so state and timing compare between machines at equal frame counters.
 | `tools/image.py build \| dis START END \| where OFF \| rt2off ADDR` | the executable relocated with each hunk at `$400000` + its PatchSeg offset (`tmp/image.bin`); objdump by PatchSeg offset |
 | `tools/prof.py TRACE HUNKS.json [--count OFF,...] [--sites A:B,...]` | a trace's cycles per function, per Kickstart routine (KickEmu's image), per call site of the frame routine; executions per field of given offsets (`$7efe` counts frames) |
 | `tools/decompile.py import`, `export START END` | Ghidra project of `tmp/image.bin` seeded with the function starts and named library stubs; decompiled C to `tmp/ghidra/` (AmigaXDev's `ExportDecompiled.java`). A reading aid: the listing and traces are the evidence |
+| `tools/globals.py who ROOTS OFF... \| coupled SIM DRAW` | readers and writers of globals in the decompiled C; the draw-to-simulation couplings |
 | `tools/callgraph.py [OFF...]` | for each call of a routine (default the frame `$1124`): its static subtree's size, whether it reaches the drawing primitives, the globals it writes. Blind to `jsr (an)` |
 
 The measurements in [internals.md](internals.md): the fields-per-frame sweep is
@@ -95,3 +96,23 @@ adds `EXTRA_ARGS='--uae_immediate_blits=true --uae_waiting_blits=disabled'`.
 measurement build: the game's 15 fps wait and its fps measurement return at once. Run it
 with `BUILD=nolimit NOBUILD=1` and `CUSTOM3=1`. The release bytes are unchanged
 (`make check`).
+
+`render2a` and `render2b` (`DEFINES_render2a`/`_render2b`, `-DRENDER2 -DR2A`/`-DR2B`) are
+experiment builds: the listed `jsr` sites of the frame `$1124` go to `dbl`, which calls
+the target twice (`PL_GA` fills its table of sites and targets). `R2A` lists every draw
+and instrument call, `R2B` the tick calls that might draw. The split check
+(internals.md, "The split"), two emulators at a time:
+
+```sh
+make build BUILD=release; make build BUILD=render2a
+tools/demo_states.sh s1 release & tools/demo_states.sh s2 release release2 & wait
+tools/demo_states.sh s1 render2a
+python3 tools/statecmp.py tmp/states/release tmp/states/render2a tmp/states/release2 --tally
+```
+
+`demo_states.sh` boots the a1200-040 with an instant blitter and the game's limiter, so
+every build runs each frame at the same time; it snapshots hunks 2, 71 and 72 (`f18.py
+snap`) at 96 frame counters. `statecmp.py` pairs two runs by frame counter and, given a
+second run of the first build, leaves out what differs between two runs of the same build.
+`tools/globals.py who|coupled` reads the decompiled C for who writes and reads which
+global, and which globals the draw calls write that the simulation reads.

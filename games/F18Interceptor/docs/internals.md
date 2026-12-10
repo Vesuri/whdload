@@ -76,28 +76,98 @@ the CPU works on except the bitplanes is already in Fast RAM; the CPU's chip-bus
 | `$827c` | the swap: `WaitBOVP` (the slave's regulation hooks this call at `$8286`), point the view at the new copper lists, `LoadView`, flip `$3a724`. The next frame starts drawing at once into the buffer just replaced, which the display shows until the next vertical blank (the beam is below the viewport by then) |
 
 The frame `$1124` (decompiled: `tools/decompile.py`; `$3ab8c` is the game's own progress
-marker, written between stages):
+marker, written between stages), every call with its role. **Tick**: game state, once per
+simulation step. **Draw**: the picture, can run again on the same state (checked, "The
+split" below). **Mixed**: draws, and also writes state the next step reads.
 
-1. `$1514` input: drains the keyboard queue (`$8da6`/`$daa0`), takes the mouse deltas the
-   VBL server integrated; `$1748` flight-time accounting and status; `$3c94`.
+1. Tick: `$1514` input (drains the keyboard queue `$8da6`/`$daa0`, takes the mouse deltas
+   the VBL server integrated); `$1748` flight-time accounting and status; `$3c94` a blink
+   phase (`$3a948` counts 8 frames, `$3a946` the bits `$3d4c` reads).
 2. Only while flying (`$3a84d`, the slave's in-game flag):
-   - `$41e8` state and flags; `$f54e` the simulation: `$16af8` (33 KB, 111 functions: flight
-     model, other aircraft, weapons; its static call graph reaches no drawing code), the camera's tile (`$3aa04`/`$3aa06`)
-     and the terrain-redraw flags; `$22074`, `$f45e` the view camera (`$3ab1a`-`$3ab30`);
-     `$199ac`, `$43f2`, `$f770`, `$19a5e`, `$19d28` (not classified yet).
-   - Rendering: `$22e38` sky and horizon; `$1f19c` ground (the per-plane background fills,
-     `$2486c`); `$231f6`; `$fa24`/`$fa36` two object passes (`$3a91d` 0/1); `$1c0ec`; `$1ad18`,
-     `$72dc`; `$fbcc` the object table's objects. Each object pass takes positions relative
-     to the camera, transforms them (`$1082a`) and draws through a per-type routine
-     (`jsr (a2)` from a table), which a static call graph does not see.
-   - `$3d4c`, `$4aa0`; the cockpit instruments (hunk 39: `$25238`-`$27d78`, some only every
-     2nd, 4th, 8th or 16th frame by the frame counter, e.g. `$26a10` airspeed, `$26ade`
-     altitude).
-   - `$4392`, `$26a0e`, `$1fc58`; `$197d6` the frame limiter and the one-second timers;
-     every 8th frame `$1994e` (the fps measurement), every 16th `$48f78`, every 32nd
-     `$24062` or `$eff4`.
+   - Tick: `$41e8` view changes (cockpit/outside toggle, `$3a97e`); `$1a25a`, `$1a258`
+     empty; `$f54e` the simulation: `$16af8` (33 KB, 111 functions: flight model, other
+     aircraft, weapons; its static call graph reaches no drawing code), the camera's tile
+     (`$3aa04`/`$3aa06`) and the terrain-reload flags `$3a910`; `$22074` the view
+     (`$221f0` cockpit, `$22092` outside); `$f45e` the camera position (`$3ab1a`-`$3ab3c`,
+     `$3ab2a`-`$3ab30`) from the viewed object's position (`+$14`-`+$1c`) and matrix (`+$94`
+     up); `$199ac` the altitude band `$3a90c`; `$43f2` terrain zone flags (`$3a923`,
+     `$3a924`, `$3a83e`, `$3a982` bit 1; sets `$3a910` on a zone change); `$19a5e` the
+     screen-shake sequence (`$3a878`: a table step per frame into `$3a990`, `$3aa3c`,
+     `$3a9d0` = rows x 40).
+   - Draw preparation: `$f770` reloads the terrain tiles around the camera tile
+     (`$3aa00`/`$3aa02`) when `$3a910` asks, then `$1122c`, `$11444` and `$130b8` or
+     `$130d8` by frame parity (the ground objects); `$19d28` starts the projected-object list
+     (`$3aa82` = `$43368`, `$3b23a` = 0).
+   - Draw: `$22e38` sky and horizon; `$1f19c` ground (the per-plane background fills,
+     `$2486c`); `$231f6`; `$fa24`/`$fa36` two object passes (`$3a91d` 0/1); `$1c0ec`;
+     `$1ad18` (decides whether `$72dc` or `$fbcc` draws first); `$72dc`; `$fbcc` the object
+     table's objects. Each object pass takes positions relative to the camera, transforms
+     them (`$1082a`; distant objects only every 4th frame by the frame counter) and draws
+     through a per-type routine (`jsr (a2)` from a table), which a static call graph does
+     not see; per-object counters in the pass entries (`+6`, `+7`, `$3a975`) step once per
+     draw (animations).
+   - Tick: `$3d4c` the warning and message state (`$3ab98`, `$3a984`, `$3a986`, from
+     `$3a926`, `$3ac08` and the blink bits); `$4aa0` sound (engine, and the effects posted
+     in `$3ac0c`; countdowns `$3a84f`, `$3a870`).
+   - Mixed: the cockpit instruments (hunk 39: `$25238`-`$27d78`), some only on some frames
+     by the frame counter (`& 3` < 2 or >= 2, `& 7` < 2, `& 15` < 2: each update lands in
+     both buffers on consecutive frames), all of them while `$3a8ef` > 0 (`$eff4` sets 3:
+     redraw everything). They keep per-buffer lists of what each buffer shows (`$437c8`/
+     `$437f0` by `$3a724`). The radar `$25cf2` (with `$25d66`, `$25dde`) is game logic as
+     well: from the projected objects (`$43368`) it sets the objects' radar and lock flags
+     (`+$20` bit 6, `+1` bit 6), the threat bits `$3a925`/`$3a926`, the lock countdown
+     `$3a927`, `$3aa78`, `$3ab98` and sound events in `$3ac0c`; `$27d78`'s tree (`$285f4`,
+     `$28860`, `$28884`) posts `$3ac08`/`$3ac0c` and `$3a96c`; `$26db2` writes `$3a91a`,
+     `$3aa7c`.
+   - Tick: `$4392` resets the viewed object when it is gone; `$26a0e` empty; `$197d6` the
+     frame limiter and the one-second timers; every 8th frame `$1994e` (the fps
+     measurement), every 16th `$48f78` (`graphics.FreeSprite(0)`), every 32nd `$24062`
+     (clears four 40-byte lists at `$3a736`-`$3a742`) or `$eff4` (redraw all instruments).
+   - Draw: `$1fc58`, between `$4392` and `$197d6`, only with `$3a865` set and the outside view (`$3a83d`).
    - The frame counter `$3a992` += 1 (not while paused, `$3a866`).
-3. `$1fab6`; with `$3a86a` a debug overlay (`$23f7c`, `$2663a`: the measured fps); `$277b2`.
+3. Draw: `$1fab6` the fixed ground objects of the list at `$37ade` (its own blink counter
+   `$3a93b`); with `$3a86a` a debug overlay (`$23f7c`, `$2663a`: the measured
+   fps). Mixed: `$277b2` the message text, a typewriter with frame-counted delays
+   (`$3a7fc`-`$3a800`), drawing as it goes.
+
+### The split
+
+**Running the draw calls twice changes no simulation state.** Experiment builds call a set
+of `$1124`'s calls twice in a row (`render2a`: every draw and instrument call;
+`render2b`: `$f770`, `$19a5e`, `$3d4c`, `$4aa0`, `$4392`, `$277b2`, `$199ac`, `$43f2`;
+development.md). The demo's state (hunks 2, 71, 72: every variable, the object table, the
+draw lists) at 96 frame counters from `$100` to `$320` (`tools/demo_states.sh`) against
+the original's, less what differs between two runs of the original itself (35-53 bytes:
+the timers, the field counter, the `timer.device` times):
+
+| Build | Bytes differing beyond the noise | Where |
+|---|---|---|
+| `render2a` | 60-98 a frame, not growing | draw-owned state only: the pass entries' counters (`$3ad52` + `$80`n, `$3b23b`, `$3a975`), `$3a93b`, draw scratch (`$3a7db`-`$3a7e5`, `$3a9af`-`$3a9fd`, `$3aa11`, `$43388`-`$433c5`, `$437c8`-`$43809`), instrument flags (`$3a8b2`-`$3a8fd`) |
+| `render2b` | 2-18 a frame | `$3a84f` (a sound countdown) on 2 frames; the rest timing |
+
+Neither diverges: the object table, the camera and everything the simulation keeps are
+identical at every compared frame. The demo exercises little of `render2b`'s logic (no
+messages, few warnings), so that run says little about it; those calls are state machines
+stepped once per call and stay with the tick.
+
+**But the draw calls feed the next step.** Drawing twice on the same state is idempotent;
+drawing on another state is not. `tools/globals.py coupled` lists what the draw calls'
+call trees write that the simulation's read. Besides the drawing context (`$3a79e`-`$3a7a2`,
+`$3aa0c`, `$3abd6`, set before each use), these are:
+
+- the radar and instruments (above): lock and radar flags in the object table, threat bits,
+  the lock countdown, sound events, warning state;
+- the object passes: `$3aa6c`/`$3aa6e` (the current object, also the simulation's loop
+  variable), `$3abfa` (the viewed object's depth, read by the engine sound `$530e`),
+  `$3a91c`, `$3a973`, `$3ab70`, `$3abf4` (transform parameters `$1082a` reads);
+- `$72dc`'s tree: `$3a944`/`$3a945` and `$3ad2a`-`$3ad32` (read by the AI `$178f6`),
+  `$3ab04`-`$3ab08` (by `$6b0e`, `$19c0e`), `$3ab88`, the player's `+$7d`
+  (`$3b2b9`, by `$11444`, `$1b5e2`, `$1d22a`);
+- `$1fc58`: `$3a967` (by `$1d756`).
+
+So a frame drawn from an interpolated state would hand the next step values computed from
+that state instead of the step's own, and the draw-owned counters would step once per
+drawn frame instead of once per step.
 
 ## Time sources
 
