@@ -46,8 +46,8 @@ applied after `pl_main`; open-work.md step 3):
 | `$1996c` | 20 + `$06f8` | `PL_PS fps_guard` | `$1994e`'s `move.l #800000,d0` before `divu.w d1,d0`: d1 (ms for 8 frames) at least 13 |
 
 Then `bl_init` (`src/blend.s`, step 4) resolves the PatchSeg offsets it calls and writes,
-allocates its buffers (89 KB, `MEMF_PUBLIC`; the build asks 96 KB more fast memory,
-`FASTMEMSIZE` `$68000`) and, if that worked, applies `pl_blend`:
+allocates its buffers (89 KB, `MEMF_PUBLIC`; the build asks 112 KB more fast memory,
+`FASTMEMSIZE` `$6c000`, with `raster.s`'s 13 KB) and, if that worked, applies `pl_blend`:
 
 | PatchSeg offset | Hunk + offset | Patch | What |
 |---|---|---|---|
@@ -57,6 +57,24 @@ The `enhanced` build's `vbl_hook` also counts the fields that show a new picture
 copper list in `GfxBase->LOFlist` changed), for `tools/f18.py shown`. Development only:
 hunk 62's last 32 bytes (`$32a38` + 424; the hunk is not used) hold pointers the tools read
 (`shown`'s counters; with `BLDIFF` where a blend frame starts and ends).
+
+Then `rs_init` (`src/raster.s`, step 5) resolves its offsets, allocates the mask plane, the
+fill table and a line buffer (13 KB, `MEMF_PUBLIC`) and, if that memory is Fast RAM (not
+below 2 MB: on a stock A1200 the game runs in Chip RAM and the blitter is faster), applies
+`pl_raster` ("Rendering and the blitter"):
+
+| PatchSeg offset | Hunk + offset | Patch | What |
+|---|---|---|---|
+| `$008a2` | 0 + `$08a2` | `PL_PS rs_maskptr` | the mask plane's pointer `$3a79a`: the Fast RAM one |
+| `$2514a` | 36 + `$11da` | `PL_P rs_line` | a polygon edge: the line blit by the CPU |
+| `$24eb2` | 36 + `$0f42` | `PL_P rs_fill` | the fill blit by the CPU, or left to `rs_poly`/`rs_back` |
+| `$24f18` | 36 + `$0fa8` | `PL_P rs_copy` | `$24eec`'s blit (`$0fca`) by the CPU |
+| `$24f70` | 36 + `$1000` | `PL_P rs_comb` | `$24f46`'s combine blit by the CPU |
+| `$24f92` | 36 + `$1022` | `PL_P rs_clear` | the mask's clear by the CPU |
+| `$25048` | 36 + `$10d8` | `PL_P rs_dither` | `$24fda`'s patterned combine by the CPU |
+| `$24a2a` | 36 + `$0aba` | `PL_P rs_poly` | the polygon: fill, combines and clear in one pass |
+| `$2486c` | 36 + `$08fc` | `PL_P rs_back` | the background by the CPU, then the ground in one pass |
+| `$2462e` | 36 + `$06be` | `PL_P rs_tline` | a thin line ($2455e): walked once, set or cleared per plane |
 
 ## Speed regulation
 
@@ -211,9 +229,13 @@ exact frame is then shown a step late, so the picture lags the simulation by one
    field 1, and two of them plus the exact frame by field 3. A miss (predicted, or a step
    whose swap came late after in-between frames) holds them off for 64 steps, doubling
    each miss in a row up to 1024; a step on time after them resets the hold.
-3. Save hunks 71, 72 and 73 (37 KB, `bl_save`). These are all a blend frame writes
+3. Save hunk 71, hunk 72 from `$43300` (the instruments' per-buffer lists `$437c8`,
+   `$437f0`) and hunk 73 (19 KB, `bl_save`). A blend frame writes only hunks 71-73
    (`blenddiff` over cockpit and outside scenes); hunk 73 holds the object passes' lists
-   (`$43a4a`, `$440da`) with per-entry animation counters.
+   (`$43a4a`, `$440da`) with per-entry animation counters. The rest of hunk 72 is the
+   drawing's own work buffers (`$3d43c`, `$3fe3c`, `$4043c`, `$40a3c`, `$4103c`,
+   `$4163c`): only drawing code reaches them (`globals.py who`), and the demo's state,
+   hunk 72 included, stays the `noblend` build's without restoring them.
 4. For k = 1, 2: write the poses k/3 of the way (objects of the same type and tiles in
    both snapshots that moved less than 2^20 units; angles the short way round; matrices
    element by element), run the view's matrix code and the camera on them (`$22074` in the
@@ -224,7 +246,9 @@ exact frame is then shown a step late, so the picture lags the simulation by one
    `$12a4`) or the outside view's speed and altitude text (`$26a10`, `$26ade`, `$2697a`,
    `$26db2`, as `$13f8`), `$1fc58`, `$1fab6`. Not the simulation's `$19a5e`, not `$3d4c`,
    `$4aa0` (sound), nor the panel's instruments.
-5. The panel's rows (145-199; the view ends at row 144): the HUD calls draw there too,
+5. The panel's rows (after the view's `$3aa3c` rows: 145-199 in the cockpit, 168-199
+   outside, the speed and altitude strip; no in-between frames with a taller panel than
+   145 rows' stash; each stash keeps its own rows): the HUD calls draw there too,
    and the panel's instruments keep per-buffer records of what each buffer shows. So the
    first time a buffer gets an in-between frame its own panel rows are stashed, and after
    drawing the panel rows of the last exact frame are put in (from the buffer on screen,
@@ -279,6 +303,30 @@ is 6.8 fps; with terrain or the outside view 3.5-4 fps. At the game's own 15 fps
 simulation runs at 2.1x real time, at the slave's 12.5 fps cap 1.7x.
 
 ## Rendering and the blitter
+
+With `pl_raster` (step 5, enhanced, Fast RAM) the polygons, the background and the thin
+lines are the CPU's, on the blitter's registers and pixels (the 3D view of the demo's
+pictures identical, `piccmp.py`; the state the blitter build's):
+- `$24a2a`, a polygon: `$24cd6` draws its edges into the mask (`$3a79a`, now in Fast
+  RAM) as one-pixel-a-row XOR lines (`rs_line`: the blitter's line mode with SING, its
+  octants, error terms and sign; the start is a byte address, its bit 0 ignored as by the
+  blitter) and leaves the fill (`$24ec0`: descending, inclusive, `BLTCON1` `$000a`) to
+  `rs_poly`, which picks the planes and kinds as `$24a2a` (bit k of `$3a79f` the plane at
+  12 - 4k; xor by `$3a7a2`, or/and-not by `$3a7a0`, or `$3aa0e` without a pattern, D4
+  kept as the game's) and then per row fills the mask into a row buffer (a byte table,
+  carry from bit 0 up), clears it and applies each plane's kind where filled. The copy
+  kind (`$3a7a4`) and the patterned `$24fda` stay separate blits by the CPU.
+- `$2486c`, the background: rows 1 to `$3aa3c` of each plane by the CPU (40-byte
+  `movem`), then the ground (`$249be`-`$249ec`): its edges into the mask instead of plane
+  3, one pass writing plane 3 with the filled words and clearing plane 2 under them with
+  `$3a953` (rows from 1 were just cleared; row 0 is never drawn).
+- `$2455e`, a thin line in the colour's planes: the line (no SING) walked once into word
+  offsets and pixels, then set or cleared in each plane.
+
+The text, the instruments and the copy kind still use the blitter; the CPU waits for it
+before it writes a plane.
+
+Before (the blitter build, `norast`):
 
 Polygons are blitter lines (line mode, `$2518e`) plus area fill (`$24fd4`, `$24ee4`), over a
 background of one blit per bitplane across the view (`$248d0`-`$249ba`: `BLTCON0` `$0100`

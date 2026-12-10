@@ -22,7 +22,8 @@
 
 H71		= $3a6e8		; PatchSeg offset of hunk 71 (the globals)
 NOBJ		= 17			; object table records ($3b23c, 512 bytes each)
-PANEL_Y		= 145			; the panel's rows: the 3D view ends at row 144
+PANEL_Y		= 145			; the panel's first row at most: the 3D view ends at row
+					; $3aa3c (144 in the cockpit, 167 outside)
 PLANE_BYTES	= 40*200
 PANEL_OFF	= PANEL_Y*40
 PANEL_LEN	= (200-PANEL_Y)*40
@@ -75,6 +76,10 @@ bl_init
 	subq.l	#8,d0
 	lea	h72_len(pc),a1
 	move.l	d0,(a1)
+	move.l	a_h72(pc),d1
+	add.l	d0,d1
+	sub.l	a_h72e(pc),d1
+	move.l	d1,h72e_len-h72_len(a1)
 	; one block: saved state, panel stash, two snapshots
 	add.l	h71_len(pc),d0
 	add.l	h73_len(pc),d0
@@ -105,9 +110,9 @@ bl_init
 	IFD	BLDIFF
 	move.l	a_h62(pc),a0		; where a debugger breaks: a blend frame's start and end
 	lea	bl_frame(pc),a1
-	move.l	a1,24(a0)
+	move.l	a1,16(a0)
 	lea	bl_restore(pc),a1
-	move.l	a1,28(a0)
+	move.l	a1,20(a0)
 	ENDC
 	move.l	a_h62(pc),a0		; development: the tools find the counters here
 	lea	shown(pc),a1
@@ -168,6 +173,8 @@ bl_run
 	bne	.none
 	tst.b	$3a910-H71(a5)		; terrain reload pending
 	bne	.none
+	cmp.w	#PANEL_Y-1,$3aa3c-H71(a5)	; a taller panel than the stash holds
+	blo	.none
 	move.l	bl_prev(pc),a0
 	move.l	bl_cur(pc),a1
 	lea	NOBJ*SR_SIZE+SC_KEY(a0),a0
@@ -178,6 +185,11 @@ bl_run
 	bne	.none
 	cmpm.l	(a0)+,(a1)+
 	bne	.none
+	IFD	BLFORCE
+	lea	bl_drew(pc),a0		; measurement build: always, late or not
+	sf	(a0)
+	bra	.go
+	ENDC
 	; the last step's in-between frames made its swap late: back off
 	lea	bl_drew(pc),a0
 	tst.b	(a0)
@@ -229,8 +241,8 @@ bl_run
 	move.l	bl_save(pc),a1
 	move.l	h71_len(pc),d0
 	bsr	copy
-	move.l	a_h72(pc),a0
-	move.l	h72_len(pc),d0
+	move.l	a_h72e(pc),a0		; hunk 72 from $43300: the instruments' lists; before
+	move.l	h72e_len(pc),d0		; it the drawing's own work buffers, not kept
 	bsr	copy
 	move.l	a_h73(pc),a0
 	move.l	h73_len(pc),d0
@@ -384,15 +396,41 @@ panel_save
 	tst.b	(a0,d3.w)
 	bne.b	.kept
 	st	(a0,d3.w)
+	bsr	panel_rows
+	lea	st_off(pc),a0
+	add.w	d3,a0
+	add.w	d3,a0
+	move.w	d4,(a0)			; this stash's rows
 	bsr	back_planes
 	bsr	stash_of
 	moveq	#4-1,d2
 .st	move.l	(a2)+,a0
-	add.l	#PANEL_OFF,a0
-	move.l	#PANEL_LEN,d0
+	add.l	d4,a0
+	move.l	d5,d0
 	bsr	copy
 	dbf	d2,.st
 .kept	rts
+
+; > D4.l the panel's offset in a plane (the row after the 3D view, $3aa3c), D5.l its bytes
+panel_rows
+	moveq	#0,d4
+	move.w	$3aa3c-H71(a5),d4
+	addq.w	#1,d4
+	mulu.w	#40,d4
+	move.l	#PLANE_BYTES,d5
+	sub.l	d4,d5
+	rts
+
+; > D4.l, D5.l as panel_rows for the stash of buffer D3
+stash_rows
+	lea	st_off(pc),a0
+	add.w	d3,a0
+	add.w	d3,a0
+	moveq	#0,d4
+	move.w	(a0),d4
+	move.l	#PLANE_BYTES,d5
+	sub.l	d4,d5
+	rts
 
 ; after drawing it: the panel rows of the last exact frame, from the buffer on screen,
 ; or from the stash when this is that buffer (then its own panel is back)
@@ -401,23 +439,25 @@ panel_fix
 	bsr	back_planes
 	cmp.w	ex_idx(pc),d3
 	beq.b	.own
+	bsr	panel_rows
 	moveq	#4-1,d2
 .bor	move.l	(a3)+,a0
 	move.l	(a2)+,a1
-	add.l	#PANEL_OFF,a0
-	add.l	#PANEL_OFF,a1
-	move.l	#PANEL_LEN,d0
+	add.l	d4,a0
+	add.l	d4,a1
+	move.l	d5,d0
 	bsr	copy
 	dbf	d2,.bor
 	rts
 .own	lea	st_active(pc),a0
 	clr.b	(a0,d3.w)
+	bsr	stash_rows
 	bsr	stash_of
 	move.l	a1,a0
 	moveq	#4-1,d2
 .un	move.l	(a2)+,a1
-	add.l	#PANEL_OFF,a1
-	move.l	#PANEL_LEN,d0
+	add.l	d4,a1
+	move.l	d5,d0
 	bsr	copy
 	dbf	d2,.un
 	rts
@@ -430,13 +470,14 @@ panel_exact
 	tst.b	(a0,d3.w)
 	beq.b	.no
 	clr.b	(a0,d3.w)
+	bsr	stash_rows
 	bsr	back_planes
 	bsr	stash_of
 	move.l	a1,a0
 	moveq	#4-1,d2
 .un	move.l	(a2)+,a1
-	add.l	#PANEL_OFF,a1
-	move.l	#PANEL_LEN,d0
+	add.l	d4,a1
+	move.l	d5,d0
 	bsr	copy
 	dbf	d2,.un
 .no	rts
@@ -635,8 +676,8 @@ bl_restore
 .last	move.l	h71_len(pc),d0
 	sub.l	d1,d0
 	bsr	copy
-	move.l	a_h72(pc),a1
-	move.l	h72_len(pc),d0
+	move.l	a_h72e(pc),a1
+	move.l	h72e_len(pc),d0
 	bsr	copy
 	move.l	a_h73(pc),a1
 	move.l	h73_len(pc),d0
@@ -753,6 +794,7 @@ hud_calls			; the instruments that draw into the view (the HUD)
 	dc.l	$25238,$2548a,$27d78
 HUD_CALLS	= (*-hud_calls)/4
 a_h72	dc.l	$3d43c
+a_h72e	dc.l	$43300
 a_h73	dc.l	$43818
 a_f770	dc.l	$0f770
 a_19d28	dc.l	$19d28
@@ -788,6 +830,7 @@ bl_addrs_end
 shown		dc.l	0,0,0,'SHWN'	; fields, fields with a new picture, last list
 h71_len		dc.l	0
 h72_len		dc.l	0
+h72e_len	dc.l	0		; hunk 72 from $43300 to its end
 h73_len		dc.l	0
 bl_save		dc.l	0
 bl_stash	dc.l	0
@@ -802,6 +845,7 @@ pub_field	dc.w	0		; the field of the last publication
 tick_last	dc.w	0		; the last step's swap target field
 ex_idx		dc.w	0		; the buffer of the last exact frame
 st_active	dc.b	0,0		; per buffer: its stash holds its own panel rows
+st_off		dc.w	0,0		; per buffer: the stash's offset in a plane
 hold		dc.w	0		; steps left without in-between frames
 backoff		dc.w	HOLD_MIN	; the next hold
 bl_drew		dc.b	0		; this step drew in-between frames

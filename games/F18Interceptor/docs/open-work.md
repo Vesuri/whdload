@@ -91,13 +91,26 @@ icon.
    figures move each field). On the 040 with an instant blitter 44.5-47.5 pictures a
    second; with a real blitter no frame fits in a field, so nothing changes on any machine
    (030 and 040 15-17, `a1200-fast` 4.33 fields per step, the A500 10.60) until step 5.
-5. **Raise the rendering ceiling** to reach 50 fps, each step measured
-   against step 1's numbers: the idle blitter interrupt off while the game owns the
-   blitter; the per-plane background by the CPU (or a cheaper method) on fast CPUs, in
-   parallel with the blitter's fills; then, if still blitter-bound, the lines and fills of
-   the busiest passes by the CPU. Gunship 2000's slave has both: `cl_line` (the blitter's
-   line mode by the CPU, exact) and `cf_fill` (scanline spans by the CPU), the fill paying
-   from the 68030 up while the 68020 kept the blitter.
+5. **Raise the rendering ceiling.** In progress, in the `enhanced` build with Fast RAM
+   (internals.md, "Rendering and the blitter"): the polygons (edges, fill, combines,
+   clear in one pass, the mask in Fast RAM), the background with the ground and the thin
+   lines by the CPU, the 3D view's pixels the blitter's. Exact frame drawing, lines median
+   (cockpit `$120`, outside `$1e0`, `$260`; `tools/shown.sh`):
+
+   | Setup | blitter (`norast`) | CPU |
+   |---|---|---|
+   | a1200-030 | 1010, 1001, 539 | 339, 213, 206 |
+   | a1200-040 (no MMU) | 1104, 973, 572 | 661, 371, 355 |
+   | a1200-fast | 1642, 1696, 818 | 1483, 1560, 718 |
+   | a1200 (no Fast RAM) | 2149, 2128, 1033 | the blitter kept |
+
+   On the 030 the outside scenes now try in-between frames (22.5-23.8 pictures a second);
+   an in-between frame costs about 283 lines there, more than the 313 a field leaves after
+   the simulation step, so the hold keeps them rare; the cockpit (339) not yet. Next, on
+   the 030: the HUD (`$27d78`) and the instruments; the in-between frame's own costs (the
+   panel copy, 8.8 KB Chip to Chip); the background and ground in one pass; the blitter's
+   idle interrupt. The emulated 040 is slower than the 030 here (FS-UAE's 040 is not
+   hardware's timing).
 6. **Validation.** The demo identical to the original at every tick (enhanced and
    plain, `demo_states.sh`); world time against wall time within 1% on every render schedule; input applied
    once per tick; in-between frames dumped and looked at (camera, objects, horizon, cockpit),

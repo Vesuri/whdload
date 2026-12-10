@@ -13,8 +13,12 @@
                         there
   dump ADDR LEN FILE    raw memory to FILE (repo-relative or absolute)
   snap FILE             the game's state hunks (2, 71, 72; SNAP_HUNKS) to FILE, end to end
+  drawn FILE            the picture the frame drew (at the swap call: $3a76e's 4 planes)
+  bdrawn OFF FILE       run to PatchSeg offset OFF (hex), then as drawn
   shown FIELDS          of FIELDS fields, those that showed a new picture (the enhanced
-                        build counts copper list changes in the VBL)
+                        build counts copper list changes in the VBL); every 10 fields
+                        the slave's cost_e, cost_b (lines) and hold, read at fixed
+                        offsets from its counters (blend.s's variable order)
   swaps N DIR           stop at LoadView ($48f0c, every swap's publication, the enhanced
                         build's in-between frames too) N times; each time save the buffer
                         being published as DIR/NNN.png (the palette at $3a718) and print
@@ -325,7 +329,7 @@ def cmd_blenddiff(server, g, rest):
     hunks = json.loads(hunks_json().read_text())['hunks']
     g.stop()
     h62 = runtime(0x32a38 + 456 - 32)
-    start, end = peek(g, h62 + 24, 2)
+    start, end = peek(g, h62 + 16, 2)
 
     def image():
         return [dump(g, h['addr'], h['size'], str(ROOT / 'tmp/bd.part')) if h['size'] else b''
@@ -370,14 +374,56 @@ def cmd_shown(server, g, rest):
     f0, s0, _, tag = peek(g, a, 4)
     if tag != 0x5348574e:
         return 'no counters (an enhanced build?)\n'
-    g.cmd(f'monitor fields {n}', timeout=600)
+    costs, bcosts, holds = [], [], []                     # shown + 48 cost_b, + 52 cost_e
+    for _ in range(max(1, n // 10)):
+        g.cmd('monitor fields 10', timeout=600)
+        cb, ce = peek(g, a + 48, 2)
+        costs.append(ce)
+        if cb:
+            bcosts.append(cb)
+        holds.append(peek(g, a + 80)[0] >> 16)            # hold.w, backoff.w
     f1, s1 = peek(g, a, 2)
     if was:
         g.cont()
-    return f'{s1 - s0} of {f1 - f0} fields showed a new picture ({50 * (s1 - s0) / (f1 - f0):.1f} fps PAL)\n'
+    costs.sort()
+    bcosts.sort()
+    b = f', in-between {bcosts[len(bcosts) // 2]} median' if bcosts else ''
+    return (f'{s1 - s0} of {f1 - f0} fields showed a new picture ({50 * (s1 - s0) / (f1 - f0):.1f} fps PAL);'
+            f' exact frame drawing {costs[len(costs) // 2]} lines median, {costs[-1]} max{b};'
+            f' hold {min(holds)}-{max(holds)}\n')
 
 
 SNAP_HUNKS = (2, 71, 72)
+
+
+def cmd_bdrawn(server, g, rest):
+    # bdrawn OFF FILE: run to the code at PatchSeg offset OFF, then as drawn
+    off, target = rest.split(None, 1)
+    g.stop()
+    g.cmd(f'break *{runtime(int(off, 16)):#x}')
+    try:
+        o = g.cmd('continue', timeout=600)
+    finally:
+        g.cmd('delete')
+    if 'Breakpoint' not in o:
+        return 'no stop: ' + o[-200:] + '\n'
+    return cmd_drawn(server, g, target)
+
+
+def cmd_drawn(server, g, rest):
+    # the picture the frame drew: at the swap call ($7efe) the 4 planes of $3a76e's list
+    target = Path(os.path.abspath(rest.strip()))
+    was = g.running
+    g.stop()
+    try:
+        planes = peek(g, peek(g, runtime(0x3a76e))[0], 4)
+        data = b''.join(dump(g, a, 8000, str(target) + '.part') for a in planes)
+    finally:
+        if was:
+            g.cont()
+    os.remove(str(target) + '.part')
+    target.write_bytes(data)
+    return f'{len(data)} bytes\n'
 
 
 def cmd_snap(server, g, rest):
@@ -399,7 +445,7 @@ def cmd_snap(server, g, rest):
 
 
 server = game_server('f18', commands={'hunks': cmd_hunks, 'frames': cmd_frames, 'toframe': cmd_toframe, 'key': cmd_key, 'menu': cmd_menu,
-                                      'dump': cmd_dump, 'snap': cmd_snap,
+                                      'dump': cmd_dump, 'snap': cmd_snap, 'drawn': cmd_drawn, 'bdrawn': cmd_bdrawn,
                                       'swaps': cmd_swaps, 'blenddiff': cmd_blenddiff,
                                       'shown': cmd_shown})
 

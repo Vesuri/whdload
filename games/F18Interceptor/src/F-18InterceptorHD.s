@@ -75,7 +75,7 @@ FASTMEMSIZE	= $0000
 	ELSE
 CHIPMEMSIZE	= $80000
 	IFD	ENHANCED
-FASTMEMSIZE	= $68000		; +96 KB: the in-between frames' buffers (blend.s)
+FASTMEMSIZE	= $6c000		; +112 KB: the in-between frames' buffers (blend.s), the mask (raster.s)
 	ELSE
 FASTMEMSIZE	= $50000
 	ENDC
@@ -318,6 +318,9 @@ _patchexe
 	lea	pl_enhanced(pc),a0
 	jsr	resload_PatchSeg(a2)
 	bsr	bl_init			; the frames between steps (blend.s), if memory allows
+	IFND	NORASTER
+	bsr	rs_init			; the polygons by the CPU (raster.s), if memory allows
+	ENDC
 .noenh
 	ENDC
 	rts
@@ -518,6 +521,7 @@ tick_next
 	dc.w	0
 
 	INCLUDE	blend.s
+	INCLUDE	raster.s
 	ENDC
 
 wait_bovp

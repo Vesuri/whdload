@@ -6,7 +6,8 @@
 # runs always share a frame counter. On the a1200-040 with an instant blitter and the game's
 # limiter in place, so every build runs the same frames at the same times. Output:
 # tmp/states/NAME (default BUILD). Compare with tools/statecmp.py. Run `make build
-# BUILD=...` first. WHD replaces the WHDLoad arguments (default CUSTOM3=1 CACHE).
+# BUILD=...` first. WHD replaces the WHDLoad arguments (default CUSTOM3=1 CACHE). PIC=1 also
+# saves each drawn picture (f18.py drawn) as NAME.pic beside it; compare with tools/piccmp.py.
 set -u
 I=$1 B=$2 N=${3:-$2}
 cd "$(dirname "$0")/.."
@@ -22,10 +23,11 @@ f() { python3 tools/f18.py "$@"; }
 for t in $(seq 120); do [ -S "tmp/run/$I/.run/f18.sock" ] && break; sleep 1; done
 f wait 14 >/dev/null; f menu >/dev/null; f hunks >/dev/null
 f toframe 0x100 >/dev/null; f frames 1 >/dev/null
-for n in $(seq 32); do f snap "$D/a$(printf %03d "$n").bin" >/dev/null; f frames 1 >/dev/null; done
+s() { f snap "$1.bin" >/dev/null; [ -n "${PIC:-}" ] && f drawn "$1.pic" >/dev/null; return 0; }
+for n in $(seq 32); do s "$D/a$(printf %03d "$n")"; f frames 1 >/dev/null; done
 for n in $(seq 32); do
-  f frames 15 >/dev/null; f snap "$D/b$(printf %03d "$n").bin" >/dev/null
-  f frames 1 >/dev/null; f snap "$D/c$(printf %03d "$n").bin" >/dev/null
+  f frames 15 >/dev/null; s "$D/b$(printf %03d "$n")"
+  f frames 1 >/dev/null; s "$D/c$(printf %03d "$n")"
 done
 f quit >/dev/null
-echo "$N: $(ls "$D" | wc -l | tr -d ' ') snapshots in $D"
+echo "$N: $(ls "$D" | grep -c bin | tr -d ' ') snapshots in $D"

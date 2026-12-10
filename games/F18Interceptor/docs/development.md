@@ -105,6 +105,19 @@ tools/fieldrate.sh e1 a1200-040 enhanced 'CUSTOM1=1 CACHE DCACHE'   # fields per
 WHD='CUSTOM1=1 CACHE' tools/demo_states.sh e1 enhanced                # then statecmp.py as below
 ```
 
+`norast` (`-DENHANCED -DNORASTER`) is the enhanced build with the polygons on the blitter,
+`nbnr` the same without in-between frames, and `blforce` (`-DBLFORCE`) draws the
+in-between frames every step whether they fit or not (to measure and look at them).
+`demo_states.sh` with `PIC=1` also saves each drawn picture (`f18.py drawn`: at the swap
+call, `$3a76e`'s planes); `tools/piccmp.py A B` compares two runs' pictures by frame counter
+(the 3D view and the panel apart). `f18.py bdrawn OFF FILE` saves them at a code offset.
+
+```sh
+PIC=1 WHD='CUSTOM1=1 CACHE' tools/demo_states.sh r1 norast
+PIC=1 WHD='CUSTOM1=1 CACHE' tools/demo_states.sh r2 enhanced
+python3 tools/piccmp.py tmp/states/norast tmp/states/enhanced
+```
+
 `noblend` (`-DENHANCED -DNOBLEND`) is the enhanced build that never draws in-between
 frames, with the same allocations, so the state check of step 4 compares like with like:
 `demo_states.sh` of `enhanced` and `noblend`, then `statecmp.py`. `bldiff` (`-DBLDIFF`)
