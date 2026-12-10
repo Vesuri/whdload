@@ -142,16 +142,18 @@ On a 68020 or better:
   Chip RAM. The `VERIFY` build draws its reference picture with the entries' own code back
   in place (and the game's clipping): identical in 46 frames on the route, tactical view and
   by the station.
-- **Frames between the ticks** (with `CUSTOM1` and ExpMem). In flight every tick runs
-  undrawn and two render frames follow it (`_frames`): the poses halfway from the last
-  tick's, then the tick's own. A render frame (`_rframe`) is the render pass `_rbody` (the
-  frame's presentation and drawing, the variables they write saved and restored, sound
-  starts outside interrupts skipped), then `_swap3` without counting a tick (`_nofc`). The
-  poses are the object table `$682a`, the positions `$649a`, `$6532`, `$65ca` and the
-  orientations `$6b6e` (9 words) of the 38 objects, kept per tick (`_snap`); an object that
-  changed or moved more than 2048 units in the tick is drawn where it is. When the first
-  frame and the tick take until the next tick is due, the ticks draw as before (the drawn
-  tick with catch-up) for 64 ticks, doubled after each failure in a row up to 1024.
+- **Frames from the ticks' poses** (with `CUSTOM1` and ExpMem). In flight every tick runs
+  undrawn when it is due (`_floop`), and frames draw as fast as they can in between, each
+  for the field it will be shown in: the next field, or the one after the last frame's
+  (one frame queued ahead at most). The ticks due before that field run first; after 3
+  ticks without a frame a frame comes first. A tick due at field D is shown halfway at
+  D+1 and with its own poses at D+2 (`_frame`). A render frame (`_rframe`) is the render
+  pass `_rbody` (the frame's presentation and drawing, the variables they write saved and
+  restored, sound starts outside interrupts skipped), then `_swap3` without counting a
+  tick (`_nofc`). The poses are the object table `$682a`, the positions `$649a`, `$6532`,
+  `$65ca` and the orientations `$6b6e` (9 words) of the 38 objects, kept before each tick
+  (`_snap`); an object that changed or moved more than 2048 units in the tick is drawn
+  where it is. Without ExpMem the ticks draw (the drawn tick with catch-up).
 - **Polygons on the screen are not clipped** (with `CUSTOM1`). The clipper (`$465e6`,
   program offset `$3ef78`) clips against the four screen edges in four passes, each copying
   the corners that are inside, then fills (`$46458`) from the last copy. `_clip` fills a

@@ -530,26 +530,48 @@ _copyg		bsr	_bwait			;$44a2e: copy a screen with the CPU
 _floop		lea	_tnext(pc),a0
 		move.l	($101c).w,(a0)
 		sf	(_pvalid-_tnext,a0)
-		move.w	#64,(_iper-_tnext,a0)
-		clr.w	(_islow-_tnext,a0)
-		clr.w	(_igood-_tnext,a0)
+		sf	(_tdone-_tnext,a0)
+		sf	(_nskip-_tnext,a0)
+		clr.l	(_lastf-_tnext,a0)
 .pass		lea	_tnext(pc),a0
-		sf	(_ifast-_tnext,a0)
-		bsr	_ifastq			;frames between the ticks?
+		bsr	_ifastq			;frames from the ticks' poses?
 		beq	.classic
-.fw		move.l	($101c).w,d0		;yes: the tick when it is due, undrawn
-		sub.l	(a0),d0
-		bmi	.fw
-		cmp.l	#2,d0			;a whole tick late: back to drawn ticks
-		blt	.ft
-		bsr	_islower
-		bra	.classic
-.ft		bsr	_snap
+		move.l	($101c).w,d1		;yes: frames as fast as they draw, for the
+		move.l	(_lastf-_tnext,a0),d0	;field after the last one's, or the next
+		addq.l	#1,d0
+		move.l	d1,d2
+		addq.l	#1,d2
+		cmp.l	d2,d0
+		bge	.f1
+		move.l	d2,d0
+.f1		addq.l	#1,d2			;one frame queued ahead at most
+		cmp.l	d2,d0
+		ble	.f2
+.wf		cmp.l	($101c).w,d1
+		beq	.wf
+		bra	.pass
+.f2		move.l	d1,d2			;far behind (a sequence in between)
+		sub.l	(a0),d2
+		cmp.l	#8,d2
+		ble	.f3
+		move.l	d1,(a0)
+.f3		move.l	d0,d2			;the ticks due before the frame's field
+		subq.l	#1,d2			;first, undrawn
+		cmp.l	(a0),d2
+		blt	.draw
+		cmp.b	#3,(_nskip-_tnext,a0)
+		bhs	.draw			;3 ticks without a frame: a frame first
+		addq.b	#1,(_nskip-_tnext,a0)
+		move.b	(_tdone-_tnext,a0),(_pvalid-_tnext,a0)
+		bsr	_snap			;the poses before the tick
+		st	(_tdone-_tnext,a0)
 		addq.l	#2,(a0)
 		st	(_skipp-_tnext,a0)
-		st	(_ifast-_tnext,a0)
-		sf	(_nskip-_tnext,a0)
 		bra	.run
+.draw		move.l	d0,(_lastf-_tnext,a0)
+		sf	(_nskip-_tnext,a0)
+		bsr	_frame
+		bra	.pass
 .classic	move.l	($101c).w,d0
 		sub.l	(a0),d0			;fields since the coming tick was due
 		cmp.l	#8,d0
@@ -585,10 +607,7 @@ _floop		lea	_tnext(pc),a0
 		cmp.b	#70,d0
 		bne	.end
 		clr.w	($11ae).w
-.cont		move.b	_ifast(pc),d0
-		beq	.pass
-		bsr	_frames
-		bra	.pass
+.cont		bra	.pass
 .end		movem.l	d0-d1,-(a7)		;the next scene may use $1014 and $6e7ae
 		bsr	_bwait
 		move.l	($100c).w,d0
@@ -1073,12 +1092,10 @@ SNDST		macro
 _render		dc.b	0
 _rnoclr		dc.b	0			;the test build's render pass: no clear
 _nofc		dc.b	0			;a render frame's swap: no tick counted
-_ifast		dc.b	0			;this tick draws frames between ticks
-_pvalid		dc.b	0			;the last tick's poses kept
+_pvalid		dc.b	0			;the poses before the last tick kept
+_tdone		dc.b	0			;a tick ran in this loop
 	EVEN
-_iper		dc.w	0			;ticks with drawn ticks after frames failed
-_islow		dc.w	0			;... still to go
-_igood		dc.w	0			;ticks with frames that fit
+_lastf		dc.l	0			;$101c the last frame was drawn for
 
 ; the back buffer for a render frame: as _wait3 (the clear started at the swap, or after
 ; the vertical blank with two screens; again when the presentation drew)
@@ -1100,63 +1117,33 @@ _rclr		movem.l	d0/a0,-(a7)
 		movem.l	(a7)+,d0/a0
 		rts
 
-; Frames between the ticks (Enhanced framerate, with ExpMem): every tick runs undrawn and
-; is followed by two render frames, the poses halfway from the last tick's, then the
-; tick's own. When they do not fit (the next tick due after the first) the ticks draw as
-; before for _iper ticks (64, doubled after each failure in a row up to 1024).
-_ifastq		move.l	_expmem(pc),d0		;ne: frames between the ticks
-		beq	.no
+; Frames from the ticks' poses (Enhanced framerate, with ExpMem): every tick runs undrawn
+; when it is due, and frames draw as fast as they can in between, each for the field it
+; will be shown in (the next one, or the one after the last frame's): the tick's own poses when the tick after it is due
+; then, else halfway from the poses before it. A tick is due 2 fields after the last one;
+; a tick at field D is shown halfway at D+1 and exactly at D+2.
+_ifastq		move.l	_expmem(pc),d0		;ne: frames from the ticks' poses
 	IFD	PACEW
+		beq	.no
 		tst.w	($11d0).w
-		bne	.no
+		beq	.no
+		moveq	#0,d0
 	ENDC
-		move.l	a0,-(a7)
-		lea	_islow(pc),a0
-		tst.w	(a0)
-		beq	.yes
-		subq.w	#1,(a0)
-		move.l	(a7)+,a0
-.no		moveq	#0,d0
-		rts
-.yes		move.l	(a7)+,a0
-		moveq	#1,d0
+.no		tst.l	d0
 		rts
 
-_islower	movem.l	d0/a0,-(a7)
-		lea	_iper(pc),a0
-		move.w	(a0),d0
-		move.w	d0,(_islow-_iper,a0)
-		add.w	d0,d0
-		cmp.w	#1024,d0
-		bls	.1
-		move.w	#1024,d0
-.1		move.w	d0,(a0)
-		clr.w	(_igood-_iper,a0)
-		sf	(_pvalid-_iper,a0)
-		movem.l	(a7)+,d0/a0
-		rts
-
-_frames		movem.l	d0-a6,-(a7)
-		move.b	_pvalid(pc),d0
-		beq	.b
+; a frame for field d0
+_frame		movem.l	d0-a6,-(a7)
+		move.b	_pvalid(pc),d1
+		beq	.exact
+		cmp.l	_tnext(pc),d0		;the tick after it due by then: exact
+		bge	.exact
 		bsr	_interp
 		bsr	_rframe
 		bsr	_uninterp
-		move.l	($101c).w,d0
-		sub.l	_tnext(pc),d0
-		bmi	.b
-		bsr	_islower		;the next tick is due: too slow
 		bra	.out
-.b		bsr	_rframe
-		lea	_igood(pc),a0
-		addq.w	#1,(a0)
-		cmp.w	#256,(a0)
-		blo	.out
-		clr.w	(a0)
-		move.w	#64,(_iper-_igood,a0)
-.out		lea	_pvalid(pc),a0
-		st	(a0)
-		movem.l	(a7)+,d0-a6
+.exact		bsr	_rframe
+.out		movem.l	(a7)+,d0-a6
 		rts
 
 _rframe		tst.w	($74d2).w		;as the frame: neither drawn nor swapped

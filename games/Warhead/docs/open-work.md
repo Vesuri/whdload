@@ -165,14 +165,14 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    with the blitter (or skipping planes a colour leaves zero after the clear) gains on the
    a1200 and 030, then move work that does not touch the screen before the frame wait so it
    overlaps the background clear. Docked view: the background copy holds it at 25.
-6. **Interpolated frames at 50 Hz**, done for flight: every tick undrawn, then two render
-   frames, halfway and the tick's own ([internals.md](internals.md#patches)). The route's
-   empty space: a1200 and a1200-030 with `DCACHE` 50.0 frames a second at 25.0 ticks (a
-   star moves every field: 470.7, 469.2, 466.7, 463.7, 461.7, 459.7); by the station the
-   frames do not fit and the ticks draw: 040 25.0, a1200 24.8, ticks 25.0. Still to do:
-   the halfway frame's cost is a whole frame (presentation and drawing again), so a scene
-   between the two draws 25; the undrawn tick still runs the presentation it no longer
-   uses; the docked and tactical loops draw at 25.
+6. **Interpolated frames at 50 Hz**, done for flight: ticks undrawn when due, frames as
+   fast as they draw, each halfway or the tick's own by the field it is shown in
+   ([internals.md](internals.md#patches)). Route's empty space, `DCACHE`: a1200 and
+   a1200-030 50.0 frames a second at 25.0 ticks. By the station: 040 `DCACHE` 35.6,
+   a1200 `DCACHE` 23.0, stock a1200 10.0 (ticks 24.8-25.2). Against drawn ticks the
+   station loses about 10% on the a1200 (22.6 and 11.2 there): the undrawn tick still
+   runs the presentation it no longer uses, and the render pass runs it again. Still to
+   do: leave it out of the tick; the docked and tactical loops draw at 25.
 7. **Fast RAM**, begun: the renderer's code (above). By the station on a1200-fast with
    `DCACHE` (`tmp/profiles/stnf.pkl.gz`) 89% of the time is then in Fast RAM (the copy and
    the slave), the code left in Chip RAM 11%: moving more code gains little. 30% is waiting
