@@ -130,6 +130,18 @@ On a 68020 or better:
   at `$46d3e` and then taking that branch (`$46bba`); with the caches on the branch can run
   stale. `_hline` keeps the displacement, `_hline2` (at `$46bb2`) puts the target into `a0`
   (unused by the cases), computed from its own return address, and `$46bba` is `jmp (a0)`.
+- **The renderer's code runs from Fast RAM** (with `CUSTOM1`, when WHDLoad grants the
+  optional 16 KB of ExpMem, `ws_ExpMem` = `-$4000`). `_reloc`, at load time ($ab2 below the
+  run addresses), copies `$45f18`-`$47e44` (program offsets `$3e8aa`-`$407d6`: span fill,
+  clipper, lines, rotation, projection, object drawing) after the patches, points its calls
+  out (ten to the bob blit `$44560`, one to `$459a0`) at jumps after the copy and puts a jump
+  to the copy at its 24 entries from outside. A linear scan of the block found every branch
+  out, pc-relative reference and write into it: the jump tables of the span fill stay inside;
+  `$46d5e`, `$46d60` and `$47694` are data read and written by absolute address (shared); the
+  seed `$47bbc`, read pc-relative, belongs to `$47bbe`, which is not an entry and runs in
+  Chip RAM. The `VERIFY` build draws its reference picture with the entries' own code back
+  in place (and the game's clipping): identical in 46 frames on the route, tactical view and
+  by the station.
 - **Polygons on the screen are not clipped** (with `CUSTOM1`). The clipper (`$465e6`,
   program offset `$3ef78`) clips against the four screen edges in four passes, each copying
   the corners that are inside, then fills (`$46458`) from the last copy. `_clip` fills a

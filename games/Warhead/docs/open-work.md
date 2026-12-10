@@ -157,7 +157,10 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    clipper's four passes (`_clip`): by the station at one field per frame (`PACEW` builds,
    `KEYS=w`, the same route to 493 units) the a1200 with `DCACHE` draws 22.6 frames a second
    against 20.4, and the `VERIFY` build's pictures (21 frames by the station, HUD and weapons
-   headup on) are identical to the game's clipping. Next: the span fill (`$46458`) writes all four planes of every span word
+   headup on) are identical to the game's clipping. The renderer's code runs from Fast RAM
+   (`_reloc`): by the station at one field per frame, `DCACHE CUSTOM1=1`, the a1200-030 draws
+   34.6 frames a second against 28.8, a1200-fast 27.6 against 26.0, the a1200-040 33.4
+   against 33.0, the a1200 (no Fast RAM) 22.6 as before. Next: the span fill (`$46458`) writes all four planes of every span word
    with the CPU; the clipper and edge set-up divide per edge. Measure first whether filling
    with the blitter (or skipping planes a colour leaves zero after the clear) gains on the
    a1200 and 030, then move work that does not touch the screen before the frame wait so it
@@ -166,12 +169,10 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    ticks with the camera matrix (`$1178`, copied from `$11d8` at `$4ad40`) and object
    positions interpolated, on by itself only while frames fit (the route's empty space:
    50.0 on the a1200, 030 and 040 at a one-field pace), back to the tick's frame otherwise.
-7. **Fast RAM.** Find what DMA reads (traces' DMA records over the title, cockpit, flight,
-   explosions and messages); the rest of the program can move. Its absolute-short variables
-   stay at `$1000`-`$7fff`. With no relocation table on disk, start with the hot pure-CPU
-   routines (rotate `$47172`, project `$47204`, the clipper and edge set-up) copied to
-   ExpMem with entry jumps, then a relocation table for the whole program from a scan for
-   absolute longs into `$766e`-`$5ee6e`, checked by running with the Chip copy filled with
-   a trap pattern. Measure on the a1200-030 and 040 (the a1200 setup has no Fast RAM).
+7. **Fast RAM**, begun: the renderer's code (above). Next its data (vertex arrays `$1458`,
+   lists `$1ab0`, `$2058`, edge table `$617a`: absolute addresses in the code, so the copy's
+   operands would be patched), then the rest of the code. Find what DMA reads (traces' DMA
+   records over the title, cockpit, flight, explosions and messages) before moving data.
+   The program's absolute-short variables stay at `$1000`-`$7fff`.
 8. **Release** Warhead Enhanced 2.0b: ReadMe lines, `CUSTOM1=1` and the cache tooltype in
    the icon, the full matrix once.

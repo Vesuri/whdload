@@ -67,9 +67,9 @@ _base		SLAVE_HEADER			;ws_Security + ws_ID
 _keydebug	dc.b	0			;ws_keydebug = none
 _keyexit	dc.b	$59			;ws_keyexit = F10
 	IFD	VERIFY
-_expmem		dc.l	$100000			;ws_ExpMem: the test build's state copies
+_expmem		dc.l	$104000			;ws_ExpMem: the test build's state copies
 	ELSE
-_expmem		dc.l	0			;ws_ExpMem
+_expmem		dc.l	-$4000			;ws_ExpMem, optional: the renderer's code
 	ENDC
 		dc.w	_name-_base		;ws_name
 		dc.w	_copy-_base		;ws_copy
@@ -204,6 +204,7 @@ _loader		mulu	#512,d1			;start on disk
 		lea	0,a1
 		move.l	_resload,a2
 		jsr	(resload_Patch,a2)
+		bsr	_reloc
 .2
 		move.l	_resload,a2
 		jsr	(resload_FlushCache,a2)
@@ -675,7 +676,11 @@ _verify		movem.l	d0-a6,-(a7)
 		bsr	_vscrin
 		lea	_noclip(pc),a0
 		st	(a0)
+		moveq	#0,d0			;and the game's own renderer code
+		bsr	_vcode
 		bsr	_vdraw
+		moveq	#1,d0
+		bsr	_vcode
 		lea	_noclip(pc),a0
 		sf	(a0)
 		bsr	_vregs			;the same picture?
@@ -917,6 +922,119 @@ _sk4ced8	btst	#0,_skip(pc)		;target box
 _skret		addq.l	#4,a7			;back to the primitive's caller
 		rts
 
+; The renderer's code ($45f18-$47e44, program offsets $3e8aa-$407d6: the span fill, the
+; clipper, lines, rotation, projection, the object drawing) runs from ExpMem when there is
+; some (Enhanced framerate): copied there after the patches, its calls out of it (the bob
+; blit $44560, $459a0; found by a linear scan of the block) through jumps after the copy,
+; and its entries from outside jumps to the copy (all at load time, before the program
+; moves itself up $ab2). Its data stays where it is (absolute addresses; the seed $47bbc,
+; read pc-relative, belongs to $47bbe, which is not an entry and runs in Chip RAM); an
+; entry not listed runs the code in Chip RAM, unchanged but for the entries' jumps.
+CODE0		= $45f18
+CODE1		= $47e44
+	IFD	VERIFY
+CODEOFF		= $100000
+	ELSE
+CODEOFF		= 0
+	ENDC
+
+_reloc		move.l	_expmem(pc),d0
+		beq	.done
+		add.l	#CODEOFF,d0		;d0 = the copy
+		move.l	d0,a1			;(at load time, $ab2 below where it runs)
+		lea	CODE0-$ab2,a0
+		move.w	#(CODE1-CODE0)/2-1,d1
+.copy		move.w	(a0)+,(a1)+
+		dbf	d1,.copy
+		move.w	#$4ef9,(a1)		;after it: jmp $44560, jmp $459a0
+		move.l	#$44560,2(a1)
+		move.w	#$4ef9,6(a1)
+		move.l	#$459a0,8(a1)
+		lea	_bsrs(pc),a2
+.bsr		moveq	#0,d1
+		move.w	(a2)+,d1
+		beq	.entries
+		move.l	d0,a0
+		add.l	d1,a0			;a bsr.w out of the block in the copy
+		move.l	a1,d2
+		add.w	(a2)+,d2		;its jump after the copy
+		sub.l	a0,d2
+		subq.l	#2,d2
+		move.w	d2,2(a0)
+		bra	.bsr
+.entries	lea	_entries(pc),a2
+	IFD	VERIFY
+		lea	_eorig(pc),a3		;the test build keeps the entries' code
+	ENDC
+.entry		moveq	#0,d1
+		move.w	(a2)+,d1
+		beq	.fill
+		lea	CODE0-$ab2,a0
+		add.l	d1,a0
+	IFD	VERIFY
+		move.l	(a0),(a3)+
+		move.w	4(a0),(a3)+
+		move.l	a0,-(a7)
+		move.w	#$4ef9,(a3)+
+		move.l	d0,(a3)
+		add.l	d1,(a3)+
+		move.l	(a7)+,a0
+	ENDC
+		move.w	#$4ef9,(a0)+		;jmp to the copy
+		add.l	d0,d1
+		move.l	d1,(a0)
+		bra	.entry
+.fill		lea	_fillp(pc),a0
+		add.l	#$46458-CODE0,d0
+		move.l	d0,(a0)
+.done		rts
+
+_entries	dc.w	$46912-CODE0,$46964-CODE0,$46b50-CODE0,$46b78-CODE0
+		dc.w	$46d62-CODE0,$46ed6-CODE0,$46f1a-CODE0,$46f4a-CODE0
+		dc.w	$4700e-CODE0,$470c8-CODE0,$47172-CODE0,$47204-CODE0
+		dc.w	$47268-CODE0,$473b6-CODE0,$473e0-CODE0,$47474-CODE0
+		dc.w	$47696-CODE0,$476c2-CODE0,$476d0-CODE0,$47758-CODE0
+		dc.w	$47838-CODE0,$47d50-CODE0,$47d70-CODE0,$47e32-CODE0,0
+_bsrs		dc.w	$4773e-CODE0,0,$47826-CODE0,0,$478c4-CODE0,0,$47904-CODE0,0
+		dc.w	$47950-CODE0,0,$4799e-CODE0,0,$47a10-CODE0,0,$47a4c-CODE0,0
+		dc.w	$47a96-CODE0,0,$47ae0-CODE0,0,$46ece-CODE0,6,0
+_fillp		dc.l	$46458			;the span fill, for _clip
+	IFD	VERIFY
+_eorig		dcb.w	24*6,0			;per entry: its code, the jump to the copy
+_fillc		dc.l	0
+
+; d0 = 0: the renderer's entries as the game has them (its code in Chip RAM), else the
+; jumps to the copy
+_vcode		movem.l	d0-d2/a0-a3,-(a7)
+		move.l	_expmem(pc),d1
+		beq	.done
+		lea	_entries(pc),a2
+		lea	_eorig(pc),a3
+		tst.l	d0
+		beq	.e
+		addq.l	#6,a3
+.e		moveq	#0,d1
+		move.w	(a2)+,d1
+		beq	.f
+		lea	CODE0,a0
+		add.l	d1,a0
+		move.l	(a3),(a0)+
+		move.w	4(a3),(a0)
+		add.w	#12,a3
+		bra	.e
+.f		lea	_fillp(pc),a0
+		move.l	#$46458,(a0)
+		tst.l	d0
+		beq	.fl
+		move.l	_expmem(pc),d1
+		add.l	#CODEOFF+$46458-CODE0,d1
+		move.l	d1,(a0)
+.fl		move.l	(_resload),a2
+		jsr	(resload_FlushCache,a2)
+.done		movem.l	(a7)+,d0-d2/a0-a3
+		rts
+	ENDC
+
 ; The polygon clipper ($465e6; d0 corners, a0 x and a1 y words) clips against the four
 ; screen edges in turn, each pass copying the corners inside, then fills ($46458) from the
 ; last pass's copy. With every corner on the screen the passes copy the polygon unchanged:
@@ -940,7 +1058,8 @@ _clip
 		cmp.w	#2,d0
 		bgt	.fill
 		rts
-.fill		jmp	$46458
+.fill		move.l	_fillp(pc),-(a7)
+		rts
 .clip		add.w	d0,d0			;the clipper, as it begins
 		move.w	d0,d5
 		move.w	d5,d7

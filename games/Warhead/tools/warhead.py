@@ -262,7 +262,7 @@ def verify(server, g, rest):
             g.cont()
     ranges = sorted(zip(log[::2], log[1::2]))
     return (f'comparisons {tests} with differences {bad} longs {diffs}, picture longs {pix} '
-            f'different from the game\'s clipping (sp {sp:#x}, '
+            f'different from the game\'s renderer (its code and clipping) (sp {sp:#x}, '
             f'copy {copy:#x})\n' + ' '.join(f'{a:#x}-{b + 3:#x}' for a, b in ranges))
 
 
