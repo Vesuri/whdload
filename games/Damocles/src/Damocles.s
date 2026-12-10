@@ -34,7 +34,7 @@ DELAYLINES	= 14063				;45 PAL fields: $50A24 on the A500
 ; Custom1 bits (Mercenary 3's numbers, docs/plan.md "Bits"). FIXES are on in both
 ; settings; Custom5 (Enhanced framerate) selects ACCEPTED.
 FIXES		= 1<<15
-ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<6|1<<7|1<<8|1<<9|1<<11|1<<12|1<<14|1<<15|1<<17|1<<19|1<<24
+ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<6|1<<7|1<<8|1<<9|1<<11|1<<12|1<<14|1<<15|1<<17|1<<18|1<<19|1<<24
 
 ;======================================================================
 
@@ -207,6 +207,7 @@ _Start						;A0 = resident loader
 		bsr.w	_presentinit
 		bsr.w	_patchspans
 		bsr.w	_hotdata		;before M1's copy, so the copies inherit it
+		bsr.w	_f3data
 		bsr.w	_hotcode		;after every patch: the copies inherit them
 
 	;four self-written jsr targets through vectors at $c0-$cc: on the 68040 and up, and on
@@ -248,6 +249,72 @@ _Start						;A0 = resident loader
 		bsr.w	_Fmode
 		move.w	#$2700,sr
 		jmp	$59472
+
+;----------------------------------------------------------------------
+; Custom1 bit 18, 68020 and up with fast memory: the renderer's hot data in fast memory
+; (Mercenary 3's F3), in the tail of M2's table slot: the projection state $42C04..$42C75
+; at +$6200, the line masks $49880..$49B33 at +$62D0 (so their base $498B0 at +$6300), and
+; the row offsets $43080..$4318F at +$6600. The display pointer $42C00 stays in chip. The
+; long operands that address them (data-f3.i, from tools/relocation.py) and the slave's own
+; (_f3_slave) take the copies' addresses before any code is copied, so the copies inherit
+; them; the restore set's projection range follows.
+_f3data		btst	#2,_custom1+1(pc)
+		beq.w	.done
+		bsr.w	_fastexp
+		beq.w	.done
+		addi.l	#STACKSIZE+HOTSIZE+RESTOREMEM+$6200,d0
+		move.l	d0,d6
+		movea.l	d0,a1
+		lea	$42c04,a0
+		moveq	#($42c76-$42c04)/2-1,d0
+.state		move.w	(a0)+,(a1)+
+		dbra	d0,.state
+		movea.l	d6,a1
+		adda.w	#$d0,a1
+		lea	$49880,a0
+		move.w	#($49b34-$49880)/2-1,d0
+.masks		move.w	(a0)+,(a1)+
+		dbra	d0,.masks
+		movea.l	d6,a1
+		adda.w	#$400,a1
+		lea	$43080,a0
+		move.w	#($43190-$43080)/2-1,d0
+.rows		move.w	(a0)+,(a1)+
+		dbra	d0,.rows
+		lea	_f3_operands(pc),a0
+.next		move.l	(a0)+,d0
+		beq.b	.slave
+		movea.l	d0,a1
+		bsr.b	.patch
+		bra.b	.next
+.slave		lea	_f3_slave(pc),a0
+.nextslave	move.w	(a0)+,d0
+		beq.b	.restore
+		lea	_base(pc),a1
+		adda.w	d0,a1
+		bsr.b	.patch
+		bra.b	.nextslave
+.restore	lea	_restore_projection(pc),a0
+		move.l	d6,(a0)
+.done		rts
+.patch		move.l	(a1),d0
+		cmpi.l	#$498b0,d0
+		bne.b	.projection
+		move.l	d6,d0
+		addi.l	#$100,d0
+		bra.b	.store
+.projection	cmpi.l	#$43080,d0
+		blo.b	.stateptr
+		subi.l	#$43080-$400,d0
+		add.l	d6,d0
+		bra.b	.store
+.stateptr	subi.l	#$42c04,d0
+		add.l	d6,d0
+.store		move.l	d0,(a1)
+		rts
+_f3_slave	dc.w	_f3sky0+2-_base,_f3sky1+2-_base,_f3sky2+2-_base
+		dc.w	_f3sky3+2-_base,_f3sky4+2-_base,_f3sky5+2-_base,0
+		INCLUDE	data-f3.i
 
 ;----------------------------------------------------------------------
 ; Custom1 bit 5, 68020 and up with fast memory: the hot code in fast memory (Mercenary 3's
@@ -1516,6 +1583,7 @@ _deriveview	cmpi.w	#2,$7aae.w
 		addi.w	#256,d1
 		andi.w	#$3ff,d1
 		move.w	d1,$7a22.w
+_f3sky0	equ	*
 		move.w	d1,$42c70
 		move.w	$7ab2.w,d0
 		asr.w	#2,d0
@@ -1528,6 +1596,7 @@ _deriveview	cmpi.w	#2,$7aae.w
 		movea.l	$7aa6.w,a1
 		add.w	$62ea(a1),d0
 		andi.w	#$3ff,d0
+_f3sky1	equ	*
 		move.w	d0,$42c6c
 		rts
 .space		jsr	$59008
@@ -1724,6 +1793,7 @@ _spacenearest	move.l	#$201000,$791c.w
 		exg	d5,d1
 		jsr	$4b1d8
 		exg	d5,d1
+_f3sky2	equ	*
 		movea.l	#$42c20,a4
 		jsr	$564c6
 		move.l	2112(a0),d0
@@ -2137,6 +2207,7 @@ _present
 		movea.l	$7aa6.w,a1
 		add.w	$62ea(a1),d0
 		andi.w	#$3ff,d0
+_f3sky3	equ	*
 		move.w	d0,$42c6c
 		jsr	$59106
 		jsr	$55d9c
@@ -2184,6 +2255,7 @@ _presenttransport
 		addi.w	#256,d1
 		andi.w	#$3ff,d1
 		move.w	d1,$7a22.w
+_f3sky4	equ	*
 		move.w	d1,$42c70
 		move.w	$7ab2.w,d0
 		asr.w	#2,d0
@@ -2192,6 +2264,7 @@ _presenttransport
 		movea.l	$7aa6.w,a1
 		add.w	$62ea(a1),d0
 		andi.w	#$3ff,d0
+_f3sky5	equ	*
 		move.w	d0,$42c6c
 		jsr	$58ffc
 		jsr	$59106
@@ -2343,8 +2416,9 @@ _restore_ranges
 		dc.w	$0			;$0cd34..$0cd35
 		dc.l	$3e414
 		dc.w	$b			;$3e414..$3e42b
+_restore_projection
 		dc.l	$42c04
-		dc.w	$38			;$42c04..$42c75
+		dc.w	$38			;$42c04..$42c75 (F3: its copy)
 		dc.l	$459ba
 		dc.w	$7			;$459ba..$459c9
 		dc.l	$4f072

@@ -12,7 +12,9 @@ from tools/write_audit.py --irq). Any other byte that differs is missing from th
 _restore_ranges; the run stops at the first (KEEP_GOING=1 to go on), MAX_RESTORES caps it.
 With the renderer in fast memory (S3/F2, 'DMRENDER': its base and size in the slave) the
 copies and the state they hold are hashed too; a difference there is reported by its
-offset in the area ('render+OFFSET'; tools/relocation.py's tables give the block).
+offset in the area ('render+OFFSET'; tools/relocation.py's tables give the block). With
+F5 the translated blocks are mapped through translate-f5.i, and the moved scratch is
+hashed in its fast copy too ('data+OFFSET', its chip address).
 """
 import hashlib
 import json
@@ -27,11 +29,13 @@ from amigaxdev.input import Input
 import addresses as A
 import relocation
 import routes
+import translate
 from fps import prepare_route
 from route_profile import slave_code
 from route_runtime import deadline, delta, long, output_path, session, timeouts, word
 
 START, END = 0xc0, 0x60000
+DATA = (0x340, 0x5e40)              # F5's moved scratch (translate.MOVED's span)
 DISPLAY = [(0x7c16, 0x7c1c), (0x8ed4, 0x9052), (0x42c00, 0x42c04)]
 IRQ = [(0x62ea, 0x636a), (0x787a, 0x787c), (0x7886, 0x7888), (0x793c, 0x7940),
        (0x7b98, 0x7b9e), (0x7ba0, 0x7ba4), (0x7be6, 0x7be8), (0x7bf6, 0x7bfa),
@@ -54,7 +58,12 @@ def run(path):
         mask[a - START:b - START] = bytes(b - a)
 
     def where(i):
-        return f'{START + i:#x}' if i < END - START else f'render+{i - (END - START):#x}'
+        if i < END - START:
+            return f'{START + i:#x}'
+        i -= END - START
+        if i < render[1]:
+            return f'render+{i:#x}'
+        return f'data+{i - render[1] + DATA[0]:#x}'
 
     def digest(data):
         return hashlib.sha256(bytes(x if m else 0 for x, m in zip(data, mask))).hexdigest()
@@ -64,10 +73,14 @@ def run(path):
         if not hasattr(g, 'publication_counter'):
             raise ValueError('presentations (Custom1 bits 4 and 14) are not enabled')
         base = g.publication_counter - count_offset
-        render = (0, 0)
+        render, data = (0, 0), None
+        custom1 = relocation.effective_custom1()
         if render_offset >= 0:
             at = base + render_offset + 8
             render = (long(g, at), long(g, at + 4))
+            if render[0] and custom1 & 1 << 20:
+                hot, f5render, f5data = translate.areas()
+                data = render[0] - f5render + f5data
         before, after_mark = [base + x for x in markers]
         controls = Input(g, log=inputs.append)
         routes.start(g, controls, after, load)
@@ -78,6 +91,8 @@ def run(path):
             bounds.append((total, held))
         with tempfile.TemporaryDirectory(prefix='presentation-', dir='tmp') as temp:
             dump = Path(temp) / 'image.bin'
+
+            data_base = data
 
             def read():
                 dump.unlink(missing_ok=True)
@@ -92,6 +107,14 @@ def run(path):
                     extra = dump.read_bytes()
                     if len(extra) != render[1]:
                         raise RuntimeError('short render dump')
+                    data += extra
+                if data_base is not None:
+                    dump.unlink(missing_ok=True)
+                    g.cmd(f'dump binary memory {os.path.relpath(dump)} {data_base + DATA[0]:#x} '
+                          f'{data_base + DATA[1]:#x}')
+                    extra = dump.read_bytes()
+                    if len(extra) != DATA[1] - DATA[0]:
+                        raise RuntimeError('short data dump')
                     data += extra
                 return data
 
@@ -116,12 +139,20 @@ def run(path):
                     if len(mask) < len(saved):
                         mask.extend(b'\1' * (len(saved) - len(mask)))
                         # the masked ranges that moved with the copies
-                        for lo, hi, off in relocation.area_blocks(relocation.effective_custom1()):
+                        if custom1 & 1 << 20:
+                            layout = relocation.f5_layout()
                             for a, b in DISPLAY + IRQ:
-                                a, b = max(a, lo), min(b, hi)
-                                if a < b:
-                                    at = END - START + off + a - lo
-                                    mask[at:at + b - a] = bytes(b - a)
+                                for x in range(a, b):
+                                    off = relocation.f5_render_offset(layout, x)
+                                    if off is not None:
+                                        mask[END - START + off] = 0
+                        else:
+                            for lo, hi, off in relocation.area_blocks(custom1):
+                                for a, b in DISPLAY + IRQ:
+                                    a, b = max(a, lo), min(b, hi)
+                                    if a < b:
+                                        at = END - START + off + a - lo
+                                        mask[at:at + b - a] = bytes(b - a)
                     changed = [where(i) for i, (a, b, m) in
                                enumerate(zip(saved, restored, mask)) if m and a != b]
                     records.append(dict(field=field, before_sha256=digest(saved),

@@ -403,6 +403,37 @@ def write_f3(slots):
     (ROOT / 'src/data-f3.i').write_text('\n'.join(L) + '\n')
 
 
+def f5_layout():
+    """[(chip start, end, 'hot'|'render', offset, [(block offset, growth)])] from translate-f5.i."""
+    text = (ROOT / 'src/translate-f5.i').read_text()
+    out = []
+    for lo, hi, dest, off, label in re.findall(
+            r'dc\.l\t\$(\w+),\$(\w+),(F5\w+)\+\$(\w+),_f5_r\d+-_f5_blocks,(_f5_t\d+)-', text):
+        body = text.split('\n' + label + '\n', 1)[1]
+        words = []
+        for line in body.split('\n'):
+            if not line.startswith('\tdc.w'):
+                break
+            words += line.split('dc.w', 1)[1].strip().split(',')
+        words = words[:words.index('$ffff')]
+        th = [(int(words[i][1:], 16), int(words[i + 1])) for i in range(0, len(words), 2)]
+        out.append((int(lo, 16), int(hi, 16), 'hot' if dest == 'F5HOT' else 'render', int(off, 16), th))
+    return out
+
+
+def f5_render_offset(layout, a):
+    """The render-area offset of chip address a under F5, or None (not in a render block)."""
+    for lo, hi, dest, off, th in layout:
+        if dest == 'render' and lo <= a < hi:
+            g = 0
+            for t, n in th:
+                if t > a - lo:
+                    break
+                g = n
+            return off + a - lo + g
+    return None
+
+
 def effective_custom1(whd_args=None):
     """Custom1 as the slave takes it: as given with Custom5=0 (VERIFY), else the release's
     FIXES or ACCEPTED (Custom5=1), from src/Damocles.s."""

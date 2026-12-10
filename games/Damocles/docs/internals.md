@@ -20,7 +20,7 @@ $9000) to $5f40. They patch the image, enable the instruction cache (`resload_Se
 and jump to $59472 at SR $2700.
 
 **Features** (performance slave). `Custom1` bits keep Mercenary 3's numbers. The release
-sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1..9, 11, 12, 14, 15, 17, 19, 24) with
+sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1..9, 11, 12, 14, 15, 17..19, 24) with
 `Custom5=1`; VERIFY builds take `Custom1` as given. The delay replacement is always on.
 
 Addresses here are the game's runtime addresses: disk image offset = address - $5f40 +
@@ -56,6 +56,7 @@ The performance slave adds (B1..B4, L1, P1):
 | $52ce4; $53190 | `jmp _objectdraw` (entered through the view wrapper); `jmp _objectmodel` over `adda.l (a4,d0.w),a4` / `move.w (a4),d7` | bits 4, 11 and 14, ExpMem in fast memory, 68020+ |
 | $4b134, $4b1c6, $4b1d8, $564a6, $564ae, $564c6, $56a3a | `jmp` to the copies of $4B134..$4B2E1 and $564A6..$56D8D in ExpMem | bit 5, ExpMem in fast memory, 68020+ |
 | `_render_operands`/`_f2_operands`, `_branches`, `_entries` (renderer-relocs.i, renderer-f2.i) | the blocks copied to ExpMem; long words holding block addresses take the copies'; JMP islands for branches leaving a block; chip `jmp` entries | bits 9 and 17, ExpMem in fast memory, 68020+ |
+| `_f3_operands` (data-f3.i), `_f3_slave` | long operands of the projection state, the mask base $498B0 and the row offsets take their copies' addresses | bit 18, ExpMem in fast memory, 68020+ |
 | $458cc, $458d6, $4f1d6, $4f1dc; $459b8, $459c4, $4f31a, $4f362 | the vector calls through $c0..$cc, as on the 68040 | bit 9 on a 68020/030 |
 | M1's copy of $4b1d8..$4b2e1; its $4b1d3 | `log-f4.i` (`bfffo`); the `bra.s` byte to `_f4word` | bit 19, with bit 5 |
 | $45adc + colour × $b6 (16) | `jsr _spanN_000`/`_spanN_020; bra.s` over the count set-up, past the word loop to its right-edge mask | bit 7; not on the 68030; 68020+ only with ExpMem in fast memory |
@@ -480,6 +481,38 @@ The opening replay (release `Custom5=1`, `a1200-030` and `a1200-060`) is the sam
 pass; the landing scene draws the same off and on (only
 the clock differs); the 030 walks 300 and turns 101 units a second. Release `Custom5=0`:
 45 frames on the A500's walk.
+
+## The renderer's data in fast memory (plan F3)
+
+With bit 18 (68020 and up, ExpMem in fast memory) `_f3data` copies the projection state
+$42C04..$42C75, the line masks $49880..$49B33 (their base $498B0) and the row offsets
+$43080..$4318F into the tail of M2's table slot (+$6200, +$62D0, +$6600), all byte-identical
+to Mercenary 3's and at the same addresses. The 194 long operands that address them
+(`data-f3.i`, from `tools/relocation.py`; Mercenary 3 has 193) and the slave's six (the
+horizon writers of $42C6C and $42C70, `_spacenearest`'s matrix $42C20) take the copies'
+addresses before any code is copied, so the copies inherit them; the restore set's
+projection range follows the copy. The display pointer $42C00 stays in chip, and the
+low-word jump base `move.l #$42C00,d2` ($59CC0) is left alone. The presentation check
+hashes chip memory and the render area, not the table slot; the projection state is one
+restore range, copied whole.
+
+VERIFY, `Custom1` $10ADFF8 (F2) then $10EDFF8 (with bit 18), CACHE, in frames:
+
+| Machine | F2 | F3 |
+|---|---|---|
+| `a1200-fast`, walk | 125 | 125 |
+| `a1200-fast`, opening (7,400 fields) | 3,171 | 3,181 |
+| `a1200-030`, opening | 4,664 | 4,832 |
+| `a1200-040`, walk | 184 | 198 |
+| `a1200-040`, opening | 4,137 | 4,362 |
+
+The `a1200-040`'s 77 restores on the walk, the `a1200-060`'s 374 and its 5,041 over the
+opening pass. The opening replay (release `Custom5=1`, `a1200-030`) is the same pass for
+pass, and the landing scene draws the same off and on (only the clock differs). Sampled
+every 5 fields, the 030 walks 296 and the `a1200-fast` 304 units a second with the clock at
+1.00 game seconds a second, with bit 18 off and on (sampled at each publication, 3-second
+segments show 2 or 3 whole clock seconds). Release `Custom5=0`: 45 frames on the A500's
+walk.
 
 ## Limitations
 

@@ -276,9 +276,11 @@ self-modified sites. Regenerate `renderer-relocs.i` and `renderer-f2.i`. Measure
 the `a1200-fast`. Damocles has no counterpart of Mercenary 3's scrolling text, and four
 `lea $B22E` stay in chip as Mercenary 3's `lea $97DC` did.
 
-**F3. Renderer data** (bit 18). The projection state `$42C04..$42C75`, the masks
+**F3. Renderer data** ✓ (bit 18, `_f3data`). The projection state `$42C04..$42C75`, the masks
 `$49880..$49B33` and the rows `$43080..$4318F` sit at the same addresses. Regenerate the
-operand list (`data-f3.i`).
+operand list (`data-f3.i`). Measured ([internals](internals.md#the-renderers-data-in-fast-memory-plan-f3)):
+194 operands; the `a1200-030`'s opening 4,664 → 4,832 frames, the `a1200-040`'s walk
+184 → 198.
 
 **S4. Staging bitmap** (bit 10). Draw the 3D view into fast memory and copy its 136 rows
 to the chip back buffer before publishing: back-buffer pointer `$42C00`, clear `$59DB8`.
@@ -311,5 +313,5 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 - [x] B1 [x] B2 [x] B3 [x] B4
 - [x] L1
 - [x] P1 [ ] P2 [x] P3 [x] P4 [ ] P5
-- [x] M1 [x] M2 [x] R1 [x] F4 [x] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
+- [x] M1 [x] M2 [x] R1 [x] F4 [x] S3/F2 [x] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
 - [ ] X1
