@@ -331,6 +331,22 @@ def station(server, g, rest):
     return f'stopped by the station: {clicks} clicks, {d:.0f} away'
 
 
+# The launch sequence's patch (main offset $43eb6): a jmp to _launch, with its frame count
+# in the long before it.
+LAUNCH = 0x4aa72
+
+
+def lfps(server, g, rest):
+    """Launch frames per second over N fields (CUSTOM1 with ExpMem)."""
+    n = int(rest or 50)
+    at = read_long(g, LAUNCH + 2) - 4
+    f0, v0 = read_long(g, at), read_long(g, VBLANKS)
+    _fields(g, n)
+    f1, v1 = read_long(g, at), read_long(g, VBLANKS)
+    dv = v1 - v0
+    return f'frames {f1 - f0} vblanks {dv} fps {50.0 * (f1 - f0) / dv if dv else 0.0:.2f}'
+
+
 def title(server, g, rest):
     """Boot to the ship title."""
     route(server, g, rest, ROUTE[:3])
@@ -349,7 +365,7 @@ def docked(server, g, rest):
     return 'docked'
 
 
-server = game_server('warhead', commands={'title': title, 'control': control, 'docked': docked,
+server = game_server('warhead', commands={'lfps': lfps, 'title': title, 'control': control, 'docked': docked,
                                           'key': key, 'mouse': mouse, 'click': click,
                                           'fields': fields, 'fps': fps,
                                           'route': route, 'station': station, 'dist': dist, 'verify': verify, 'loops': loops,
