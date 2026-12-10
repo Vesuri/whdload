@@ -334,6 +334,13 @@ pl_main
 	PL_PS	$006b4,wait_pic
 	PL_ENDIF
 	
+	IFD	NOLIMIT
+	; measurement only: the game's 15 fps timer.device wait ($197d6's loop) returns at once;
+	; its fps measurement ($1994e, 800000/ms per 8 frames) would then divide by zero
+	PL_W	$198e4,$4e75
+	PL_W	$1994e,$4e75
+	ENDC
+
 	PL_IFC3
 	PL_PS	$092e6,vbl_hook_no_regulation
 	PL_ELSE

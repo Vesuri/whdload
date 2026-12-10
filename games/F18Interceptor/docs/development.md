@@ -90,3 +90,8 @@ The measurements in [internals.md](internals.md): the fields-per-frame sweep is
 profiles are `toframe` then `profile` (the outside view right after `menu` plus 10 s, the
 cockpit-over-sea section at `$150`), read with `prof.py`. The instant-blitter ceiling run
 adds `EXTRA_ARGS='--uae_immediate_blits=true --uae_waiting_blits=disabled'`.
+
+`make build BUILD=nolimit` (game.conf `DEFINES_nolimit`, `-DNOLIMIT` in the source) is a
+measurement build: the game's 15 fps wait and its fps measurement return at once. Run it
+with `BUILD=nolimit NOBUILD=1` and `CUSTOM3=1`. The release bytes are unchanged
+(`make check`).

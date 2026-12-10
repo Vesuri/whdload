@@ -111,6 +111,9 @@ marker, written between stages):
   8 frames (`$1994e`, `$3abb2`) reaches `1000/i` ms from the table at `$194f2`, with `i`
   (`$3a976`) set to 15 once: frames are at least 66.7 ms. It is the floor of a fast machine
   ("Measurements").
+  `$1994e` computes the fps as 800000 / (ms for the last 8 frames) with a `divu`: without
+  the wait, 8 idle frames (loading, menus) within one timer tick divide by zero (seen on
+  the 040). Anything that removes the wait must guard or skip it.
 - **One-second timers.** `$197d6` also decrements `$3a93c`, `$3a93d`, `$3a93e`, `$3a949`,
   `$3a942` (and ramps `$3a941`) whenever `timer.device`'s seconds change, and sets bit 6 of
   `$3a986` every 10 s. These are game state advanced by real time, not by frames.
@@ -170,7 +173,30 @@ counters on every machine (the demo is frame-identical across machines); `a1200-
 | `$240`-`$280` | outside | 12.05 | 4.61 | 3.38 | 3.35 |
 | all | | 10.58 (4.7 fps) | 4.51 (11.1 fps) | 3.55 (14.1 fps) | 3.54 (14.1 fps) |
 
-The 030 and 040 sit on the 15 fps limiter. With an instant blitter (FS-UAE
+The 030 and 040 sit on the 15 fps limiter. Without it (`BUILD=nolimit`, development.md)
+both take 2.1-2.6 fields a frame in the cockpit and 2.9-3.9 outside (17.4 fps on average,
+the 030 and 040 alike), so the renderer is not CPU-bound there. The same build on the 040
+with an instant blitter takes 1.00 field a frame in every scene (49.9 fps): the CPU's share
+of a frame fits in a field, the blitter is the limit. (FS-UAE's 040 runs at about a fixed
+instruction rate, so this shows fit, not a hardware frame rate.)
+
+| Frames | 030 | 030, no limiter | 040 | 040, no limiter | 040, no limiter, instant blitter |
+|---|---:|---:|---:|---:|---:|
+| `$010`-`$040` | 3.94 | 3.90 | 3.89 | 3.85 | 1.02 |
+| `$040`-`$080` | 3.84 | 3.62 | 3.80 | 3.66 | 1.00 |
+| `$080`-`$0c0` | 3.86 | 3.70 | 3.83 | 3.71 | 1.00 |
+| `$0c0`-`$100` | 3.58 | 2.44 | 3.53 | 2.42 | 1.00 |
+| `$100`-`$140` | 3.38 | 2.06 | 3.40 | 2.11 | 0.98 |
+| `$140`-`$180` | 3.38 | 2.38 | 3.35 | 2.38 | 1.02 |
+| `$180`-`$1c0` | 3.38 | 2.12 | 3.38 | 2.14 | 1.00 |
+| `$1c0`-`$200` | 3.41 | 2.56 | 3.42 | 2.61 | 1.01 |
+| `$200`-`$240` | 3.52 | 3.30 | 3.52 | 3.33 | 0.98 |
+| `$240`-`$280` | 3.38 | 2.88 | 3.35 | 2.88 | 1.00 |
+
+Without the limiter the outside view's speed and altitude digits come out garbled (the
+ReadMe's third bug, item 2 of open-work.md).
+
+Earlier, with the limiter in place: With an instant blitter (FS-UAE
 `--uae_immediate_blits=true --uae_waiting_blits=disabled`) the 040 takes 3.25 fields in
 every scene and `a1200-fast` still 3.57 in the sea scene, where its profile then shows 39%
 of the time in `$197d6`'s wait and 20% in the swap's `WaitBOVP`.
