@@ -22,15 +22,19 @@ HOTSIZE		= $1000				;bit 5: the hot code, 2,710 bytes
 TABLESIZE	= $6104				;bit 6: the lookup tables $60000..$66103
 TABLEMEM	= $7000				;page rounded
 RESTOREMEM	= $6000				;bits 4/14: _restore_ranges, 24,488 bytes
+RENDERMEM	= $d000				;bits 9/17: the renderer's copies (F2's $C70A)
+STAGEMEM	= $18000			;bit 10: the 32 KB view, its low word $8000 (S4);
+; reserved already: on a 1 MB A500 a request that only just fits starves WHDLoad (its Resload
+; overlay: 84 KB boots, 136 KB does not), one that does not fit gets no ExpMem and boots
 OBJECTMEM	= $3000				;bit 11: 256 pose histories (40 bytes each), page rounded
 OBJECTSAVE	= 256*40			;then live positions replaced for the depth sort
 OBJECTSAVES	= (OBJECTMEM-OBJECTSAVE)/14
-EXPSIZE		= STACKSIZE+HOTSIZE+TABLEMEM+RESTOREMEM+OBJECTMEM ;ws_ExpMem, whole 4 KB pages
+EXPSIZE		= STACKSIZE+HOTSIZE+TABLEMEM+RESTOREMEM+RENDERMEM+STAGEMEM+OBJECTMEM ;ws_ExpMem, whole 4 KB pages
 DELAYLINES	= 14063				;45 PAL fields: $50A24 on the A500
 ; Custom1 bits (Mercenary 3's numbers, docs/plan.md "Bits"). FIXES are on in both
 ; settings; Custom5 (Enhanced framerate) selects ACCEPTED.
 FIXES		= 1<<15
-ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<6|1<<7|1<<8|1<<11|1<<12|1<<14|1<<15|1<<19|1<<24
+ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<6|1<<7|1<<8|1<<9|1<<11|1<<12|1<<14|1<<15|1<<17|1<<19|1<<24
 
 ;======================================================================
 
@@ -205,11 +209,16 @@ _Start						;A0 = resident loader
 		bsr.w	_hotdata		;before M1's copy, so the copies inherit it
 		bsr.w	_hotcode		;after every patch: the copies inherit them
 
-	;68040 and up: four jsr targets through vectors at $c0-$cc
+	;four self-written jsr targets through vectors at $c0-$cc: on the 68040 and up, and on
+	;any 68020+ whose renderer copies (S3) hold them, where the cache misses the writes too
 		move.w	_attnflags+2(pc),d0
 		btst	#AFB_68040,d0
+		bne.s	.vectors
+		btst	#1,_custom1+2(pc)
 		beq.s	.no040
-		lea	($c0).w,a0
+		bsr.w	_fastexp
+		beq.s	.no040
+.vectors	lea	($c0).w,a0
 		move.l	a0,$458cc
 		addq.l	#4,a0
 		move.l	a0,$458d6
@@ -231,7 +240,8 @@ _Start						;A0 = resident loader
 		move.l	d0,$4f362
 		move.w	d1,$4f366
 
-.no040		move.l	#CACRF_EnableI,d0
+.no040		bsr.w	_hotrenderer		;the last patch: the copies take the rest
+		move.l	#CACRF_EnableI,d0
 		move.l	d0,d1
 		movea.l	_resload(pc),a0
 		jsr	(resload_SetCACR,a0)
@@ -451,7 +461,7 @@ _hotdata	btst	#6,_custom1+3(pc)
 		beq.b	.done
 		bsr.w	_fastexp
 		beq.b	.done
-		addi.l	#STACKSIZE+HOTSIZE,d0
+		addi.l	#STACKSIZE+HOTSIZE+RESTOREMEM,d0	;$8000 in: no signed word index leaves ExpMem
 		movea.l	d0,a1
 		move.l	d0,d1
 		lea	$60000,a0
@@ -470,24 +480,26 @@ _hotdata	btst	#6,_custom1+3(pc)
 .done		rts
 
 ; The operands of the table-base loads, from a sweep of the code $44000..$5EFFF (none in
-; M1's blocks; Mercenary 3 has 77, Damocles 82).
+; M1's blocks; Mercenary 3 has 77, Damocles 82), less the intro's four ($50CCE, $50CD4,
+; $50DC2, $50DC8): its star loop feeds each result back as the next index and reads the
+; code below the tables (index -$8000 from $64000, harmless in chip, outside ExpMem here).
 _table60000
 		dc.l	$45194,$45608,$45814,$458ae,$4bcc0,$4c1b4
 		dc.l	$4c48c,$4de06,$4ded2,$4f120,$4f4d8,$4f54a
-		dc.l	$5019c,$505e8,$50cd6,$50dca,$5273c,$52bce
-		dc.l	$52cb6,$52cf6,$5321c,$53510,$538ce,$53c8a
-		dc.l	$5460a,$55616,$55650,$55da4,$561c8,$56250
-		dc.l	$562d8,$563a2,$5643e,$5750c,$57d6e,$58556
-		dc.l	$5883e,$59b14,$5a996,$5b33a
+		dc.l	$5019c,$505e8,$5273c,$52bce,$52cb6,$52cf6
+		dc.l	$5321c,$53510,$538ce,$53c8a,$5460a,$55616
+		dc.l	$55650,$55da4,$561c8,$56250,$562d8,$563a2
+		dc.l	$5643e,$5750c,$57d6e,$58556,$5883e,$59b14
+		dc.l	$5a996,$5b33a
 		dc.l	0
 _table64000
 		dc.l	$4518e,$4519a,$45602,$4580e,$458a8,$4bcba
 		dc.l	$4c1ae,$4c1ba,$4c486,$4de00,$4decc,$4f11a
-		dc.l	$4f4d2,$4f544,$50196,$505e2,$50cd0,$50dc4
-		dc.l	$52736,$52bc8,$52cb0,$52cf0,$53216,$5350a
-		dc.l	$538c8,$53c84,$54604,$5564a,$55d9e,$55daa
-		dc.l	$561c2,$5624a,$562d2,$5639c,$56438,$57506
-		dc.l	$57d68,$58550,$58838,$59b0e,$5a990,$5b334
+		dc.l	$4f4d2,$4f544,$50196,$505e2,$52736,$52bc8
+		dc.l	$52cb0,$52cf0,$53216,$5350a,$538c8,$53c84
+		dc.l	$54604,$5564a,$55d9e,$55daa,$561c2,$5624a
+		dc.l	$562d2,$5639c,$56438,$57506,$57d68,$58550
+		dc.l	$58838,$59b0e,$5a990,$5b334
 		dc.l	0
 
 ; The ExpMem block in fast memory, on a 68020 or better: d0 its base and Z clear, else
@@ -529,6 +541,140 @@ _hotentries	dc.l	$4b134
 		machine	68020
 		INCLUDE	log-f4.i
 		machine	68000
+
+;----------------------------------------------------------------------
+; Custom1 bit 9, 68020 and up with fast memory: the renderer in fast memory (Mercenary 3's
+; S3); bit 17 adds the rest of the hot code (its F2). tools/relocation.py writes the
+; tables (renderer-relocs.i, renderer-f2.i): the blocks, copied at their length; the long
+; words holding an address in a block (operands in the copies and out, pointer tables),
+; which take the copy's; a JMP island for each word branch that leaves its block; and
+; chip entry jumps for unmoved code's relative branches and the slave's calls. Under
+; F2, addresses in M1's blocks go to M1's copies. The restore set's ranges in the blocks
+; follow. Runs after every other patch, so the copies inherit them; SetCACR flushes.
+_hotrenderer	btst	#1,_custom1+2(pc)
+		beq.w	.done
+		bsr.w	_fastexp
+		beq.w	.done
+		lea	_render_ranges(pc),a0
+		lea	_render_operands(pc),a1
+		lea	_render_branches(pc),a2
+		lea	_render_entries(pc),a3
+		btst	#1,_custom1+1(pc)
+		beq.b	.tables
+		lea	_f2_ranges(pc),a0
+		lea	_f2_operands(pc),a1
+		lea	_f2_branches(pc),a2
+		lea	_f2_entries(pc),a3
+.tables		lea	_render_tables(pc),a4
+		movem.l	a0-a3,(a4)
+		addi.l	#STACKSIZE+HOTSIZE+TABLEMEM+RESTOREMEM,d0
+		lea	_render_base(pc),a0
+		move.l	d0,(a0)
+		move.l	d0,d6
+		movea.l	_render_tables(pc),a2
+.copyrange	move.l	(a2)+,d0
+		beq.b	.operands
+		movea.l	d0,a0
+		move.l	(a2)+,d1
+		sub.l	d0,d1
+		move.l	(a2)+,d0
+		add.l	d6,d0
+		movea.l	d0,a1
+		lsr.l	#1,d1
+		subq.w	#1,d1
+.copy		move.w	(a0)+,(a1)+
+		dbra	d1,.copy
+		bra.b	.copyrange
+.operands	movea.l	_render_tables+4(pc),a0
+.nextop		move.l	(a0)+,d0
+		beq.b	.branches
+		movea.l	d0,a1
+		move.l	(a1),d0			;the value, as patched in chip
+		bsr.w	_rendermap
+		move.l	d0,d3
+		move.l	a1,d0
+		bsr.w	_rendermap		;the slot, in its copy if it moved
+		movea.l	d0,a1
+		move.l	d3,(a1)
+		bra.b	.nextop
+.branches	movea.l	_render_tables+8(pc),a0
+.nextbr		move.l	(a0)+,d0		;the displacement word
+		beq.b	.entries
+		bsr.w	_rendermap
+		movea.l	d0,a1
+		move.l	(a0)+,d0		;the target
+		bsr.w	_rendermap
+		move.l	d0,d3
+		move.l	(a0)+,d0		;the island
+		add.l	d6,d0
+		movea.l	d0,a3
+		move.w	#$4ef9,(a3)+		;jmp abs.l
+		move.l	d3,(a3)
+		sub.l	a1,d0
+		move.w	d0,(a1)
+		bra.b	.nextbr
+.entries	movea.l	_render_tables+12(pc),a0
+.nextentry	move.l	(a0)+,d0
+		beq.b	.restore
+		movea.l	d0,a1
+		bsr.w	_rendermap
+		move.w	#$4ef9,(a1)+		;jmp abs.l
+		move.l	d0,(a1)
+		bra.b	.nextentry
+	;the presentations save and restore the moved state, not its idle chip original
+.restore	lea	_restore_ranges(pc),a0
+.nextrange	move.l	(a0),d0
+		beq.b	.done
+		bsr.w	_rendermap
+		move.l	d0,(a0)
+		addq.l	#6,a0
+		bra.b	.nextrange
+.done		rts
+
+; d0: a chip address -> its copy's, unchanged outside the copies. Uses d1, d2 and a2; d6 is
+; the area's base during installation.
+_rendermap	btst	#1,_custom1+1(pc)
+		beq.b	.ranges
+		btst	#5,_custom1+3(pc)
+		beq.b	.ranges
+		cmpi.l	#$4b134,d0
+		blo.b	.ranges
+		cmpi.l	#$4b2e2,d0
+		bhs.b	.projection
+		subi.l	#$4b134,d0
+		bra.b	.hot
+.projection	cmpi.l	#$564a6,d0
+		blo.b	.ranges
+		cmpi.l	#$56d8e,d0
+		bhs.b	.ranges
+		subi.l	#$564a6-($4b2e2-$4b134),d0
+.hot		add.l	_expmem(pc),d0
+		addi.l	#STACKSIZE,d0
+		rts
+.ranges		movea.l	_render_tables(pc),a2
+.next		move.l	(a2)+,d1
+		beq.b	.done
+		move.l	(a2)+,d2
+		cmp.l	d1,d0
+		blo.b	.skip
+		cmp.l	d2,d0
+		bhs.b	.skip
+		sub.l	d1,d0
+		add.l	(a2),d0
+		add.l	d6,d0
+		rts
+.skip		addq.l	#4,a2
+		bra.b	.next
+.done		rts
+
+	IFD VERIFY
+		dc.b	'DMRENDER'		;tools/presentation_check.py: the area, its size
+	ENDC
+_render_base	dc.l	0
+		dc.l	RENDERMEM
+_render_tables	dc.l	0,0,0,0
+		INCLUDE	renderer-relocs.i
+		INCLUDE	renderer-f2.i
 
 ;----------------------------------------------------------------------
 ; Custom1 bit 15, 68040 and up: the self-modifying code the shipped slave leaves alone
@@ -761,7 +907,7 @@ _presentinit	btst	#4,_custom1+3(pc)
 		beq.w	.done
 		move.l	_expmem(pc),d0
 		beq.w	.done
-		add.l	#STACKSIZE+HOTSIZE+TABLEMEM,d0
+		add.l	#STACKSIZE+HOTSIZE,d0
 		lea	_restore_buffer(pc),a0
 		move.l	d0,(a0)
 		lea	_cliplimit(pc),a1
@@ -861,7 +1007,7 @@ _objectinit	btst	#3,_custom1+2(pc)
 		move.w	_attnflags+2(pc),d1
 		btst	#AFB_68020,d1
 		beq.w	.done
-		addi.l	#STACKSIZE+HOTSIZE+TABLEMEM+RESTOREMEM,d0
+		addi.l	#STACKSIZE+HOTSIZE+TABLEMEM+RESTOREMEM+RENDERMEM+STAGEMEM,d0
 		lea	_object_buffer(pc),a0
 		move.l	d0,(a0)
 		movea.l	d0,a0

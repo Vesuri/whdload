@@ -20,8 +20,9 @@ presentation frames ([internals](internals.md#presentation-frames-plan-p1)), P3,
 flight and space ([internals](internals.md#vehicles-flight-and-space-plan-p4)), M1, the hot code in
 fast memory ([internals](internals.md#hot-code-plan-m1)), M2, the lookup tables there
 ([internals](internals.md#lookup-tables-plan-m2)), R1, the span interiors
-([internals](internals.md#span-interiors-plan-r1)), and F4, the log conversion with `bfffo`
-([internals](internals.md#log-conversion-with-bfffo-plan-f4)). P2 and P5 wait for routes: into a building,
+([internals](internals.md#span-interiors-plan-r1)), F4, the log conversion with `bfffo`
+([internals](internals.md#log-conversion-with-bfffo-plan-f4)), and S3/F2, the renderer in fast memory
+([internals](internals.md#the-renderer-in-fast-memory-plan-s3-and-f2)). P2 and P5 wait for routes: into a building,
 and in a vehicle drawn with the camera; P3's moving objects need one too. Vehicles,
 weapons and shots need progress in play, so a saved game from later in the game is the
 next input.

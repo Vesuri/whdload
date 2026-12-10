@@ -109,6 +109,19 @@ SLAVE=tmp/build/verify/Damocles.Slave WHD_ARGS="CUSTOM5=0 CUSTOM1=16826648 CACHE
 only emulated machine with spare fields before the speed steps; in the opening's flight
 the 68040 has them too.
 
+The renderer's relocation tables (S3, F2, F3) are generated from the game image; run it
+after changing a block, a pointer table or the slave's calls into game code:
+
+```sh
+python3 tools/relocation.py            # src/renderer-relocs.i, renderer-f2.i, data-f3.i
+python3 tools/relocation.py --report   # every operand, entry and note, for review
+```
+
+It decodes the program from the entry, the code pointers it loads, the listed pointer
+tables and the routines entered through low-word tables, and refuses what a copy at the
+original length cannot keep. With S3/F2, `presentation_check.py` also hashes the render
+area (its interrupt and display masks follow the tables).
+
 F4's log conversion is checked against the original for every input, under Unicorn
 (about 2.5 minutes on all cores; `--quick` tests 1 in 257):
 

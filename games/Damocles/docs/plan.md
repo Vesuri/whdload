@@ -263,13 +263,18 @@ byte-identical, so `log-f4.i` applies as it is. Port `log_harness.py` and rerun 
 check for every input. Measured ([internals](internals.md#log-conversion-with-bfffo-plan-f4)): the
 `a1200-040` walks at 154 frames (141), the `a1200-fast` at 105 (100).
 
-**S3 and F2. The renderer in fast memory** (bits 9 and 17). Port `relocation.py`. Map the
+**S3 and F2. The renderer in fast memory** ✓ (bits 9 and 17, `_hotrenderer`, `_rendermap`,
+`tools/relocation.py`). Port `relocation.py`. Map the
 ranges with `tools/m3map.py` and confirm each block's ends, for example `$4E244..$4FC42`
 (`$170` longer than Mercenary 3's), `$52B84..$53D20`, `$56D8E..$57D66`, the room path
 `$5A972..$5AB6C`, the clear `$59DB8..$59FAC`, camera `$58FFC..$59430` (`$1A2` shorter)
 and the line plotters `$94DC..$B23C`. Leave out Mercenary 3's movement helpers
 (traffic). On the 68020 and 68030 the copies use the 68040 indirect-call form at the
-self-modified sites. Regenerate `renderer-relocs.i` and `renderer-f2.i`.
+self-modified sites. Regenerate `renderer-relocs.i` and `renderer-f2.i`. Measured
+([internals](internals.md#the-renderer-in-fast-memory-plan-s3-and-f2)): the `a1200-030`'s opening
+3,321 → 4,664 frames, the `a1200-040`'s 3,594 → 4,138; the walk reaches the gate's 125 on
+the `a1200-fast`. Damocles has no counterpart of Mercenary 3's scrolling text, and four
+`lea $B22E` stay in chip as Mercenary 3's `lea $97DC` did.
 
 **F3. Renderer data** (bit 18). The projection state `$42C04..$42C75`, the masks
 `$49880..$49B33` and the rows `$43080..$4318F` sit at the same addresses. Regenerate the
@@ -306,5 +311,5 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 - [x] B1 [x] B2 [x] B3 [x] B4
 - [x] L1
 - [x] P1 [ ] P2 [x] P3 [x] P4 [ ] P5
-- [x] M1 [x] M2 [x] R1 [x] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
+- [x] M1 [x] M2 [x] R1 [x] F4 [x] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
 - [ ] X1

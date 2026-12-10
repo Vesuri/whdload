@@ -10,6 +10,9 @@ $C0..$5FFFF each time (after Mercenary 3's presentation_check.py). Masked: the d
 state the presentation draws (DISPLAY: pointers, copper colours, the drawing list) and what the interrupt handlers write meanwhile (IRQ,
 from tools/write_audit.py --irq). Any other byte that differs is missing from the slave's
 _restore_ranges; the run stops at the first (KEEP_GOING=1 to go on), MAX_RESTORES caps it.
+With the renderer in fast memory (S3/F2, 'DMRENDER': its base and size in the slave) the
+copies and the state they hold are hashed too; a difference there is reported by its
+offset in the area ('render+OFFSET'; tools/relocation.py's tables give the block).
 """
 import hashlib
 import json
@@ -22,10 +25,11 @@ import _amigaxdev  # noqa: F401
 from amigaxdev.input import Input
 
 import addresses as A
+import relocation
 import routes
 from fps import prepare_route
 from route_profile import slave_code
-from route_runtime import deadline, delta, output_path, session, timeouts, word
+from route_runtime import deadline, delta, long, output_path, session, timeouts, word
 
 START, END = 0xc0, 0x60000
 DISPLAY = [(0x7c16, 0x7c1c), (0x8ed4, 0x9052), (0x42c00, 0x42c04)]
@@ -42,11 +46,15 @@ def run(path):
     if min(markers) < 0:
         raise ValueError('needs the VERIFY slave (presentation markers)')
     count_offset = code.index(b'DMPUB001') + 8
+    render_offset = code.find(b'DMRENDER')
     name, after, load, segments = prepare_route()
     boot_timeout, run_timeout = timeouts()
     mask = bytearray(b'\1') * (END - START)
     for a, b in DISPLAY + IRQ:
         mask[a - START:b - START] = bytes(b - a)
+
+    def where(i):
+        return f'{START + i:#x}' if i < END - START else f'render+{i - (END - START):#x}'
 
     def digest(data):
         return hashlib.sha256(bytes(x if m else 0 for x, m in zip(data, mask))).hexdigest()
@@ -56,6 +64,10 @@ def run(path):
         if not hasattr(g, 'publication_counter'):
             raise ValueError('presentations (Custom1 bits 4 and 14) are not enabled')
         base = g.publication_counter - count_offset
+        render = (0, 0)
+        if render_offset >= 0:
+            at = base + render_offset + 8
+            render = (long(g, at), long(g, at + 4))
         before, after_mark = [base + x for x in markers]
         controls = Input(g, log=inputs.append)
         routes.start(g, controls, after, load)
@@ -73,6 +85,14 @@ def run(path):
                 data = dump.read_bytes()
                 if len(data) != END - START:
                     raise RuntimeError('short dump')
+                if render[0]:
+                    dump.unlink(missing_ok=True)
+                    g.cmd(f'dump binary memory {os.path.relpath(dump)} {render[0]:#x} '
+                          f'{render[0] + render[1]:#x}')
+                    extra = dump.read_bytes()
+                    if len(extra) != render[1]:
+                        raise RuntimeError('short render dump')
+                    data += extra
                 return data
 
             g.cmd(f'break *{before:#x}')
@@ -93,7 +113,16 @@ def run(path):
                     if saved is None:
                         raise RuntimeError('an after marker without a before marker')
                     restored = read()
-                    changed = [f'{START + i:#x}' for i, (a, b, m) in
+                    if len(mask) < len(saved):
+                        mask.extend(b'\1' * (len(saved) - len(mask)))
+                        # the masked ranges that moved with the copies
+                        for lo, hi, off in relocation.area_blocks(relocation.effective_custom1()):
+                            for a, b in DISPLAY + IRQ:
+                                a, b = max(a, lo), min(b, hi)
+                                if a < b:
+                                    at = END - START + off + a - lo
+                                    mask[at:at + b - a] = bytes(b - a)
+                    changed = [where(i) for i, (a, b, m) in
                                enumerate(zip(saved, restored, mask)) if m and a != b]
                     records.append(dict(field=field, before_sha256=digest(saved),
                                         after_sha256=digest(restored), changed=changed[:64]))

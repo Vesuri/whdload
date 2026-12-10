@@ -6,9 +6,11 @@ A direct slave, no Kickstart, quit key Backspace. The shipped v1.3 (`src/origina
 variant `Damocles-original`) has a WHDLoad 10 header (`WHDLF_Disk|WHDLF_NoError`,
 `ws_BaseMemSize` $80000, no ExpMem); the performance slave (`src/Damocles.s`) has a
 WHDLoad 17 header with `ws_config` `C5:B:Enhanced framerate` and an optional ExpMem block
-of $12000 bytes (fast memory when fitted): the stack ($1000), the hot code ($1000), the
-lookup tables ($7000), the presentations' restore buffer ($6000) and the object histories
-($3000). Both set the stack to $1800, ask for the attention
+of $3D000 bytes (fast memory when fitted): the stack ($1000), the hot code ($1000), the
+lookup tables ($7000), the presentations' restore buffer ($6000), the renderer's copies
+($D000), the staging bitmap's slot ($18000) and the object histories ($3000). On a 1 MB
+A500 a request that only just fits starves WHDLoad (its Resload overlay fails: $15000
+boots, $22000 does not); one that does not fit gets no ExpMem and boots (45 frames). Both set the stack to $1800, ask for the attention
 flags (and Custom1, Custom5), and load the title picture ($7d80 bytes from disk offset 0) to
 $4000. They install their own level 2 handler (`_Int68`, the keyboard), copy four planes
 (interleaved by word from $4080) to $48000 and 16 colours from $4004, show them through
@@ -18,7 +20,7 @@ $9000) to $5f40. They patch the image, enable the instruction cache (`resload_Se
 and jump to $59472 at SR $2700.
 
 **Features** (performance slave). `Custom1` bits keep Mercenary 3's numbers. The release
-sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1..8, 11, 12, 14, 15, 19, 24) with
+sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1..9, 11, 12, 14, 15, 17, 19, 24) with
 `Custom5=1`; VERIFY builds take `Custom1` as given. The delay replacement is always on.
 
 Addresses here are the game's runtime addresses: disk image offset = address - $5f40 +
@@ -53,6 +55,8 @@ The performance slave adds (B1..B4, L1, P1):
 | $59670, $5973c, $59774, $59798, $56358; $52ce4, $52b84 | the walking path's view hooks (`_nativewalk` with `bra.s $59692`, `_nativecollision`, `_rollbackcamera`, `_endwalk`, `_collisiontail`); `jmp` to the `_VIEWDRAW` wrappers at the object pass and the scene setup | bits 4 and 14, ExpMem |
 | $52ce4; $53190 | `jmp _objectdraw` (entered through the view wrapper); `jmp _objectmodel` over `adda.l (a4,d0.w),a4` / `move.w (a4),d7` | bits 4, 11 and 14, ExpMem in fast memory, 68020+ |
 | $4b134, $4b1c6, $4b1d8, $564a6, $564ae, $564c6, $56a3a | `jmp` to the copies of $4B134..$4B2E1 and $564A6..$56D8D in ExpMem | bit 5, ExpMem in fast memory, 68020+ |
+| `_render_operands`/`_f2_operands`, `_branches`, `_entries` (renderer-relocs.i, renderer-f2.i) | the blocks copied to ExpMem; long words holding block addresses take the copies'; JMP islands for branches leaving a block; chip `jmp` entries | bits 9 and 17, ExpMem in fast memory, 68020+ |
+| $458cc, $458d6, $4f1d6, $4f1dc; $459b8, $459c4, $4f31a, $4f362 | the vector calls through $c0..$cc, as on the 68040 | bit 9 on a 68020/030 |
 | M1's copy of $4b1d8..$4b2e1; its $4b1d3 | `log-f4.i` (`bfffo`); the `bra.s` byte to `_f4word` | bit 19, with bit 5 |
 | $45adc + colour × $b6 (16) | `jsr _spanN_000`/`_spanN_020; bra.s` over the count set-up, past the word loop to its right-edge mask | bit 7; not on the 68030; 68020+ only with ExpMem in fast memory |
 | 82 operands, `_table60000`, `_table64000` | `movea.l`/`lea` of $60000 and $64000 take the ExpMem copy's address | bit 6, ExpMem in fast memory, 68020+ |
@@ -346,6 +350,11 @@ comes first anyway. Other readers (the slave's `_spacenearest`, `lea $66100` at 
 indexed absolute reads) keep the chip original. Nothing writes the region: after the
 opening and the walk it still equals the image, except the slave's `rts` at $63B00. The
 constants `#$61100` and `#$610C0` ($56962, $59B3E, ...) are numbers, not table addresses.
+The intro's four loads ($50CCE, $50CD4, $50DC2, $50DC8) stay on the chip tables: its star
+loop feeds each result back as the next index, down to −$8000 from $64000, reading the
+code below $60000 (the `a1200-060`'s MMU stopped the S3 build there). The copy lies $8000
+into ExpMem, after the restore buffer, so no signed word index from either base leaves the
+block.
 
 VERIFY, `Custom1` $100D938 (M1) then $100D978 (with bit 6), CACHE, in frames:
 
@@ -421,6 +430,56 @@ The opening replay (release `Custom5=1`, `a1200-fast`) is the same pass for pass
 landing scene draws the same off and on. The `a1200-040`'s 31 presentations on the walk and
 the `a1200-060`'s 374 restore exactly; the 68040 walks 300 and turns 98 units a second.
 Release `Custom5=0`: 45 frames on the A500's walk.
+
+## The renderer in fast memory (plan S3 and F2)
+
+With bit 9 (68020 and up, ExpMem in fast memory) `_hotrenderer` copies Mercenary 3's four
+renderer blocks at their length ($4518C..$47323, $4E244..$4FC41, $52B84..$53D1F,
+$56D8E..$57D65: 23,818 bytes); bit 17 adds its F2 blocks (rooms and edges, the clear,
+camera, view set-up, colour lines, object drawing, the line plotters $94DC..$B23B,
+movement helpers, object projection, room lookup: 16 blocks, 50,554 bytes, area $C70A).
+Mercenary 3's scrolling text has no counterpart. `tools/relocation.py` writes the tables
+from the game image:
+
+- 218 (F2: 514) long words holding a block address take the copy's: absolute operands
+  and code-pointer immediates in the copies and in unmoved code, and four pointer tables
+  (the 128 line plotters at $7E4C, the 34 colour spans at $459D4 and their two public
+  pointers at $42D1C, the jump table at $4F922). Under F2 they include operands into M1's
+  blocks, which go to M1's copies.
+- 19 (63) word branches that leave their block go through JMP islands after it; no byte
+  branch or PC-relative operand leaves one.
+- 24 (38) chip `jmp` entries: unmoved code's relative branches into a block, and the
+  slave's own calls and returns (the presentation drawing, the view wrappers, B2's
+  returns at $4F368 and $53878).
+- The restore set's ranges in the blocks follow the copies.
+
+The four `lea $B22E,a1` ($5A74A, ...) stay in chip: they index the doorway table at
+$B23C, after the plotter block (Mercenary 3's `lea $97DC`). The four self-written call
+operands use the 68040's vector form on every 68020+ with the copies, as the cache misses
+the writes in fast memory too. The decoder finds the code from the entry, the code
+pointers it loads, the pointer tables and the routines entered through low-word tables
+(object and model handlers, line drawers), checked against the traced routes' executed
+code; the other indirect jumps go through tables in unmoved code.
+
+VERIFY, `Custom1` $108DDF8 (F4), $108DFF8 (with bit 9), $10ADFF8 (and 17), CACHE, in
+frames:
+
+| Machine | F4 | S3 | F2 |
+|---|---|---|---|
+| `a1200-fast`, walk | 105 | 125 | 125 |
+| `a1200-fast`, opening (7,400 fields) | 2,830 | 3,133 | 3,172 |
+| `a1200-030`, opening | 3,321 | 4,448 | 4,664 |
+| `a1200-040`, walk | 149 | 183 | 184 |
+| `a1200-040`, opening | 3,597 | 4,061 | 4,139 |
+
+The `a500` (46) and the `a1200` without fast memory (84) are unchanged. The walk is now at
+the logic gate's 125 on the `a1200-fast`; the `a1200-030` presents on foot (25 fps walking).
+`presentation_check.py` now also hashes the render area: the `a1200-040`'s 79 restores on
+the walk and the `a1200-060`'s 374 (S3 alone and with F2) and 5,041 over the opening pass.
+The opening replay (release `Custom5=1`, `a1200-030` and `a1200-060`) is the same pass for
+pass; the landing scene draws the same off and on (only
+the clock differs); the 030 walks 300 and turns 101 units a second. Release `Custom5=0`:
+45 frames on the A500's walk.
 
 ## Limitations
 
