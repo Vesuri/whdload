@@ -18,7 +18,7 @@ $9000) to $5f40. They patch the image, enable the instruction cache (`resload_Se
 and jump to $59472 at SR $2700.
 
 **Features** (performance slave). `Custom1` bits keep Mercenary 3's numbers. The release
-sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1..6, 8, 11, 12, 14, 15, 24) with
+sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1..8, 11, 12, 14, 15, 24) with
 `Custom5=1`; VERIFY builds take `Custom1` as given. The delay replacement is always on.
 
 Addresses here are the game's runtime addresses: disk image offset = address - $5f40 +
@@ -53,6 +53,7 @@ The performance slave adds (B1..B4, L1, P1):
 | $59670, $5973c, $59774, $59798, $56358; $52ce4, $52b84 | the walking path's view hooks (`_nativewalk` with `bra.s $59692`, `_nativecollision`, `_rollbackcamera`, `_endwalk`, `_collisiontail`); `jmp` to the `_VIEWDRAW` wrappers at the object pass and the scene setup | bits 4 and 14, ExpMem |
 | $52ce4; $53190 | `jmp _objectdraw` (entered through the view wrapper); `jmp _objectmodel` over `adda.l (a4,d0.w),a4` / `move.w (a4),d7` | bits 4, 11 and 14, ExpMem in fast memory, 68020+ |
 | $4b134, $4b1c6, $4b1d8, $564a6, $564ae, $564c6, $56a3a | `jmp` to the copies of $4B134..$4B2E1 and $564A6..$56D8D in ExpMem | bit 5, ExpMem in fast memory, 68020+ |
+| $45adc + colour × $b6 (16) | `jsr _spanN_000`/`_spanN_020; bra.s` over the count set-up, past the word loop to its right-edge mask | bit 7; not on the 68030; 68020+ only with ExpMem in fast memory |
 | 82 operands, `_table60000`, `_table64000` | `movea.l`/`lea` of $60000 and $64000 take the ExpMem copy's address | bit 6, ExpMem in fast memory, 68020+ |
 | $59824, $5994e, $59900, $5991e, $599a4; $5987c; $599a0 | the vehicle and space paths' view hooks (`_nativevehicle` with `bra.s $59864`, `_nativespace` with `bra.s $5995C`, `_nativecollision`, `_endvehicle` twice); `nop; nop` over the vehicle's `bsr.w $55D9C`; the space scene's `jsr` operand to `_spacescene` | bits 4, 12 and 14, ExpMem |
 
@@ -363,6 +364,34 @@ turns 98 units a second (`sim_speed.py`). The opening replay (release `Custom5=1
 `a1200-fast`) is the same pass for pass, and VERIFY's landing scene on the `a1200-fast` draws the same
 with bit 6 off and on. Release `Custom5=0`: 45 frames on the
 A500's walk.
+
+## Span interiors (plan R1)
+
+With bit 7 the sixteen colour span variants ($45ADC + colour × $B6, byte-identical to
+Mercenary 3's) call the slave for their full-word interiors (Mercenary 3's R1, `_SPAN`):
+the count set-up becomes `jsr`, then `bra.s` over the old word loop to its unchanged
+right-edge mask. The 68000 writes pairs of words with long stores; the 68020 and up align
+the destination first, and only with fast memory (without it Mercenary 3's chip-only 020
+lost). The 68030 keeps the native loop: its opening lost with either variant.
+
+VERIFY, `Custom1` $100D978 (M2) then $100D9F8 (with bit 7), CACHE, in frames:
+
+| Machine | M2 | R1 |
+|---|---|---|
+| `a500`, walk | 45 | 46 |
+| `a500`, opening (7,400 fields) | 1,845 | 1,846 |
+| `a1200`, walk | 83 | 83 |
+| `a1200-fast`, walk | 105 | 105 |
+| `a1200-fast`, opening | 2,812 | 2,815 |
+| `a1200-030`, opening | 3,324 | 3,324 (3,320 with either variant) |
+| `a1200-040`, walk | 136 | 141 |
+| `a1200-040`, opening | 3,576 | 3,584 |
+
+On the 68040 the 68020 variant beats the 68000's (walk 141 against 137). The opening replay
+(release `Custom5=1`, `a500`) is the same pass for pass, and the A500's landing scene draws
+the same off and on (only the clock differs: it lands 7 fields sooner). The `a1200-040`'s
+19 presentations on the walk and the `a1200-060`'s 374 restore exactly; the 68040 walks 300
+and turns 100 units a second. Release `Custom5=0`: 45 frames on the A500's walk.
 
 ## Limitations
 

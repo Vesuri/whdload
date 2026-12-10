@@ -18,8 +18,9 @@ and the opening's pace ([internals](internals.md#the-logic-gate-plan-l1)), P1, w
 presentation frames ([internals](internals.md#presentation-frames-plan-p1)), P3, objects
 ([internals](internals.md#objects-plan-p3)), P4, presentation frames in vehicles,
 flight and space ([internals](internals.md#vehicles-flight-and-space-plan-p4)), M1, the hot code in
-fast memory ([internals](internals.md#hot-code-plan-m1)), and M2, the lookup tables there
-([internals](internals.md#lookup-tables-plan-m2)). P2 and P5 wait for routes: into a building,
+fast memory ([internals](internals.md#hot-code-plan-m1)), M2, the lookup tables there
+([internals](internals.md#lookup-tables-plan-m2)), and R1, the span interiors
+([internals](internals.md#span-interiors-plan-r1)). P2 and P5 wait for routes: into a building,
 and in a vehicle drawn with the camera; P3's moving objects need one too. Vehicles,
 weapons and shots need progress in play, so a saved game from later in the game is the
 next input.

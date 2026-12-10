@@ -30,7 +30,7 @@ DELAYLINES	= 14063				;45 PAL fields: $50A24 on the A500
 ; Custom1 bits (Mercenary 3's numbers, docs/plan.md "Bits"). FIXES are on in both
 ; settings; Custom5 (Enhanced framerate) selects ACCEPTED.
 FIXES		= 1<<15
-ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<6|1<<8|1<<11|1<<12|1<<14|1<<15|1<<24
+ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<6|1<<7|1<<8|1<<11|1<<12|1<<14|1<<15|1<<24
 
 ;======================================================================
 
@@ -201,6 +201,7 @@ _Start						;A0 = resident loader
 		bsr.w	_Stack
 		bsr.w	_Gate
 		bsr.w	_presentinit
+		bsr.w	_patchspans
 		bsr.w	_hotdata		;before M1's copy, so the copies inherit it
 		bsr.w	_hotcode		;after every patch: the copies inherit them
 
@@ -273,6 +274,164 @@ _hotcode	btst	#5,_custom1+3(pc)
 		bra.b	.next
 .done		rts
 
+;----------------------------------------------------------------------
+; Custom1 bit 7: the full-word interiors of the sixteen horizontal colour spans (Mercenary
+; 3's R1; the variants at $45ADC + colour*$B6 are byte-identical). Each count set-up
+; (move.w d2,d7 / lsr.w #4,d7 / bra.s) becomes a call, then bra.s over the old word loop
+; to its unchanged right-edge mask. The 68000 writes pairs of words with long stores; a
+; 68020 or better uses the aligned loop with fast memory, and keeps the native loop
+; without (in Mercenary 3 the call cost more than it gained there), as does the 68030
+; (the opening: 3,324 frames native, 3,320 with either variant).
+_patchspans	btst	#7,_custom1+3(pc)
+		beq.b	.done
+		lea	_span000(pc),a0
+		move.w	_attnflags+2(pc),d0
+		btst	#AFB_68020,d0
+		beq.b	.install
+		btst	#AFB_68040,d0
+		bne.b	.fast
+		btst	#AFB_68030,d0
+		bne.b	.done
+.fast		bsr.w	_fastexp
+		beq.b	.done
+		lea	_span020(pc),a0
+.install	lea	_spans(pc),a2
+		lea	$45adc,a1
+		moveq	#15,d1
+.next		move.w	(a0)+,d0
+		ext.l	d0
+		add.l	a2,d0
+		move.w	#$4eb9,(a1)
+		move.l	d0,2(a1)
+		move.w	#$6010,6(a1)
+		adda.w	#$b6,a1
+		dbra	d1,.next
+.done		rts
+
+; d5=0, d6=-1 from native setup; d2 is the remaining pixel width.
+; Retain native masks at both ends and write exactly its complete words.
+; 000: pairs at either even alignment. 020+: align to a longword first;
+; the small paired loop fits the instruction cache without unrolling.
+_SPAN MACRO
+	move.w	d2,d7
+	lsr.w	#4,d7
+	beq.b	.done
+	IFNE \5
+	move.w	a0,d5
+	andi.w	#2,d5
+	beq.b	.aligned
+	moveq	#0,d5
+	move.w	\1,(a0)+
+	move.w	\2,(7998,a0)
+	move.w	\3,(15998,a0)
+	move.w	\4,(23998,a0)
+	subq.w	#1,d7
+.aligned
+	moveq	#0,d5
+	subq.w	#2,d7
+	bmi.b	.tail
+.loop	move.l	\1,(a0)+
+	move.l	\2,(7996,a0)
+	move.l	\3,(15996,a0)
+	move.l	\4,(23996,a0)
+	subq.w	#2,d7
+	bpl.b	.loop
+.tail	addq.w	#1,d7
+	bmi.b	.done
+	move.w	\1,(a0)+
+	move.w	\2,(7998,a0)
+	move.w	\3,(15998,a0)
+	move.w	\4,(23998,a0)
+	ELSE
+	lsr.w	#1,d7
+	bcc.b	.pairs
+	move.w	\1,(a0)+
+	move.w	\2,(7998,a0)
+	move.w	\3,(15998,a0)
+	move.w	\4,(23998,a0)
+.pairs	subq.w	#1,d7
+	bmi.b	.done
+.loop	move.l	\1,(a0)+
+	move.l	\2,(7996,a0)
+	move.l	\3,(15996,a0)
+	move.l	\4,(23996,a0)
+	dbra	d7,.loop
+	ENDC
+.done	move.w	#-1,d7
+	rts
+	ENDM
+
+_span000
+	dc.w	_span0_000-_spans,_span1_000-_spans,_span2_000-_spans,_span3_000-_spans,_span4_000-_spans,_span5_000-_spans,_span6_000-_spans,_span7_000-_spans,_span8_000-_spans,_span9_000-_spans,_span10_000-_spans,_span11_000-_spans,_span12_000-_spans,_span13_000-_spans,_span14_000-_spans,_span15_000-_spans
+_span020
+	dc.w	_span0_020-_spans,_span1_020-_spans,_span2_020-_spans,_span3_020-_spans,_span4_020-_spans,_span5_020-_spans,_span6_020-_spans,_span7_020-_spans,_span8_020-_spans,_span9_020-_spans,_span10_020-_spans,_span11_020-_spans,_span12_020-_spans,_span13_020-_spans,_span14_020-_spans,_span15_020-_spans
+_spans
+_span0_000
+	_SPAN	d5,d5,d5,d5,0
+_span1_000
+	_SPAN	d6,d5,d5,d5,0
+_span2_000
+	_SPAN	d5,d6,d5,d5,0
+_span3_000
+	_SPAN	d6,d6,d5,d5,0
+_span4_000
+	_SPAN	d5,d5,d6,d5,0
+_span5_000
+	_SPAN	d6,d5,d6,d5,0
+_span6_000
+	_SPAN	d5,d6,d6,d5,0
+_span7_000
+	_SPAN	d6,d6,d6,d5,0
+_span8_000
+	_SPAN	d5,d5,d5,d6,0
+_span9_000
+	_SPAN	d6,d5,d5,d6,0
+_span10_000
+	_SPAN	d5,d6,d5,d6,0
+_span11_000
+	_SPAN	d6,d6,d5,d6,0
+_span12_000
+	_SPAN	d5,d5,d6,d6,0
+_span13_000
+	_SPAN	d6,d5,d6,d6,0
+_span14_000
+	_SPAN	d5,d6,d6,d6,0
+_span15_000
+	_SPAN	d6,d6,d6,d6,0
+_span0_020
+	_SPAN	d5,d5,d5,d5,1
+_span1_020
+	_SPAN	d6,d5,d5,d5,1
+_span2_020
+	_SPAN	d5,d6,d5,d5,1
+_span3_020
+	_SPAN	d6,d6,d5,d5,1
+_span4_020
+	_SPAN	d5,d5,d6,d5,1
+_span5_020
+	_SPAN	d6,d5,d6,d5,1
+_span6_020
+	_SPAN	d5,d6,d6,d5,1
+_span7_020
+	_SPAN	d6,d6,d6,d5,1
+_span8_020
+	_SPAN	d5,d5,d5,d6,1
+_span9_020
+	_SPAN	d6,d5,d5,d6,1
+_span10_020
+	_SPAN	d5,d6,d5,d6,1
+_span11_020
+	_SPAN	d6,d6,d5,d6,1
+_span12_020
+	_SPAN	d5,d5,d6,d6,1
+_span13_020
+	_SPAN	d6,d5,d6,d6,1
+_span14_020
+	_SPAN	d5,d6,d6,d6,1
+_span15_020
+	_SPAN	d6,d6,d6,d6,1
+
+;----------------------------------------------------------------------
 ; Custom1 bit 6, 68020 and up with fast memory: the lookup tables in fast memory (Mercenary
 ; 3's M2). The read-only region $60000..$66103 (the numeric and trigonometric tables, and
 ; the angle lookup from $66002 that indexing from $64000 reaches) is copied whole, and the

@@ -252,9 +252,11 @@ loads are in Mercenary 3-only code. Measured ([internals](internals.md#lookup-ta
 `a1200-fast` walks at 105 frames (100 without), the `a1200-040` at 136 (125, its first
 presentation frames on foot), and nothing loses.
 
-**R1. Span interiors** (bit 7). The fill variants at `$45ADC` + colour × `$B6` are
+**R1. Span interiors** ✓ (bit 7, `_patchspans`, `_SPAN`). The fill variants at `$45ADC` + colour × `$B6` are
 byte-identical, so Mercenary 3's code applies as it is, on the 68000 too. This is the one
-speed step that also helps the A500 (4.00 → 4.10 fps in Mercenary 3).
+speed step that also helps the A500 (4.00 → 4.10 fps in Mercenary 3). Measured ([internals](internals.md#span-interiors-plan-r1)): the A500 walks at 46
+frames (45), the `a1200-040` at 141 (136); the 68030 keeps the native loop, which its
+opening drew faster.
 
 **F4. Log conversion with `bfffo`** (bit 19, `log-f4.i`). The conversion at `$4B1D4` is
 byte-identical, so `log-f4.i` applies as it is. Port `log_harness.py` and rerun its
@@ -303,5 +305,5 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 - [x] B1 [x] B2 [x] B3 [x] B4
 - [x] L1
 - [x] P1 [ ] P2 [x] P3 [x] P4 [ ] P5
-- [x] M1 [x] M2 [ ] R1 [ ] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
+- [x] M1 [x] M2 [x] R1 [ ] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
 - [ ] X1
