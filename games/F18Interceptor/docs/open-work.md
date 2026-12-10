@@ -66,20 +66,25 @@ icon.
    for steps 3 and 4: an in-between frame must save the game's state before drawing and
    restore it after, all but the per-buffer bookkeeping of what each buffer shows (the
    instruments' lists, `$437c8`/`$437f0`), and each step needs one draw of its exact
-   state for the couplings. How to get that exact draw with a 15 Hz tick is open
-   (Decisions).
-3. **A fixed simulation clock.** The slave's own frame routine replaces `$1124` in enhanced
-   mode: the simulation part (input first) runs once per tick due (counted in the VBL,
-   bounded catch-up, rebased after pause and menus), the rendering part once per frame.
-   `$197d6` keeps its one-second timers and loses its wait; `$1994e`'s fps division needs a
-   guard then (it divides by zero without the wait). The tick is 15 Hz.
-4. **Frames between ticks**: interpolation. Snapshot what the
-   renderer reads at each tick (the camera: `$3aa04`/`$3aa06`, `$3ab1a`-`$3ab30` and its
-   matrix; each active object's position and matrix in the object table), write the
-   blended values before each frame's rendering and restore them after, so the simulation
-   never sees them. Snap at camera cuts, view changes, spawns and teleports; positions are
-   32-bit with the tile in bits 22 up, so differences are plain subtraction; matrices
-   blended and renormalised. The instruments show the tick's values.
+   state for the couplings: the tick lands on a field (Decisions).
+3. **A fixed simulation clock.** In enhanced mode the main loop counts fields in the VBL:
+   when a tick is due (every 3 fields; bounded catch-up, rebased after pause and menus) it
+   runs the original frame `$1124` unchanged, simulation and the exact draw, so every
+   coupling sees what it sees in the original. `$197d6` keeps its one-second timers and
+   loses its wait; `$1994e`'s fps division needs a guard then (it divides by zero without
+   the wait). Check: the demo identical to the original's at every frame counter
+   (`tools/demo_states.sh`, `statecmp.py`), with no frames in between yet.
+4. **Frames between ticks**: interpolation, on the two fields after each tick. Save the
+   game's state (hunks 2, 71, 72, less the per-buffer bookkeeping of what each buffer shows:
+   the instruments' lists `$437c8`/`$437f0` and whatever else the check below shows); write
+   the blended camera (`$3ab1a`-`$3ab3c` via `$f45e` from the viewed object) and objects
+   (position `+$14`-`+$1c`, matrix `+$94` up, in the object table) between the previous
+   tick's snapshot and this one's; run the draw calls and the instruments (which show the
+   tick's values; their per-buffer lists bring the other buffer up to date); restore.
+   Snap at camera cuts, view changes, spawns and teleports; positions are 32-bit with the
+   tile in bits 22 up, so differences are plain subtraction; matrices blended and
+   renormalised. Check: the demo still identical at every frame counter, and the
+   in-between frames dumped and looked at.
 5. **Raise the rendering ceiling** to reach 50 fps, each step measured
    against step 1's numbers: the idle blitter interrupt off while the game owns the
    blitter; the per-plane background by the CPU (or a cheaper method) on fast CPUs, in
@@ -87,30 +92,26 @@ icon.
    the busiest passes by the CPU. Gunship 2000's slave has both: `cl_line` (the blitter's
    line mode by the CPU, exact) and `cf_fill` (scanline spans by the CPU), the fill paying
    from the 68030 up while the 68020 kept the blitter.
-6. **Validation.** The demo frame-identical to the original at every tick (enhanced and
-   plain); world time against wall time within 1% on every render schedule; input applied
+6. **Validation.** The demo identical to the original at every tick (enhanced and
+   plain, `demo_states.sh`); world time against wall time within 1% on every render schedule; input applied
    once per tick; in-between frames dumped and looked at (camera, objects, horizon, cockpit),
    on the minimal matrix (a500, a1200, a1200-030, a1200-040).
 
-### Decisions (10.12.2026)
+### Decisions (10.12.2026, the tick rate revised after the split)
 
-- **Game speed: 15 Hz**, the game's own cap. With interpolation the tick need not divide
-  the field rate: the clock counts thirds of a field (a tick is 10, a field adds 3), so the
-  blend factors repeat every 10 fields (3 ticks) without drift; NTSC is 4 fields a tick.
-  What is not interpolated (instrument digits, messages, events) changes on a 3/3/4-field
-  cadence, as the original's frames did. The world shows one tick (67 ms) late.
+- **Game speed: a tick every 3 fields**: 16.7 Hz on PAL, 20 Hz on NTSC (first 15 Hz, the
+  game's own cap; changed with the split, below). The world shows one tick (60 ms on PAL)
+  late.
 - **Interpolation to 50 fps**, not a 1/50 s simulation step.
-- **Open: the exact draw per step.** The original draws each step's exact state once, and
-  the next step reads what that draw computed. With interpolation the frames show blends,
-  so one of: (a) a tick on a field (16.7 Hz, 3 fields, or 12.5 Hz, 4 fields on PAL): the
-  tick's first field is the exact state (blend factor 0), drawn as the original does;
-  the other fields are blends, drawn and then undone. No extra cost, the demo stays exact;
-  smooth only while a frame fits in a field (below that the exact frame is sometimes late
-  by a field). (b) 15 Hz plus a draw of the exact state with the drawing switched off at
-  each step: exact and smooth at any frame rate, but it costs the draw's CPU work once
-  more per step (the object passes are 17-35% of a frame on the A1200). (c) 15 Hz and
-  let the simulation read what the last blend drew: no cost, smooth, but no longer the
-  original's state sequence, it differs by machine, and each coupled value needs a rule.
+- **The exact draw per step: the tick lands on a field.** The original draws each step's
+  exact state once, and the next step reads what that draw computed (internals.md, "The
+  split"). With 3 fields a tick, the tick's first field is the exact state (blend factor
+  0), drawn as the original draws it; the other two fields are blends (1/3, 2/3), drawn
+  and then undone. No extra cost, and the demo stays the original's step for step. Smooth
+  while a frame fits in a field; slower, the exact frame is sometimes a field late. The
+  alternatives were 15 Hz plus a no-drawing pass of the exact state per step (the draw's
+  CPU work twice per step) or 15 Hz with the simulation reading the last blend's values
+  (not the original's sequence, different per machine).
 - **As far as needed for 50 fps, within reason**: blitter work moves to the CPU on fast CPUs
   where that measures faster (sibling projects have done such conversions; reuse them).
 
