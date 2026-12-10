@@ -109,6 +109,13 @@ SLAVE=tmp/build/verify/Damocles.Slave WHD_ARGS="CUSTOM5=0 CUSTOM1=16826648 CACHE
 only emulated machine with spare fields before the speed steps; in the opening's flight
 the 68040 has them too.
 
+F4's log conversion is checked against the original for every input, under Unicorn
+(about 2.5 minutes on all cores; `--quick` tests 1 in 257):
+
+```sh
+python3 tools/log_harness.py
+```
+
 The traced write audits add their executed instruction bytes to `tmp/prof/executed.json`,
 which `--static` uses to tell code from data.
 

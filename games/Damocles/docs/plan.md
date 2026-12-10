@@ -258,9 +258,10 @@ speed step that also helps the A500 (4.00 → 4.10 fps in Mercenary 3). Measured
 frames (45), the `a1200-040` at 141 (136); the 68030 keeps the native loop, which its
 opening drew faster.
 
-**F4. Log conversion with `bfffo`** (bit 19, `log-f4.i`). The conversion at `$4B1D4` is
+**F4. Log conversion with `bfffo`** ✓ (bit 19, `log-f4.i`). The conversion at `$4B1D4` is
 byte-identical, so `log-f4.i` applies as it is. Port `log_harness.py` and rerun its
-check for every input.
+check for every input. Measured ([internals](internals.md#log-conversion-with-bfffo-plan-f4)): the
+`a1200-040` walks at 154 frames (141), the `a1200-fast` at 105 (100).
 
 **S3 and F2. The renderer in fast memory** (bits 9 and 17). Port `relocation.py`. Map the
 ranges with `tools/m3map.py` and confirm each block's ends, for example `$4E244..$4FC42`
@@ -305,5 +306,5 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 - [x] B1 [x] B2 [x] B3 [x] B4
 - [x] L1
 - [x] P1 [ ] P2 [x] P3 [x] P4 [ ] P5
-- [x] M1 [x] M2 [x] R1 [ ] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
+- [x] M1 [x] M2 [x] R1 [x] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
 - [ ] X1

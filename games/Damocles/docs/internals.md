@@ -18,7 +18,7 @@ $9000) to $5f40. They patch the image, enable the instruction cache (`resload_Se
 and jump to $59472 at SR $2700.
 
 **Features** (performance slave). `Custom1` bits keep Mercenary 3's numbers. The release
-sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1..8, 11, 12, 14, 15, 24) with
+sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1..8, 11, 12, 14, 15, 19, 24) with
 `Custom5=1`; VERIFY builds take `Custom1` as given. The delay replacement is always on.
 
 Addresses here are the game's runtime addresses: disk image offset = address - $5f40 +
@@ -53,6 +53,7 @@ The performance slave adds (B1..B4, L1, P1):
 | $59670, $5973c, $59774, $59798, $56358; $52ce4, $52b84 | the walking path's view hooks (`_nativewalk` with `bra.s $59692`, `_nativecollision`, `_rollbackcamera`, `_endwalk`, `_collisiontail`); `jmp` to the `_VIEWDRAW` wrappers at the object pass and the scene setup | bits 4 and 14, ExpMem |
 | $52ce4; $53190 | `jmp _objectdraw` (entered through the view wrapper); `jmp _objectmodel` over `adda.l (a4,d0.w),a4` / `move.w (a4),d7` | bits 4, 11 and 14, ExpMem in fast memory, 68020+ |
 | $4b134, $4b1c6, $4b1d8, $564a6, $564ae, $564c6, $56a3a | `jmp` to the copies of $4B134..$4B2E1 and $564A6..$56D8D in ExpMem | bit 5, ExpMem in fast memory, 68020+ |
+| M1's copy of $4b1d8..$4b2e1; its $4b1d3 | `log-f4.i` (`bfffo`); the `bra.s` byte to `_f4word` | bit 19, with bit 5 |
 | $45adc + colour × $b6 (16) | `jsr _spanN_000`/`_spanN_020; bra.s` over the count set-up, past the word loop to its right-edge mask | bit 7; not on the 68030; 68020+ only with ExpMem in fast memory |
 | 82 operands, `_table60000`, `_table64000` | `movea.l`/`lea` of $60000 and $64000 take the ExpMem copy's address | bit 6, ExpMem in fast memory, 68020+ |
 | $59824, $5994e, $59900, $5991e, $599a4; $5987c; $599a0 | the vehicle and space paths' view hooks (`_nativevehicle` with `bra.s $59864`, `_nativespace` with `bra.s $5995C`, `_nativecollision`, `_endvehicle` twice); `nop; nop` over the vehicle's `bsr.w $55D9C`; the space scene's `jsr` operand to `_spacescene` | bits 4, 12 and 14, ExpMem |
@@ -392,6 +393,34 @@ On the 68040 the 68020 variant beats the 68000's (walk 141 against 137). The ope
 the same off and on (only the clock differs: it lands 7 fields sooner). The `a1200-040`'s
 19 presentations on the walk and the `a1200-060`'s 374 restore exactly; the 68040 walks 300
 and turns 100 units a second. Release `Custom5=0`: 45 frames on the A500's walk.
+
+## Log conversion with BFFFO (plan F4)
+
+With bit 19 (and M1's copy) `_hotcode` replaces the log conversion's leading-bit search
+in the copy ($4B1D8..$4B2E1) with `bfffo` (`src/log-f4.i`, Mercenary 3's: its Disk.1
+$4EE88.. are the same bytes) and retargets the $4B1C6 word entry's `bra.s` ($4B1D2); the
+$4B1D4 long entry still falls into it. `tools/log_harness.py` runs the original bytes and
+the patched copy side by side (Unicorn, 68020): d1, d6, d7 and every flag are identical for
+all 2^32 $4B1D8 inputs, all 2^28 $4B1D4 inputs and every $4B1C6 word with varied high words.
+
+The span routines are aligned to 16 bytes (`cnop`): adding F4's code before them had
+moved their loops and changed counts with every bit the same (`a1200-fast` walk 105 →
+100, `a1200-030` opening 3,324 → 3,322). VERIFY, `Custom1` $100DDF8 (R1) then $108DDF8
+(with bit 19), CACHE, the aligned build, in frames:
+
+| Machine | R1 | F4 |
+|---|---|---|
+| `a500`, walk | 46 | 46 |
+| `a1200-fast`, walk | 100 | 105 |
+| `a1200-fast`, opening (7,400 fields) | 2,815 | 2,831 |
+| `a1200-030`, opening | 3,320 | 3,321 |
+| `a1200-040`, walk | 141 | 154 |
+| `a1200-040`, opening | 3,584 | 3,596 |
+
+The opening replay (release `Custom5=1`, `a1200-fast`) is the same pass for pass, and the
+landing scene draws the same off and on. The `a1200-040`'s 31 presentations on the walk and
+the `a1200-060`'s 374 restore exactly; the 68040 walks 300 and turns 98 units a second.
+Release `Custom5=0`: 45 frames on the A500's walk.
 
 ## Limitations
 

@@ -30,7 +30,7 @@ DELAYLINES	= 14063				;45 PAL fields: $50A24 on the A500
 ; Custom1 bits (Mercenary 3's numbers, docs/plan.md "Bits"). FIXES are on in both
 ; settings; Custom5 (Enhanced framerate) selects ACCEPTED.
 FIXES		= 1<<15
-ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<6|1<<7|1<<8|1<<11|1<<12|1<<14|1<<15|1<<24
+ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<6|1<<7|1<<8|1<<11|1<<12|1<<14|1<<15|1<<19|1<<24
 
 ;======================================================================
 
@@ -262,7 +262,16 @@ _hotcode	btst	#5,_custom1+3(pc)
 		move.w	#($56d8e-$564a6)/2-1,d0
 .copy2		move.w	(a0)+,(a1)+
 		dbra	d0,.copy2
-		lea	_hotentries(pc),a0
+	;F4 (bit 19): bfffo finds the log conversion's leading bit, in the copy (log-f4.i)
+		btst	#3,_custom1+1(pc)
+		beq.b	.entries
+		lea	_f4code(pc),a0
+		lea	$4b1d8-$4b134(a2),a1
+		moveq	#(_f4end-_f4code)/2-1,d0
+.copy4		move.w	(a0)+,(a1)+
+		dbra	d0,.copy4
+		move.b	#_f4word-_f4code+4,$4b1d3-$4b134(a2)	;$4B1D2's bra.s to _f4word
+.entries	lea	_hotentries(pc),a0
 .next		move.l	(a0)+,d0
 		beq.b	.done
 		movea.l	d0,a1
@@ -361,6 +370,7 @@ _SPAN MACRO
 	rts
 	ENDM
 
+		cnop	0,16			;the loops' cache lines independent of the code before
 _span000
 	dc.w	_span0_000-_spans,_span1_000-_spans,_span2_000-_spans,_span3_000-_spans,_span4_000-_spans,_span5_000-_spans,_span6_000-_spans,_span7_000-_spans,_span8_000-_spans,_span9_000-_spans,_span10_000-_spans,_span11_000-_spans,_span12_000-_spans,_span13_000-_spans,_span14_000-_spans,_span15_000-_spans
 _span020
@@ -515,6 +525,10 @@ _hotentries	dc.l	$4b134
 		dc.l	$56a3a
 		dc.w	$4b2e2-$4b134+$56a3a-$564a6
 		dc.l	0
+
+		machine	68020
+		INCLUDE	log-f4.i
+		machine	68000
 
 ;----------------------------------------------------------------------
 ; Custom1 bit 15, 68040 and up: the self-modifying code the shipped slave leaves alone
