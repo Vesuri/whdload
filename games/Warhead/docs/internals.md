@@ -123,4 +123,10 @@ On a 68020 or better:
   frames and end the undrawn mode. The pass counts the frame (`$74b2`, the clock of the
   every-8th and every-64th work), so `$74b2` counts ticks; the slave counts frames drawn in
   the long before `_swap3`. The `VERIFY` test build checks the split: every 16th drawn tick
-  it runs the drawn and the undrawn variant from the same saved Chip RAM and compares.
+  it runs the drawn and the undrawn variant from the same saved Chip RAM and compares. It also
+  draws the frame a second time through the game's own clipping and compares the pictures.
+- **Polygons on the screen are not clipped** (with `CUSTOM1`). The clipper (`$465e6`,
+  program offset `$3ef78`) clips against the four screen edges in four passes, each copying
+  the corners that are inside, then fills (`$46458`) from the last copy. `_clip` fills a
+  polygon whose corners are all on the screen (0-319, 0-199) straight from its corners: the
+  passes would copy it unchanged.

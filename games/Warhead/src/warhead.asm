@@ -261,6 +261,7 @@ _plfast		PL_START
 		PL_PS	$46912-$ab2,_sk46912
 		PL_PSS	$46964-$ab2,_sk46964,2
 		PL_PS	$4ced8-$ab2,_sk4ced8
+		PL_PS	$465e6-$ab2,_clip	;a polygon on the screen: no clipping
 		PL_PSS	$4f02a-$ab2,_seqd,4	;the docking and game over sequences draw
 		PL_PS	$4eefe-$ab2,_seqg	;their own frames
 		PL_END
@@ -381,6 +382,7 @@ _last		dc.l	0
 
 	CNOP	0,4
 	IFD	VERIFY
+_vpix		dc.l	0			;picture longs different with the game's clipping
 _vsp		dc.l	0			;the stack pointer, the state copy (checks)
 _va5		dc.l	0
 _vnr		dc.l	0			;ranges logged
@@ -647,24 +649,35 @@ _verify		movem.l	d0-a6,-(a7)
 		bsr	_vregs
 		move.l	a5,a1
 		bsr	_vcopyout
-		movem.l	2(a7),d0-a6		;the game's code with the frame's registers
-		tst.w	($1206).w		;$4c108-$4c152 without the clear (in
-		beq	.f1			;_wait3) and the swap
-		jsr	$4c166
-		bra	.f2
-.f1		jsr	$4ad5c
-		jsr	$4cec2
-.f2		jsr	$48142
-		jsr	$5923c
-		jsr	$4c23a
-		jsr	$4c7e6
-		jsr	$5939e
-		jsr	$4fe80
-		jsr	$5a9d2
-		bsr	_bwait
+		move.l	#$f0000,d0		;the cleared back buffer
+		bsr	_vscrout
+		bsr	_vdraw			;the frame drawn as the slave draws it
 		bsr	_vregs
 		move.l	a6,a1
 		bsr	_vcopyout
+		move.l	#$e8000,d0		;its picture
+		bsr	_vscrout
+		move.l	a5,a1			;again with the game's own clipping
+		bsr	_vcopyin
+		move.l	#$f0000,d0
+		bsr	_vscrin
+		lea	_noclip(pc),a0
+		st	(a0)
+		bsr	_vdraw
+		lea	_noclip(pc),a0
+		sf	(a0)
+		bsr	_vregs			;the same picture?
+		move.l	a5,a0
+		add.l	#$e8000,a0
+		move.l	($100c).w,a1
+		move.w	#32000/4-1,d0
+		moveq	#0,d1
+.pix		cmpm.l	(a0)+,(a1)+
+		beq	.pix1
+		addq.l	#1,d1
+.pix1		dbf	d0,.pix
+		lea	_vpix(pc),a0
+		add.l	d1,(a0)
 		move.l	a5,a1
 		bsr	_vcopyin
 		lea	_skip(pc),a0
@@ -691,6 +704,40 @@ _verify		movem.l	d0-a6,-(a7)
 		or.w	#$8000,d0
 		move.w	d0,(intena+_custom)
 .out		movem.l	(a7)+,d0-a6
+		rts
+
+; the frame's drawn part, $4c108-$4c152 without the clear (in _wait3) and the swap, with
+; the frame's registers (above _verify's return and the saved interrupt enable)
+_vdraw		movem.l	6(a7),d0-a6
+		tst.w	($1206).w
+		beq	.f1
+		jsr	$4c166
+		bra	.f2
+.f1		jsr	$4ad5c
+		jsr	$4cec2
+.f2		jsr	$48142
+		jsr	$5923c
+		jsr	$4c23a
+		jsr	$4c7e6
+		jsr	$5939e
+		jsr	$4fe80
+		jsr	$5a9d2
+		bra	_bwait
+
+; d0 offset in the state copy: the back buffer out to it, or back in from it
+_vscrout	movem.l	d0/a0-a1,-(a7)
+		move.l	_va5(pc),a1
+		add.l	d0,a1
+		move.l	($100c).w,a0
+		bra	_vscr
+_vscrin		movem.l	d0/a0-a1,-(a7)
+		move.l	_va5(pc),a0
+		add.l	d0,a0
+		move.l	($100c).w,a1
+_vscr		move.w	#32000/4-1,d0
+.1		move.l	(a0)+,(a1)+
+		dbf	d0,.1
+		movem.l	(a7)+,d0/a0-a1
 		rts
 
 ; a1 drawn copy: count (d6) and log the longs that differ in memory
@@ -772,6 +819,8 @@ _vcopyin	movem.l	d0/a0-a1/a3,-(a7)
 .done		movem.l	(a7)+,d0/a0-a1/a3
 		rts
 _vranges	dcb.l	8,0
+_noclip		dc.b	0
+	EVEN
 _vregs		move.l	_va5(pc),a5		;a5 the state, a6 the drawn result
 		move.l	a5,a6
 		add.l	#$80000,a6
@@ -839,6 +888,35 @@ _sk4ced8	btst	#0,_skip(pc)		;target box
 		bne	_skret
 		jmp	$443fe
 _skret		addq.l	#4,a7			;back to the primitive's caller
+		rts
+
+; The polygon clipper ($465e6; d0 corners, a0 x and a1 y words) clips against the four
+; screen edges in turn, each pass copying the corners inside, then fills ($46458) from the
+; last pass's copy. With every corner on the screen the passes copy the polygon unchanged:
+; fill it straight away (fewer than three corners: nothing, as after clipping).
+_clip
+	IFD	VERIFY
+		btst	#0,_noclip(pc)		;the test build's reference drawing
+		bne	.clip
+	ENDC
+		move.w	d0,d1
+		subq.w	#1,d1
+		bmi	.clip
+		moveq	#0,d2
+.in		cmp.w	#320,(a0,d2.w)
+		bhs	.clip
+		cmp.w	#200,(a1,d2.w)
+		bhs	.clip
+		addq.w	#2,d2
+		dbf	d1,.in
+		addq.l	#4,a7			;not back into the clipper
+		cmp.w	#2,d0
+		bgt	.fill
+		rts
+.fill		jmp	$46458
+.clip		add.w	d0,d0			;the clipper, as it begins
+		move.w	d0,d5
+		move.w	d5,d7
 		rts
 _seqd		bsr	_noskip
 		move.w	d0,($763c).w

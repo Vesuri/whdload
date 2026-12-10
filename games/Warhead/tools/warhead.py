@@ -256,11 +256,13 @@ def verify(server, g, rest):
         nr = min(read_long(g, t - 16 - 512 - 4), 64)
         log = [read_long(g, t - 16 - 512 + 4 * i) for i in range(2 * nr)]
         sp, copy = read_long(g, t - 16 - 512 - 12), read_long(g, t - 16 - 512 - 8)
+        pix = read_long(g, t - 16 - 512 - 16)
     finally:
         if was:
             g.cont()
     ranges = sorted(zip(log[::2], log[1::2]))
-    return (f'comparisons {tests} with differences {bad} longs {diffs} (sp {sp:#x}, '
+    return (f'comparisons {tests} with differences {bad} longs {diffs}, picture longs {pix} '
+            f'different from the game\'s clipping (sp {sp:#x}, '
             f'copy {copy:#x})\n' + ' '.join(f'{a:#x}-{b + 3:#x}' for a, b in ranges))
 
 

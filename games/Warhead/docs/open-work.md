@@ -153,7 +153,11 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    (`$4acf6`) and the tactical scene (`$4c46e`) are their own loops, still one tick per
    frame at the 25 Hz pace; the docked view holds 25 everywhere, the tactical scene is to be
    timed.
-5. **Renderer speed.** The span fill (`$46458`) writes all four planes of every span word
+5. **Renderer speed**, under way. Done: polygons with every corner on the screen skip the
+   clipper's four passes (`_clip`): by the station at one field per frame (`PACEW` builds,
+   `KEYS=w`, the same route to 493 units) the a1200 with `DCACHE` draws 22.6 frames a second
+   against 20.4, and the `VERIFY` build's pictures (21 frames by the station, HUD and weapons
+   headup on) are identical to the game's clipping. Next: the span fill (`$46458`) writes all four planes of every span word
    with the CPU; the clipper and edge set-up divide per edge. Measure first whether filling
    with the blitter (or skipping planes a colour leaves zero after the clear) gains on the
    a1200 and 030, then move work that does not touch the screen before the frame wait so it
