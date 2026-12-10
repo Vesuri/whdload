@@ -309,6 +309,8 @@ _plfast		PL_START
 		PL_PSS	$4ec46-$ab2,_ttstep,2	;by the fields gone by
 		PL_PSS	$4910e-$ab2,_gcclr,10	;GAME CONTROL: the pointer's rows copied
 		PL_PSS	$4911e-$ab2,_gcdraw,10	;back, not the whole picture
+		PL_P	$4aa72-$ab2,_launch	;the launch from the dock
+		PL_PSS	$4aa26-$ab2,_dock,2	;the docked view
 		PL_END
 
 ; The ship title ($4eb88, program offset $47fcc) and GAME CONTROL ($49108) copy their whole
@@ -502,6 +504,300 @@ _gcdraw		jsr	$493e8			;(waits for its blit)
 _vwait		tst.w	($102e).w		;the last swap shown
 		bne	_vwait
 		rts
+
+; The launch from the dock ($4aa72-$4abd2, program offset $43eb6): 61 frames of the
+; ship's nose rising 1 row a frame over the dock picture, then 30 of the gantry falling
+; away (4 rows a frame, cut 8) and the nose rising 8, each frame the picture copied by the
+; blitter (or cleared and copied by the CPU), the frame's logic ($4acbc), stars and
+; headup; at about 25, then 17 frames a second (13 on the A500). With ExpMem the frames'
+; logic runs as a tick every 2 fields (91 as before, each counted in $74b2 once), each
+; tick followed by a frame halfway from the last tick's (the stars' orientation halved,
+; the gantry and nose half a step: 2 and 4 rows) and one of its own; the picture copied
+; by the CPU (a quarter of the blitter's time on the a1200). A tick behind with the next
+; one due: the frames left out (3 at most in a row).
+	CNOP	0,4
+_lfc		dc.l	0			;launch frames (tools/warhead.py lfps)
+_launch		move.l	_expmem(pc),d0
+		bne	.go
+		jsr	$48510			;as before
+		move.w	#60,d7
+		jmp	$4aa7a
+.go		jsr	$48510
+		moveq	#1,d0
+		moveq	#61,d1
+		bsr	_lphase
+		jsr	$5e85e
+		lea	_rn(pc),a0
+		move.l	#$00c800c8,(a0)		;the gantry in all 200 rows of both
+		moveq	#2,d0
+		moveq	#30,d1
+		bsr	_lphase
+		bsr	_rinval
+		jmp	$4abd2
+
+; d0 the phase (1, 2), d1 its ticks
+_lphase		lea	_lmode(pc),a0
+		move.w	d0,(a0)
+		move.w	d1,(_ln-_lmode,a0)
+		clr.w	(_lk-_lmode,a0)
+		sf	(_lskip-_lmode,a0)
+		move.l	($101c).w,(_ltn-_lmode,a0)
+.loop		lea	_lmode(pc),a0
+		move.l	($101c).w,d2		;the tick when it is due
+		sub.l	(_ltn-_lmode,a0),d2
+		bmi	.loop
+		cmp.l	#8,d2
+		ble	.t
+		move.l	($101c).w,(_ltn-_lmode,a0)	;far behind (paused)
+.t		bsr	_ltick
+		lea	_lmode(pc),a0
+		addq.l	#2,(_ltn-_lmode,a0)
+		move.w	(_lk-_lmode,a0),d2
+		cmp.w	(_ln-_lmode,a0),d2
+		beq	.last
+		move.l	($101c).w,d2
+		sub.l	(_ltn-_lmode,a0),d2
+		bmi	.fr
+		cmp.b	#3,(_lskip-_lmode,a0)	;behind: no frames for this tick
+		bhs	.fr
+		addq.b	#1,(_lskip-_lmode,a0)
+		addq.l	#1,($74b2).w
+		bra	.loop
+.fr		sf	(_lskip-_lmode,a0)
+		move.w	(_lk-_lmode,a0),d0	;halfway from the last tick's
+		add.w	d0,d0
+		subq.w	#3,d0			;h = 2 * (k - 1) - 1
+		bmi	.ex
+		moveq	#1,d1
+		bsr	_lframe
+		lea	_lmode(pc),a0
+		move.l	($101c).w,d2
+		sub.l	(_ltn-_lmode,a0),d2
+		bmi	.ex
+		addq.l	#1,($74b2).w		;the next tick due: not its own
+		bra	.loop
+.ex		bsr	.own
+		bra	.loop
+.last		bsr	.own
+		rts
+.own		move.w	_lk(pc),d0		;the tick's own: h = 2 * (k - 1)
+		subq.w	#1,d0
+		add.w	d0,d0
+		moveq	#0,d1
+		bra	_lframe
+
+_ltick		lea	$6b6e,a0		;the orientation before the tick
+		lea	_lprev(pc),a1
+		moveq	#9-1,d0
+.c		move.w	(a0)+,(a1)+
+		dbf	d0,.c
+		move.w	_lmode(pc),d0
+		cmp.w	#1,d0
+		bne	.ns
+		move.w	_lk(pc),d0
+		cmp.w	#30,d0			;as at d7 = 30
+		bne	.ns
+		jsr	$5e83c
+.ns		jsr	$4acbc
+		lea	_lk(pc),a0
+		addq.w	#1,(a0)
+		rts
+
+; d0 h (half steps), d1 ne: halfway (a render pass, not counted)
+_lframe		lea	_lfc(pc),a0
+		addq.l	#1,(a0)
+		lea	_lh(pc),a0
+		move.w	d0,(a0)
+		move.b	d1,(_lhalf-_lh,a0)
+		bsr	_vwait			;the last swap shown
+		move.w	_lmode(pc),d0
+		cmp.w	#1,d0
+		bne	.p2
+		bsr	_rput			;the dock picture
+		move.w	_lh(pc),d1		;the nose at 270 - k
+		addq.w	#1,d1
+		lsr.w	#1,d1
+		move.w	#270,d0
+		sub.w	d1,d0
+		bra	.bob
+.p2		bsr	_p2put
+.n2		move.w	_lh(pc),d1		;the nose at 220 - 4h
+		lsl.w	#2,d1
+		move.w	#220,d0
+		sub.w	d1,d0
+.bob		move.w	d0,d1
+		moveq	#0,d0
+		lea	$322f6,a0
+		jsr	$44560
+		bsr	_bwait
+		move.b	_lhalf(pc),d0
+		lea	$6b6e,a0
+		moveq	#0,d1			;no $4fe80
+		bra	_dpres
+
+; the frame's matrix, stars, headup and swap: d0 ne halfway (a render pass with the
+; orientation halved from _lprev and (a0)), d1 ne with $4fe80
+_dpres		lea	_dflags(pc),a1
+		move.b	d0,(a1)+
+		move.b	d1,(a1)
+		tst.b	d0
+		beq	.own
+		bsr	_rbegin
+		move.l	a0,a1			;the orientation halfway
+		lea	_lprev(pc),a0
+		lea	_lavg(pc),a2
+		moveq	#9-1,d1
+.av		move.w	(a0)+,d0
+		ext.l	d0
+		move.w	(a1)+,d2
+		ext.l	d2
+		add.l	d2,d0
+		asr.l	#1,d0
+		move.w	d0,(a2)+
+		dbf	d1,.av
+		lea	_lavg(pc),a0
+.own		lea	$1178,a1
+		jsr	$4ad40
+		jsr	$4ad70
+		jsr	$4ad5c
+		jsr	$5923c
+		jsr	$5939e
+		move.b	_dflags+1(pc),d0
+		beq	.n4
+		jsr	$4fe80
+.n4		move.b	_dflags(pc),d0
+		beq	.sw
+		bsr	_rend
+		bsr	_rstop
+		jsr	$5ad3e			;the swap, no frame counted
+		jmp	$5b110
+.sw		bsr	_rstop
+		jsr	$5ad2a
+		jmp	$5b110
+_dflags		dc.b	0,0
+
+; The docked view's pass ($4aa26: its frame $4acf6, then the keys $484ec): with ExpMem the
+; frame's logic ($4acbc) as a tick every 2 fields, each followed by a frame halfway from
+; the last tick's orientation (the stars) and one of its own, each frame putting back from
+; the picture only what was drawn into its buffer (_rput); before at 25 frames a second,
+; the picture copied whole by the blitter (about a field).
+_dock		move.l	_expmem(pc),d0
+		bne	.go
+		jsr	$4acf6
+		jmp	$484ec
+.go		lea	_dtn(pc),a0
+		move.l	($101c).w,d2
+		sub.l	(a0),d2
+		cmp.l	#8,d2
+		ble	.w
+		move.l	($101c).w,(a0)		;the first pass, or after a gap
+		sf	(_dpv-_dtn,a0)
+		sf	(_dskip-_dtn,a0)
+.w		move.l	($101c).w,d2		;the tick when it is due
+		sub.l	(a0),d2
+		bmi	.w
+		move.l	($11d8).w,a1		;the orientation before the tick
+		lea	_lprev(pc),a2
+		moveq	#9-1,d0
+.c		move.w	(a1)+,(a2)+
+		dbf	d0,.c
+		jsr	$4acbc
+		lea	_dtn(pc),a0
+		addq.l	#2,(a0)
+		move.l	($101c).w,d2
+		sub.l	(a0),d2
+		bmi	.fr
+		cmp.b	#3,(_dskip-_dtn,a0)	;behind: no frames for this tick
+		bhs	.fr
+		addq.b	#1,(_dskip-_dtn,a0)
+		addq.l	#1,($74b2).w
+		bra	.keys
+.fr		sf	(_dskip-_dtn,a0)
+		tst.b	(_dpv-_dtn,a0)
+		beq	.own
+		moveq	#1,d0			;halfway
+		bsr	_dfr
+		lea	_dtn(pc),a0
+		move.l	($101c).w,d2
+		sub.l	(a0),d2
+		bmi	.own
+		addq.l	#1,($74b2).w		;the next tick due: not its own
+		bra	.keys
+.own		moveq	#0,d0
+		bsr	_dfr
+.keys		lea	_dpv(pc),a0
+		st	(a0)
+		jmp	$484ec
+
+_dfr		lea	_lfc(pc),a0
+		addq.l	#1,(a0)
+		move.l	d0,-(a7)
+		bsr	_vwait
+		bsr	_rput
+		move.l	(a7)+,d0
+		move.l	($11d8).w,a0
+		moveq	#1,d1			;with $4fe80
+		bra	_dpres
+
+_dtn		dc.l	0			;$101c when the docked view's next tick is due
+_dpv		dc.b	0			;the orientation before the tick kept
+_dskip		dc.b	0			;ticks in a row without frames
+	EVEN
+
+; a0 from, a1 to, d0 rows: copied in the 4 planes (by the CPU)
+_rows		movem.l	d0-d7/a0-a6,-(a7)
+		moveq	#4-1,d7
+.p		movem.l	a0-a1,-(a7)
+		move.w	d0,-(a7)
+		subq.w	#1,d0
+		bmi	.e
+.r		movem.l	(a0)+,d1-d6/a2-a5
+		movem.l	d1-d6/a2-a5,(a1)
+		lea	(40,a1),a1
+		dbf	d0,.r
+.e		move.w	(a7)+,d0
+		movem.l	(a7)+,a0-a1
+		lea	(8000,a0),a0
+		lea	(8000,a1),a1
+		dbf	d7,.p
+		movem.l	(a7)+,d0-d7/a0-a6
+		rts
+
+; a1 to, d0 rows: cleared in the 4 planes
+_clrrows	movem.l	d0-d7/a1-a6,-(a7)
+		moveq	#0,d1
+		moveq	#0,d2
+		moveq	#0,d3
+		moveq	#0,d4
+		moveq	#0,d5
+		moveq	#0,d6
+		move.l	d1,a2
+		move.l	d1,a3
+		move.l	d1,a4
+		move.l	d1,a5
+		moveq	#4-1,d7
+.p		move.l	a1,a6
+		move.w	d0,-(a7)
+		subq.w	#1,d0
+		bmi	.e
+.r		movem.l	d1-d6/a2-a5,(a6)
+		lea	(40,a6),a6
+		dbf	d0,.r
+.e		move.w	(a7)+,d0
+		lea	(8000,a1),a1
+		dbf	d7,.p
+		movem.l	(a7)+,d0-d7/a1-a6
+		rts
+
+_lmode		dc.w	0			;the launch's phase
+_ln		dc.w	0			;its ticks
+_lk		dc.w	0			;ticks run
+_lh		dc.w	0			;the frame's position in half steps
+_ltn		dc.l	0			;$101c when the next tick is due
+_lskip		dc.b	0			;ticks in a row without frames
+_lhalf		dc.b	0			;the frame is halfway
+_lprev		ds.w	9			;the orientation before the tick
+_lavg		ds.w	9			;halfway
 
 _tstep		dc.l	0
 _tlast		dc.l	0			;$101c at the title's last frame
@@ -847,6 +1143,7 @@ _floop		lea	_tnext(pc),a0
 
 _fillg		btst	#0,_skip(pc)
 		bne	_skret
+		bsr	_recall
 		lea	_drawn(pc),a0		;$44476: fill the screen in colour d0
 		st	(a0)
 		move.l	($100c).w,a0
@@ -1215,13 +1512,7 @@ _rranges	RRANGES
 
 _rbody		move.l	_expmem(pc),d0
 		beq	.none
-		movem.l	d0-a6,-(a7)
-		add.l	#RSAVE,d0
-		move.l	d0,a1
-		bsr	_rsave
-		lea	_render(pc),a0
-		st	(a0)
-		movem.l	(a7)+,d0-a6
+		bsr	_rbegin
 		tst.w	($74d2).w		;as the frame: nothing while $74d2
 		bne	.out
 		move.l	($11d8).w,a0
@@ -1253,7 +1544,22 @@ _rbody		move.l	_expmem(pc),d0
 		jsr	$4c7e6
 		jsr	$5939e
 		jsr	$4fe80
-.out		movem.l	d0-a6,-(a7)
+.out		bsr	_rend
+.none		rts
+
+; a render pass's start and end: the ranges it writes saved and restored, sound starts
+; outside interrupts skipped meanwhile
+_rbegin		movem.l	d0-a6,-(a7)
+		move.l	_expmem(pc),d0
+		add.l	#RSAVE,d0
+		move.l	d0,a1
+		bsr	_rsave
+		lea	_render(pc),a0
+		st	(a0)
+		movem.l	(a7)+,d0-a6
+		rts
+
+_rend		movem.l	d0-a6,-(a7)
 		lea	_render(pc),a0
 		sf	(a0)
 		move.l	_expmem(pc),d0
@@ -1271,7 +1577,7 @@ _rbody		move.l	_expmem(pc),d0
 		move.l	(_resload),a2
 		jsr	(resload_FlushCache,a2)
 .nf		movem.l	(a7)+,d0-a6
-.none		rts
+		rts
 
 ; a1 save area: the render pass's ranges out to it, or back
 _rsave		lea	_rranges(pc),a2
@@ -1512,11 +1818,15 @@ _sktail		tst.w	($1206).w
 
 _sk44560	btst	#0,_skip(pc)		;bob
 		bne	_skret
-		sub.w	20(a0),d0
+		btst	#0,_rec(pc)
+		beq	.1
+		bsr	_recbob
+.1		sub.w	20(a0),d0
 		sub.w	22(a0),d1
 		rts
 _sk5ba8e	btst	#0,_skip(pc)		;character
 		bne	_skret
+		bsr	_recall
 		lea	-60(a7),a7		;movem.l d0-a6,-(sp) under the return
 		move.l	60(a7),(a7)
 		movem.l	d0-a6,4(a7)
@@ -1524,11 +1834,13 @@ _sk5ba8e	btst	#0,_skip(pc)		;character
 		rts
 _sk5ba56	btst	#0,_skip(pc)		;string
 		bne	_skret
+		bsr	_recall
 		move.w	($1052).w,d0
 		add.w	d0,d0
 		rts
 _sk46b50	btst	#0,_skip(pc)
 		bne	_skret
+		bsr	_recall
 		add.w	d7,d7
 		lea	$44222,a0
 		rts
@@ -1538,6 +1850,7 @@ _sk46b50	btst	#0,_skip(pc)
 ; at $46bba: from its own return address, so the same in any copy of the code.
 _hline		btst	#0,_skip(pc)		;an undrawn tick (Enhanced framerate)
 		bne	_skret
+		bsr	_recall
 		add.w	d7,d7
 		lea	$46d3e,a0
 		move.l	a1,-(a7)
@@ -1554,6 +1867,7 @@ _hline2		move.w	(a0,d0.w),d0		;$46bb2-$46bb7
 _hdisp		dc.w	0
 _sk46912	btst	#0,_skip(pc)
 		bne	_skret
+		bsr	_recall
 		cmp.w	#198,d1
 		blt	.1
 		move.w	#198,d1
@@ -1561,14 +1875,313 @@ _sk46912	btst	#0,_skip(pc)
 		rts
 _sk46964	btst	#0,_skip(pc)
 		bne	_skret
+		btst	#0,_rec(pc)
+		beq	.1
+		bsr	_recpt
+.1
 		move.l	($100c).w,a1
 		and.w	#15,d2
 		rts
 _sk4ced8	btst	#0,_skip(pc)		;target box
 		bne	_skret
+		bsr	_recall
 		jmp	$443fe
 _skret		addq.l	#4,a7			;back to the primitive's caller
 		rts
+
+; What a docked or launch frame draws into its buffer (_rec on): a point's word, a bob's
+; words and rows (RLIST in ExpMem, per buffer: the count, then offset, words, rows); the
+; next frame into that buffer gets only those back from the picture ($6e7ae, _rput).
+; Anything else drawn, or too many, and it gets the whole picture.
+RLIST		= CODEOFF+$3a00
+RMAX		= 90
+_recall		btst	#0,_rec(pc)		;drawn, not kept: all of it next time
+		beq	.x
+		move.l	a0,-(a7)
+		lea	_rfull(pc),a0
+		st	(a0)
+		move.l	(a7)+,a0
+.x		rts
+
+; a0 the list's next entry for d2 offset, d3 words, d4 rows (saved and restored around)
+_recadd		movem.l	d0/a0-a1,-(a7)
+		move.l	_expmem(pc),a0
+		add.l	#RLIST,a0
+		move.w	_recb(pc),d0
+		beq	.b0
+		lea	(RMAX*6+2,a0),a0
+.b0		move.w	(a0),d0
+		cmp.w	#RMAX,d0
+		bhs	.full
+		addq.w	#1,(a0)
+		lea	(2,a0),a1
+		mulu	#6,d0
+		add.w	d0,a1
+		move.w	d2,(a1)+
+		move.w	d3,(a1)+
+		move.w	d4,(a1)+
+		bra	.x
+.full		lea	_rfull(pc),a0
+		st	(a0)
+.x		movem.l	(a7)+,d0/a0-a1
+		rts
+
+_recpt		movem.l	d0-d4,-(a7)		;d0 x, d1 y
+		cmp.w	#319,d0
+		bhi	.x
+		cmp.w	#199,d1
+		bhi	.x
+		lsr.w	#4,d0
+		add.w	d0,d0
+		move.w	d1,d2
+		lsl.w	#5,d1
+		lsl.w	#3,d2
+		add.w	d1,d2
+		add.w	d0,d2
+		moveq	#1,d3
+		moveq	#1,d4
+		bsr	_recadd
+.x		movem.l	(a7)+,d0-d4
+		rts
+
+_recbob		movem.l	d0-d5,-(a7)		;d0 x, d1 y, a0 the bob (hotspot, size)
+		sub.w	(20,a0),d0
+		sub.w	(22,a0),d1
+		asr.w	#4,d0			;the first word
+		move.w	(24,a0),d3
+		addq.w	#1,d3			;words, one more for the shift
+		tst.w	d0
+		bpl	.1
+		add.w	d0,d3
+		moveq	#0,d0
+.1		move.w	d0,d5
+		add.w	d3,d5
+		sub.w	#20,d5
+		ble	.2
+		sub.w	d5,d3
+.2		tst.w	d3
+		ble	.x
+		move.w	(26,a0),d4
+		addq.w	#1,d4
+		tst.w	d1
+		bpl	.3
+		add.w	d1,d4
+		moveq	#0,d1
+.3		move.w	d1,d5
+		add.w	d4,d5
+		sub.w	#200,d5
+		ble	.4
+		sub.w	d5,d4
+.4		tst.w	d4
+		ble	.x
+		add.w	d0,d0
+		move.w	d1,d2
+		lsl.w	#5,d1
+		lsl.w	#3,d2
+		add.w	d1,d2
+		add.w	d0,d2
+		bsr	_recadd
+.x		movem.l	(a7)+,d0-d5
+		rts
+
+; the back buffer for a docked or launch frame: what was drawn into it last time put back
+; from the picture, or the whole picture; then recording
+_rput		movem.l	d0-d7/a0-a6,-(a7)
+		bsr	_bufidx
+		bmi	.all
+		lea	_rlast(pc),a0
+		bsr	_bufok
+		beq	.all1
+		move.w	d0,d1
+		add.w	d1,d1
+		lea	_rfulls(pc),a1
+		tst.b	(a1,d0.w)
+		bne	.all1
+		move.l	_expmem(pc),a0
+		add.l	#RLIST,a0
+		tst.w	d0
+		beq	.b0
+		lea	(RMAX*6+2,a0),a0
+.b0		move.l	($100c).w,a1
+		lea	$6e7ae,a2
+		move.w	(a0)+,d7
+		subq.w	#1,d7
+		bmi	.done
+.e		move.w	(a0)+,d2		;offset
+		move.w	(a0)+,d3		;words
+		move.w	(a0)+,d4		;rows
+		subq.w	#1,d4
+.r		move.w	d3,d5
+		subq.w	#1,d5
+		lea	(a2,d2.w),a3
+		lea	(a1,d2.w),a4
+.w		move.w	(a3),(a4)
+		move.w	(8000,a3),(8000,a4)
+		move.w	(16000,a3),(16000,a4)
+		move.w	(24000,a3),(24000,a4)
+		addq.l	#2,a3
+		addq.l	#2,a4
+		dbf	d5,.w
+		add.w	#40,d2
+		dbf	d4,.r
+		dbf	d7,.e
+		bra	.done
+.all1		move.l	d0,-(a7)
+		jsr	$443b2			;the whole picture (the blitter)
+		bsr	_bwait
+		move.l	(a7)+,d0
+.done		bsr	_recst
+		movem.l	(a7)+,d0-d7/a0-a6
+		rts
+.all		jsr	$443b2			;neither buffer: no recording
+		bsr	_bwait
+		movem.l	(a7)+,d0-d7/a0-a6
+		rts
+
+; d0 the buffer: recording into its list, emptied
+_recst		movem.l	d0/a0,-(a7)
+		lea	_recb(pc),a0
+		move.w	d0,(a0)
+		move.l	_expmem(pc),a0
+		add.l	#RLIST,a0
+		tst.w	d0
+		beq	.c0
+		lea	(RMAX*6+2,a0),a0
+.c0		clr.w	(a0)
+		lea	_rfull(pc),a0
+		sf	(a0)
+		lea	_rec(pc),a0
+		st	(a0)
+		movem.l	(a7)+,d0/a0
+		rts
+
+; The launch's gantry falling away (the back buffer for its frame h): what was drawn into
+; the buffer last time cleared, and the rows the gantry left since; then the gantry copied
+; (rows 0 to n = 200 - 4h, from row 2h of the picture), recording on
+_p2put		movem.l	d0-d7/a0-a6,-(a7)
+		move.w	_lh(pc),d1
+		moveq	#0,d6			;d6 = n
+		cmp.w	#46,d1
+		bhi	.n
+		move.w	d1,d2
+		lsl.w	#2,d2
+		move.w	#200,d6
+		sub.w	d2,d6
+.n		bsr	_bufidx
+		bmi	.all
+		lea	_rlast(pc),a0
+		bsr	_bufok
+		beq	.all
+		lea	_rfulls(pc),a1
+		tst.b	(a1,d0.w)
+		bne	.all
+		move.l	_expmem(pc),a0		;its items cleared
+		add.l	#RLIST,a0
+		tst.w	d0
+		beq	.b0
+		lea	(RMAX*6+2,a0),a0
+.b0		move.l	($100c).w,a1
+		move.w	(a0)+,d7
+		subq.w	#1,d7
+		bmi	.rows
+.e		move.w	(a0)+,d2
+		move.w	(a0)+,d3
+		move.w	(a0)+,d4
+		subq.w	#1,d4
+.r		move.w	d3,d5
+		subq.w	#1,d5
+		lea	(a1,d2.w),a4
+.w		clr.w	(a4)
+		clr.w	(8000,a4)
+		clr.w	(16000,a4)
+		clr.w	(24000,a4)
+		addq.l	#2,a4
+		dbf	d5,.w
+		add.w	#40,d2
+		dbf	d4,.r
+		dbf	d7,.e
+.rows		lea	_rn(pc),a0		;the rows the gantry left
+		add.w	d0,a0
+		add.w	d0,a0
+		move.w	(a0),d1
+		move.w	d6,(a0)
+		sub.w	d6,d1
+		ble	.copy
+		move.w	d0,-(a7)
+		move.w	d1,d0
+		move.w	d6,d1
+		bsr	_rowoff
+		move.l	($100c).w,a1
+		add.w	d1,a1
+		bsr	_clrrows
+		move.w	(a7)+,d0
+		bra	.copy
+.all		move.w	d0,-(a7)		;not known: all below the gantry cleared
+		move.w	#200,d0
+		sub.w	d6,d0
+		move.w	d6,d1
+		bsr	_rowoff
+		move.l	($100c).w,a1
+		add.w	d1,a1
+		bsr	_clrrows
+		move.w	(a7)+,d0
+		bmi	.copy
+		lea	_rn(pc),a0
+		add.w	d0,a0
+		add.w	d0,a0
+		move.w	d6,(a0)
+.copy		move.w	d6,d1			;the gantry
+		beq	.rec
+		move.w	_lh(pc),d1
+		add.w	d1,d1
+		bsr	_rowoff
+		lea	$6e7ae,a0
+		add.w	d1,a0
+		move.l	($100c).w,a1
+		move.w	d0,-(a7)
+		move.w	d6,d0
+		bsr	_rows
+		move.w	(a7)+,d0
+.rec		tst.w	d0
+		bmi	.x
+		bsr	_recst
+.x		movem.l	(a7)+,d0-d7/a0-a6
+		rts
+
+; d1 = d1 * 40
+_rowoff		move.w	d2,-(a7)
+		move.w	d1,d2
+		lsl.w	#5,d1
+		lsl.w	#3,d2
+		add.w	d2,d1
+		move.w	(a7)+,d2
+		rts
+
+_rn		dc.w	200,200			;per buffer: the gantry's rows in it
+
+; the frame drawn: recording off, its buffer's state kept
+_rstop		movem.l	d0/a0,-(a7)
+		lea	_rec(pc),a0
+		tst.b	(a0)
+		beq	.x
+		sf	(a0)
+		move.w	_recb(pc),d0
+		lea	_rfulls(pc),a0
+		move.b	_rfull(pc),(a0,d0.w)
+.x		movem.l	(a7)+,d0/a0
+		rts
+
+; both buffers' lists given up (the launch's gantry scrolls)
+_rinval		lea	_rvalid(pc),a0
+		clr.w	(a0)
+		rts
+
+_rec		dc.b	0			;recording what is drawn
+_rfull		dc.b	0			;... something not kept
+_rfulls		dc.b	0,0			;per buffer
+_recb		dc.w	0			;the buffer
+_rlast		dc.l	0			;$101c at the last such frame
+_rvalid		dc.w	0			;the buffers' lists valid
 
 ; The renderer's code ($45f18-$47e44, program offsets $3e8aa-$407d6: the span fill, the
 ; clipper, lines, rotation, projection, the object drawing) runs from ExpMem when there is

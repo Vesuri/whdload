@@ -170,6 +170,17 @@ On a 68020 or better:
   than 4 fields, copies the whole picture. Their frame waits (`$4ec10`, `$49108`) wait a
   field (`_vwait`), not the 25 Hz pace, and the title's stars step 10 a field gone by
   (`_ttstep`), not 20 a frame.
+- **The docked view and the launch on a fixed tick** (with `CUSTOM1` and ExpMem). Both
+  ran their logic (`$4acbc`) once a frame and copied the whole dock picture each frame
+  with the blitter (about a field), at 25 frames a second docked (the 25 Hz pace), 25 then
+  17 in the launch (13 on the A500). `_dock` (at `$4aa26`) and `_launch` (at `$4aa72`)
+  run that logic as a tick every 2 fields (91 in the launch, as before; `$74b2` counted
+  once each) and draw two frames a tick: halfway (the stars' orientation halved, the
+  launch's gantry and platform half a step) as a render pass, then the tick's own. What
+  a frame draws through the hooked primitives is recorded per buffer (`_recbob`,
+  `_recpt`; anything else means the whole picture next time) and the next frame into that
+  buffer gets only that back from the picture (`_rput`); the launch's falling gantry is
+  copied by the CPU, with only what was drawn below it cleared (`_p2put`).
 - **Polygons on the screen are not clipped** (with `CUSTOM1`). The clipper (`$465e6`,
   program offset `$3ef78`) clips against the four screen edges in four passes, each copying
   the corners that are inside, then fills (`$46458`) from the last copy. `_clip` fills a
