@@ -21,7 +21,11 @@ counters; addresses are runtime, [internals.md](internals.md#the-slave)):
 | a500 | 25.0 | 25.0 | 25.0 (68000: unchanged) |
 | a1200 | 33.4 | 33.4 | 25.0 |
 | a1200-030 | 33.4 | | 25.0 |
-| a1200-040 | 33.4 (42.2 with `CACHE`) | | 25.2 (25.0 with `CACHE`) |
+| a1200-040 | 33.4 (42.2 with `CACHE`) | 25.8 | 25.2 (25.0 with `CACHE`) |
+
+The 2.0b a1200-040 figure without options is from a later run (10.12.26) that the slave
+from before the sound fix repeats (26.0); the 33.4 in the 1.4 column was not reproduced
+then, so the 040 without caches varies with where the route ends.
 
 With all caches (`DCACHE CUSTOM1=1`) the a1200, a1200-030 and a1200-040 run the route at
 25.0 and end in the same state, with no crash and no audio DMA restarts. No self-modifying
@@ -76,8 +80,9 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
 
 1. Done: instruments (`route`, `fps`, `loops`, `waits`, `bench.sh`, `floppy.sh`), blitter
    waits on a 68020 or better, the 25 Hz pace with `CUSTOM1`.
-2. **Audio**: done for the title noise. Still open: 1.4's `_delay1` makes the sound routine's DMA wait (`$5c58a`) 211 lines long, two thirds
-   of a field: check what the original loop waited and what that costs in the frame.
+2. **Audio**: done for the title noise. Still open: 1.4's `_delay1` makes the sound
+   routine's DMA wait (`$5c58a`) 211 lines long, two thirds of a field: check what the
+   original loop waited and what that costs in the frame.
 3. Done for flight: caches (above). Still to check with all caches: docking, combat,
    explosions, the extro, saving and loading.
 4. **Fast RAM.** Find what DMA reads (traces' DMA records over the title, cockpit, flight,
@@ -87,9 +92,16 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    jumps, then build a relocation table for the whole program from a scan for absolute
    longs into `$766e`-`$5ee6e`, checked by running with the Chip copy filled with a trap
    pattern.
-5. **Performance**: take the clear off the path after the vertical blank (a background
-   clear into a third buffer, or clearing only what was drawn), then re-profile on the
-   68020 and 68030. That is the precondition for step 6.
+5. **Performance**: take the clear off the path after the vertical blank with a third
+   screen buffer (32000 bytes of Chip RAM, which step 4 frees), so that a frame draws into
+   a buffer cleared while the last one was drawn, without waiting for the blank. Tried
+   and dropped: starting the clear (or the background copy from `$6e7ae`, `$443b2`) in
+   `_pace` as soon as the first blank frees the buffer. It only helps at the 25 Hz pace,
+   where nothing is lost anyway; with a one-field pace there is no window, and the
+   a1200, a1200-030 and a1200-040 ran at the same 33.4, 33.2 and 26.0 with and without
+   it. In flight the 512 KB is full up to `$80000` (`$6e7ae` holds the backgrounds that
+   the docked scenes copy), so there is no room for a third buffer before step 4.
+   The clear's callers include `$4acaa`, which enters at `$44402` with its own `a0`.
 6. **Interpolated frames at 50 Hz** on top of the 25 Hz tick: a render-only pass between
    ticks with the camera matrix and object positions interpolated, which needs the frame
    split into simulation and presentation (the list above) and every frame-counted effect
