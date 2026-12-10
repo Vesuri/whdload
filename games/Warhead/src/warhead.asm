@@ -124,7 +124,34 @@ _start	;	A0 = resident loader
 		PL_P	$43de,_dmaon
 		PL_S	$4c1a,8			;illegal $bfed00
 		PL_P	$59a2,_delay1
+		PL_PS	$59f8,_aud0on		;the sound starts: clear a stale request
+		PL_NOP	$59fe,2			;before enabling the channel's interrupt
+		PL_PS	$5a70,_aud1on
+		PL_NOP	$5a76,2
+		PL_PS	$5ae8,_aud2on
+		PL_NOP	$5aee,2
+		PL_PS	$5b60,_aud3on
+		PL_NOP	$5b66,2
 		PL_END
+
+; A sound start enables the channel's interrupt, then writes the sample's pointer and
+; length. A request left over from the channel's last sample (the interrupt was off) then
+; arrives between the pointer and the length: the handler takes it for the new sample's
+; start and queues the silent loop at $5b94, and the length that follows plays the
+; program from $5b94 as noise (heard on the 68020 and up). Clear it first.
+
+_aud0on		move.w	#INTF_AUD0,(intreq+_custom)
+		move.w	#INTF_SETCLR|INTF_AUD0,(intena+_custom)
+		rts
+_aud1on		move.w	#INTF_AUD1,(intreq+_custom)
+		move.w	#INTF_SETCLR|INTF_AUD1,(intena+_custom)
+		rts
+_aud2on		move.w	#INTF_AUD2,(intreq+_custom)
+		move.w	#INTF_SETCLR|INTF_AUD2,(intena+_custom)
+		rts
+_aud3on		move.w	#INTF_AUD3,(intreq+_custom)
+		move.w	#INTF_SETCLR|INTF_AUD3,(intena+_custom)
+		rts
 
 _dmaon		waitvb
 		move.w	#$87d0,$dff096		;original
@@ -180,6 +207,22 @@ _loader		mulu	#512,d1			;start on disk
 		PL_PS	$5b5d8-$ab2,_keyb
 		PL_PS	$5b5f6-$ab2,_keyback
 		PL_P	$5c58a-$ab2,_delay1
+		PL_PS	$5c62e-$ab2,_aud0on	;the sound starts, as in the boot program
+		PL_NOP	$5c634-$ab2,2
+		PL_PS	$5c6b8-$ab2,_aud0on
+		PL_NOP	$5c6be-$ab2,2
+		PL_PS	$5c71a-$ab2,_aud1on
+		PL_NOP	$5c720-$ab2,2
+		PL_PS	$5c7a4-$ab2,_aud1on
+		PL_NOP	$5c7aa-$ab2,2
+		PL_PS	$5c806-$ab2,_aud2on
+		PL_NOP	$5c80c-$ab2,2
+		PL_PS	$5c890-$ab2,_aud2on
+		PL_NOP	$5c896-$ab2,2
+		PL_PS	$5c8f2-$ab2,_aud3on
+		PL_NOP	$5c8f8-$ab2,2
+		PL_PS	$5c97c-$ab2,_aud3on
+		PL_NOP	$5c982-$ab2,2
 		PL_P	$5d310-$ab2,_savegame
 		PL_END
 

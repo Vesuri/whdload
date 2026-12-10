@@ -181,33 +181,6 @@ def waits(server, g, rest):
     return '\n'.join(rows) or 'no calls'
 
 
-def loads(server, g, rest):
-    """Run N fields with a breakpoint on the game's track loader ($6258, the boot program's
-    entry the slave redirects): one line per call, a0 (destination), d1 (first block), d2
-    (blocks). Ends stopped."""
-    n = int(rest or 1000)
-    g.stop()
-    _checked(g)
-    g.cmd('break *0x6258')
-    start = read_long(g, VBLANKS)
-    lines = []
-    try:
-        while True:
-            # run until the breakpoint or the field budget, a few fields at a time
-            out = g.cmd('monitor fields 5', timeout=600)
-            g.cmd('maintenance flush register-cache')
-            pc = int(g.cmd('p/x $pc').split('=')[1], 16)
-            if pc == 0x6258:
-                regs = {r: int(g.cmd(f'p/x ${r}').split('=')[1], 16) for r in ('a0', 'd1', 'd2')}
-                lines.append(f"a0={regs['a0']:#x} block={regs['d1']:#x} blocks={regs['d2']:#x}")
-                g.cmd('stepi')
-            if read_long(g, VBLANKS) - start >= n:
-                break
-    finally:
-        g.cmd('delete')
-    return '\n'.join(lines) or 'no loads'
-
-
 # The route from boot into space: (action, argument, fields to run afterwards). In fields, not
 # seconds, so it does not depend on warp or host speed.
 ROUTE = [
@@ -246,6 +219,6 @@ def route(server, g, rest):
 server = game_server('warhead', commands={'key': key, 'mouse': mouse, 'click': click,
                                           'fields': fields, 'fps': fps,
                                           'route': route, 'loops': loops,
-                                          'waits': waits, 'loads': loads})
+                                          'waits': waits})
 if __name__ == '__main__':
     server.main(sys.argv[1:])

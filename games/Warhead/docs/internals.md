@@ -57,7 +57,22 @@ minus `$766e` (equal to load address minus `$6bbc`); runtime address R is disk o
 The source writes the `.plmain` addresses as `$xxxxx-$ab2` (runtime minus the move); the
 table gives the resulting program offsets.
 
-2.0b adds, on a 68020 or better:
+2.0b adds, on every CPU:
+
+- **Sound starts** (`_aud0on`-`_aud3on`). Each channel's sound start enables the channel's
+  audio interrupt, then writes the sample's pointer and length and starts its DMA. If a
+  request from the channel's last sample is still pending (it arrived while the interrupt
+  was off), the interrupt comes between the pointer and the length. The handler takes it
+  for the new sample's start and queues the silent loop at `$5b94`, and the length written
+  after that plays the program from `$5b94` as noise. On the 68020 and up this happened to
+  the second title piece every time. Each `move.w #$80xx,INTENA` becomes `jsr _audNon`
+  (plus a `nop`), which clears the channel's request first: in the boot program at program
+  offsets `$4886`, `$48fe`, `$4976`, `$49ee` (disk `$0a086`, `$0a0fe`, `$0a176`, `$0a1ee`),
+  and in the main program's driver, built the same way, at `$54fc0`, `$5504a`, `$550ac`,
+  `$55136`, `$55198`, `$55222`, `$55284`, `$5530e` (disk `$d87c0`, `$d884a`, `$d88ac`,
+  `$d8936`, `$d8998`, `$d8a22`, `$d8a84`, `$d8b0e`).
+
+On a 68020 or better:
 
 - **Blitter waits.** `_fixbw` scans the boot program's code (`$1172`-`$6bbc`) at start and
   the main program at its load for the poll `move.w $dff002,d0 / btst #14,d0 / bne.s` (131

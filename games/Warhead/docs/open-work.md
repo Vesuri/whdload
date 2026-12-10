@@ -1,7 +1,7 @@
 # Open work
 
-Warhead Enhanced 2.0b is in progress, not released. `src/warhead.asm` holds Wepl's 1.4 plus,
-on a 68020 or better, correct blitter waits and, with `CUSTOM1` (Enhanced framerate), a
+Warhead Enhanced 2.0b is in progress, not released. `src/warhead.asm` holds Wepl's 1.4 plus
+the sound-start fix and, on a 68020 or better, correct blitter waits and, with `CUSTOM1` (Enhanced framerate), a
 fixed 25 Hz game tick ([internals.md](internals.md#patches)). A release needs the ReadMe
 entry and the icon's tooltypes (below).
 
@@ -62,14 +62,13 @@ its commands `$4851e`. Simulation and rendering are interleaved inside the frame
 counters such as `$7510` (message time), `$11c2` and `$74ec` count frames. The VBL handler
 (`$5ad9c`) accumulates the mouse into `$1054`/`$1056` every field.
 
-**Audio.** On the A500, the first title screen's sounds (two channels from `$15144` and
-`$23948`) and the music after it (four channels from `$53xxx`-`$58xxx`) play the same
-samples, in the same order and at the same rate as the original disk booted without
-WHDLoad (`tools/floppy.sh`); the sample memory is byte-identical, and FS-UAE logs no
-audio DMA restarts on any setup. The difference that remains: the original plays its
-loading sound for as long as the floppy loads, which under WHDLoad is a moment. The
-problem the user hears is not identified yet; it needs their description (which screen,
-what it sounds like, which machine).
+**Audio.** Fixed: on the 68020 and up one channel played the program as noise through the
+second title piece (the red WARHEAD logo). A stale audio interrupt request hit the sound
+start between its pointer and length writes ([internals.md](internals.md#patches)).
+With the fix, the A1200 and A1200-040 recordings of the title sequence play the same
+pieces, in the same order, as the original disk (`tools/floppy.sh`) on an A500. The one
+difference left is that the original plays its loading sound for as long as the floppy
+loads, which under WHDLoad takes a moment.
 
 ## Plan
 
@@ -77,8 +76,7 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
 
 1. Done: instruments (`route`, `fps`, `loops`, `waits`, `bench.sh`, `floppy.sh`), blitter
    waits on a 68020 or better, the 25 Hz pace with `CUSTOM1`.
-2. **Audio**: once the problem is described, reproduce it and compare with `floppy.sh`.
-   1.4's `_delay1` makes the sound routine's DMA wait (`$5c58a`) 211 lines long, two thirds
+2. **Audio**: done for the title noise. Still open: 1.4's `_delay1` makes the sound routine's DMA wait (`$5c58a`) 211 lines long, two thirds
    of a field: check what the original loop waited and what that costs in the frame.
 3. Done for flight: caches (above). Still to check with all caches: docking, combat,
    explosions, the extro, saving and loading.
