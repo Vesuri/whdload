@@ -225,9 +225,15 @@ def read_word(g, off):
 def cmd_toframe(server, g, rest):
     n = int(rest.split()[0], 0)
     g.stop()
+    last, still = None, 0
     for _ in range(3000):
-        if read_word(g, 0x3a992) >= n - 4:
+        cur = read_word(g, 0x3a992)
+        if cur >= n - 4:
             break
+        still = still + 1 if cur == last else 0
+        if still >= 100:                                  # 1000 fields without a frame
+            return f'stuck: frame counter {cur:#x}\n'
+        last = cur
         g.cmd('monitor fields 10', timeout=300)
     # always end on the breakpoint: the 10-field steps stop anywhere in a frame
     g.cmd(f'break *{runtime(0x7efe):#x}')

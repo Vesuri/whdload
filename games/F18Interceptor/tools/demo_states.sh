@@ -21,8 +21,8 @@ SETUP=a1200-040 WARP=1 WINDOW=none BUILD=$B NOBUILD=1 WHD_ARGS="${WHD:-CUSTOM3=1
   python3 tools/f18.py serve > "tmp/logs/serve-$I.log" 2>&1 &
 f() { python3 tools/f18.py "$@"; }
 for t in $(seq 120); do [ -S "tmp/run/$I/.run/f18.sock" ] && break; sleep 1; done
-f wait 14 >/dev/null; f menu >/dev/null; f hunks >/dev/null
-f toframe 0x100 >/dev/null; f frames 1 >/dev/null
+f wait 2 >/dev/null; f gdb 'monitor fields 700' >/dev/null; f menu >/dev/null; f hunks >/dev/null
+f toframe 0x100 | grep stuck && { f quit >/dev/null; exit 1; }; f frames 1 >/dev/null
 s() { f snap "$1.bin" >/dev/null; [ -n "${PIC:-}" ] && f drawn "$1.pic" >/dev/null; return 0; }
 for n in $(seq 32); do s "$D/a$(printf %03d "$n")"; f frames 1 >/dev/null; done
 for n in $(seq 32); do

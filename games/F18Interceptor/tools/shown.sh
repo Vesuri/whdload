@@ -16,6 +16,6 @@ SETUP=$S WARP=1 WINDOW=none BUILD=$B NOBUILD=1 WHD_ARGS="$W" EXTRA_ARGS="$X" \
   python3 tools/f18.py serve > "tmp/logs/serve-$I.log" 2>&1 &
 f() { python3 tools/f18.py "$@"; }
 for t in $(seq 120); do [ -S "tmp/run/$I/.run/f18.sock" ] && break; sleep 1; done
-f wait 14 >/dev/null; f menu >/dev/null; f hunks >/dev/null
-for fr in "$@"; do f toframe "$fr" >/dev/null; echo "$fr $(f shown 200)"; done
+f wait 2 >/dev/null; f gdb 'monitor fields 700' >/dev/null; f menu >/dev/null; f hunks >/dev/null
+for fr in "$@"; do f toframe "$fr" | grep stuck && break; echo "$fr $(f shown 200)"; done
 f quit >/dev/null
