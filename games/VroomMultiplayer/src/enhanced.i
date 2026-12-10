@@ -23,8 +23,9 @@
 ; count passes.
 ; Behind by more than ENH_LIMIT fields, the time past it is dropped. The race's
 ; start and the end of a pause start the tick clock again, with no catch-up.
-; The Multiplayer has no link play. With the ExpMem, frames are drawn between
-; the ticks where they pay (below, "Frames between ticks").
+; The Multiplayer has no link play. With the ExpMem, the ticks draw nothing and
+; frames are drawn between them as fast as they go (below, "Frames between
+; ticks").
 ;
 ; The scheduler's variables are in low memory, where the tools can read them.
 ;
@@ -107,7 +108,6 @@ Enhanced	movem.l	d0-d1/a0-a2,-(a7)
 	IFND	ENH_NOINTERP			; for A/B measurements: the ticks draw
 		lea	_enh_interp(pc),a0
 		st	(a0)
-		st	_enh_avail-_enh_interp(a0)
 	ENDC
 		bsr	enh_Fast
 .known		tst.b	(a2)
@@ -446,8 +446,7 @@ enh_Pass	movem.l	d0-d1,-(a7)
 		add.l	d1,ENH_DROPPED.w	; too far behind: drop the debt
 		move.l	ENH_FIELDS,ENH_DUE.w
 		moveq	#0,d1
-.tick		bsr	enh_Start
-		moveq	#0,d0
+.tick		moveq	#0,d0
 		move.w	ENH_PERIOD.w,d0
 		add.l	d0,ENH_DUE.w
 		addq.l	#1,ENH_TICKS.w
@@ -739,7 +738,6 @@ enh_PassI	move.l	d2,-(a7)
 		add.l	d0,ENH_DUE.w
 		addq.l	#1,ENH_TICKS.w
 		st	ENH_SKIP.w		; a tick draws nothing
-		bsr	enh_Window
 		cmp.b	#ENH_SKIPS_MAX,ENH_SKIPS.w
 		bhs.b	.done
 		addq.b	#1,ENH_SKIPS.w
@@ -840,8 +838,6 @@ enh_Frame	movem.l	d0-a6,-(a7)
 		move.w	(a7)+,d0
 		addq.l	#8,a3
 		dbf	d4,.player
-		lea	_enh_winf(pc),a0	; (enh_Window)
-		addq.w	#1,(a0)
 		sf	ENH_SKIP.w		; the drawing: from the map markers
 		pea	.back(pc)		; to the swap (enh_Next returns here)
 		lea	_enh_sp(pc),a0
@@ -885,96 +881,10 @@ enh_Index	move.l	a5,d1
 		ext.l	d1
 		rts
 
-; Frames between ticks or the ticks' own: the frames pay only where a frame
-; takes less than a tick. Each tick costs as much as without them but for
-; the drawing, and a frame as a tick's drawing plus a view's landscape, so
-; where a frame takes most of a tick, they draw fewer (two views on the
-; a1200 and the a1200-030). Every ENH_WIN ticks with frames between them,
-; ENH_WIN frames or fewer go back to the ticks' drawing, for ENH_HOLD ticks
-; at least (doubled at each such try in a row, up to ENH_HOLDMAX: 20 s); then
-; ENH_WIN drawn ticks in a row of 2 fields or less (from the tick's start to
-; its swap) try the frames again.
-ENH_WIN		= 8
-ENH_HOLD	= 64
-ENH_HOLDMAX	= 1024
-
-; A tick that may draw starts (its wait is over).
-enh_Start	tst.b	_enh_avail(pc)
-		beq.b	.out
-		move.l	a0,-(a7)
-		lea	_enh_start(pc),a0
-		move.l	ENH_FIELDS,(a0)
-		lea	_enh_hold(pc),a0
-		tst.w	(a0)
-		beq.b	.held
-		subq.w	#1,(a0)
-.held		move.l	(a7)+,a0
-.out		rts
-
-; A tick's end without frames between ticks (at $D38C).
-enh_Drawn	tst.b	_enh_avail(pc)
-		beq.b	.out
-		tst.b	_enh_interp(pc)
-		bne.b	.out
-		tst.b	ENH_SKIP.w
-		bne.b	.out
-		movem.l	d0/a0,-(a7)
-		lea	_enh_fits(pc),a0
-		move.l	ENH_FIELDS,d0
-		sub.l	_enh_start(pc),d0
-		cmp.l	#2,d0
-		bls.b	.fits
-		sf	(a0)
-		bra.b	.done
-.fits		addq.b	#1,(a0)
-		cmp.b	#ENH_WIN,(a0)
-		blo.b	.done
-		tst.w	_enh_hold(pc)
-		bne.b	.done
-		sf	(a0)			; try the frames between ticks
-		lea	_enh_wint(pc),a0
-		clr.l	(a0)			; (and _enh_winf)
-		lea	_enh_snapped(pc),a0
-		sf	(a0)
-		lea	_enh_interp(pc),a0
-		st	(a0)
-.done		movem.l	(a7)+,d0/a0
-.out		rts
-
-; A tick with frames between ticks: every ENH_WIN of them, back to the
-; ticks' drawing unless the frames drew more.
-enh_Window	movem.l	d0/a0,-(a7)
-		lea	_enh_wint(pc),a0
-		addq.w	#1,(a0)
-		cmp.w	#ENH_WIN,(a0)
-		blo.b	.out
-		move.w	2(a0),d0		; the window's frames
-		clr.l	(a0)
-		cmp.w	#ENH_WIN,d0
-		bhi.b	.paid
-		lea	_enh_interp(pc),a0
-		sf	(a0)
-		lea	_enh_holdn(pc),a0	; the hold doubles at every failed
-		move.w	(a0),d0			; try, up to ENH_HOLDMAX
-		move.w	d0,_enh_hold-_enh_holdn(a0)
-		add.w	d0,d0
-		cmp.w	#ENH_HOLDMAX,d0
-		bls.b	.next
-		move.w	#ENH_HOLDMAX,d0
-.next		move.w	d0,(a0)
-		lea	_enh_fits(pc),a0
-		sf	(a0)
-		bra.b	.out
-.paid		lea	_enh_holdn(pc),a0
-		move.w	#ENH_HOLD,(a0)
-.out		movem.l	(a7)+,d0/a0
-		rts
-
 ; The frame's end ($D38C, after the swap): a frame returns to enh_Frame.
 ; Returns the flags of the replaced cmp.b $E556(pc),d0.
 enh_Next	tst.b	_enh_frame(pc)
 		bne.b	.frame
-		bsr	enh_Drawn
 		move.b	([ENH_BLOCK.w],$E557),d0
 		cmp.b	([ENH_BLOCK.w],$E556),d0
 		rts
@@ -1319,16 +1229,9 @@ _enh_lat	dc.w	0,0,0,0		; each player's $8(a5) as its landscape started
 _enh_turn	dc.w	0,0,0,0		; each player's turn $1199C, this tick
 _enh_pitch	dc.w	0,0,0,0		; each player's pitch $1187C, this tick
 		dc.w	0,0,0,0		; and the tick before
-_enh_start	dc.l	0		; the field a tick that draws started in
-_enh_wint	dc.w	0		; ticks in the window (enh_Window)
-_enh_winf	dc.w	0		; and frames
-_enh_hold	dc.w	0		; ticks before frames between ticks are tried again
-_enh_holdn	dc.w	ENH_HOLD	; and after the next failed try
-_enh_fits	dc.b	0		; drawn ticks in a row that took 2 fields or less
-_enh_avail	dc.b	0		; frames between ticks can be drawn (an ExpMem)
 _enh_snapped	dc.b	0		; the snapshots hold a tick
 _enh_frame	dc.b	0		; a frame between ticks is drawing
-_enh_interp	dc.b	0		; frames between ticks now
+_enh_interp	dc.b	0		; frames between ticks (an ExpMem)
 		even
 
 _enh_state	dc.b	0		; 0 unknown, -1 off, 1 on

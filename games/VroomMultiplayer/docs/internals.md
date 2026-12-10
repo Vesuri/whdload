@@ -210,23 +210,25 @@ $EA5A, the swap's field $EB36.
 | $E10C-$E123 | the crash's flying wheel (`enh_WheelXY`; the step $3E of the player's block indexes the table $EAA6): a frame takes alpha of the way from the step before. Reviewed against the original, not yet seen in a crash: the wheel flies only in a hard one (strength $44 of 40 or more; full throttle from the grid gives 9) |
 | $DCAA, $13676, $12CB0, $D258, $D282 | a tick leaves out the cockpit, the tyres' marks, the wheel, the score's and the time's digits; it waits for the screen on display before what it still draws (the lights, the crashes, the pit stop) |
 
-A frame takes a tick's drawing plus a view's landscape, so they pay only where a frame takes
-well under a tick. With two views a frame takes about 1.5 fields of work on the a1200-040
-and 2 or more on the a1200-030 and a1200: one frame a tick at best, and on the slower two
-fewer frames than the ticks' own drawing (a1200 8.80 fps against 15.66, a1200-030 13.81
-against 16.70). So the slave switches (`enh_Window`, `enh_Drawn`): every 8 ticks with frames
-between them, 8 frames or fewer go back to the ticks' drawing for 64 ticks (doubled at each
-such try in a row, up to 1024); then 8 drawn ticks in a row of 2 fields or less try the
-frames again.
+One mode, as in the sibling projects: the ticks run when due and draw nothing, and the frames
+are drawn as fast as they go, each mixed for the field it is shown in (alpha 0 is the tick
+before's own pose); after 3 ticks in a row without one a frame of the tick's own pose is drawn.
+A frame takes a tick's drawing plus a view's landscape, on top of the undrawn tick's simulation
+and landscapes. Where a frame takes most of a tick that costs frames: two views on the a1200
+(68020, chip memory only) draw about 3.4 fields a frame after 1.2 a tick undrawn, 0.53 frames
+a tick (`bench 300` 8.77 fps, against 15.37 when the slave went back to drawing the ticks
+for 64 ticks or more after 8 ticks whose frames did not pay; that switch is gone). Making the
+frame cheaper is open work.
 
 Checks (`tools/vmp.py`; the tools skip a frame's stops at $D38C):
 - `statelog 300 FILE tick`, the a500 against the a1200-040 with `CUSTOM3=2` (two frames before
   each tick): all 299 passes agree (`statecmp --align 3`, leaving out $E51C-$E52B).
 - `bench 300`, a player race (one view, `race`, then `bench 300 now` where the lights are out
   before the menu's button is let go): the a1200-040 25.04 fps and the a1200-030 25.00
-  (1.51 frames a tick; 16.7 before), the a1200 18.59 (16.75). The two-view demo race: the
-  a1200-040 16.61, the a1200-030 16.48, the a1200 15.37 (16.70, 16.70, 15.66 drawing in the
-  ticks: the tries cost a little).
+  (1.51 frames a tick; 16.7 before), the a1200 18.59 (16.75), with the block in chip memory.
+  With the block in fast memory and the one mode (`bench 300` the two-view demo race,
+  `bench 200` the one-view): the a1200-040 36.95 and 50.25 fps, the a1200-030 (`CACHE`)
+  39.27 and 50.25, the a1200 8.77 and 15.90.
 - `shown 60`: one view, no frame changed the screen on display; two views, 2 of 60 at lines
   48-59, the original's drawing once the beam has passed line $D0 into the screen the next
   field replaces (below).
