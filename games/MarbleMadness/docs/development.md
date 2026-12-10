@@ -79,4 +79,5 @@ Traps:
   task's name pointer points back at the name, because a stale copy of the name also turns
   up in chip RAM.
 - Ghidra headless needs Homebrew's `openjdk@21` (`ghidra` sets `JAVA_HOME`). The installed
-  12.x has no native decompiler, so work from the listings and the call graph.
+  Ghidra decompiles: AmigaXDev's `ExportDecompiled.java` writes the C of an address range.
+  Treat it as a readable view; the listings and the call graph stay the evidence.
