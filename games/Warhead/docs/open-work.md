@@ -174,8 +174,11 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    runs the presentation it no longer uses, and the render pass runs it again. Still to
    do: leave it out of the tick; the tactical loop draws at 25. Docked 50 on the a1200,
    030 and 040; the ship title and GAME CONTROL 50. The launch's falling gantry draws
-   about 19 a second everywhere: its frame takes just over a field, a third of one the
-   platform bob's blit (320 by 71, all on the screen then); the gantry copy (CPU) 10%. A
+   50 on a1200-fast, 030 and 040 with `CACHE` (about 19 before, bound by the platform's
+   blit); on the stock a1200 25 while the gantry fills the screen, then 50: its frame
+   reads and writes 32 KB of Chip RAM by the CPU (the profile: that pass 0.7 of a field).
+   Letting the blitter copy the rows above the platform while the CPU draws it could lift
+   the stock a1200. A
    headup drawn in the docked view (lines, text) copies the whole picture next frame.
 7. **Fast RAM**, begun: the renderer's code (above). By the station on a1200-fast with
    `DCACHE` (`tmp/profiles/stnf.pkl.gz`) 89% of the time is then in Fast RAM (the copy and

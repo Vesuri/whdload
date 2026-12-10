@@ -138,7 +138,8 @@ On a 68020 or better:
   flushes the caches when the colour changed; the render pass flushes when restoring the
   two words changed them.
 - **The renderer's code runs from Fast RAM** (with `CUSTOM1`, when WHDLoad grants the
-  optional 16 KB of ExpMem, `ws_ExpMem` = `-$4000`). `_reloc`, at load time ($ab2 below the
+  optional 64 KB of ExpMem, `ws_ExpMem` = `-$10000`; the rest of it holds the scenes' lists
+  and the launch's nose and picture below). `_reloc`, at load time ($ab2 below the
   run addresses), copies `$45f18`-`$47e44` (program offsets `$3e8aa`-`$407d6`: span fill,
   clipper, lines, rotation, projection, object drawing) after the patches, points its calls
   out (ten to the bob blit `$44560`, one to `$459a0`) at jumps after the copy and puts a jump
@@ -179,8 +180,16 @@ On a 68020 or better:
   launch's gantry and platform half a step) as a render pass, then the tick's own. What
   a frame draws through the hooked primitives is recorded per buffer (`_recbob`,
   `_recpt`; anything else means the whole picture next time) and the next frame into that
-  buffer gets only that back from the picture (`_rput`); the launch's falling gantry is
-  copied by the CPU, with only what was drawn below it cleared (`_p2put`).
+  buffer gets only that back from the picture (`_rput`). In the launch's falling gantry
+  the CPU writes each row above the nose's bottom once (`_p2put`, `_p2rows`): the gantry
+  from a copy of the dock picture in ExpMem (`PIC`), the platform bob `$322f6` (320 by 71,
+  a third of a field by the blitter) from a copy shifted a pixel as the clipped blit draws
+  it (`NOSE`, built by `_nbuild` at the launch's start), over the gantry or over black;
+  below, only what was drawn there is cleared. The blit leaves the screen's last 16
+  columns undrawn but on the bob's bottom row (its next row's first write puts back the
+  word it read before the row's last write landed); `NLAST` keeps that word for the
+  bottom row. The buffers before the stars matched the blitter's byte for byte at every
+  frame from h 7 to 58 on the 040.
 - **Polygons on the screen are not clipped** (with `CUSTOM1`). The clipper (`$465e6`,
   program offset `$3ef78`) clips against the four screen edges in four passes, each copying
   the corners that are inside, then fills (`$46458`) from the last copy. `_clip` fills a

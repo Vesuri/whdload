@@ -67,9 +67,9 @@ _base		SLAVE_HEADER			;ws_Security + ws_ID
 _keydebug	dc.b	0			;ws_keydebug = none
 _keyexit	dc.b	$59			;ws_keyexit = F10
 	IFD	VERIFY
-_expmem		dc.l	$104000			;ws_ExpMem: the test build's state copies
+_expmem		dc.l	$110000			;ws_ExpMem: the test build's state copies
 	ELSE
-_expmem		dc.l	-$4000			;ws_ExpMem, optional: the renderer's code
+_expmem		dc.l	-$10000			;ws_ExpMem, optional: the renderer's code
 	ENDC
 		dc.w	_name-_base		;ws_name
 		dc.w	_copy-_base		;ws_copy
@@ -523,6 +523,7 @@ _launch		move.l	_expmem(pc),d0
 		move.w	#60,d7
 		jmp	$4aa7a
 .go		jsr	$48510
+		bsr	_nbuild
 		moveq	#1,d0
 		moveq	#61,d1
 		bsr	_lphase
@@ -620,17 +621,14 @@ _lframe		lea	_lfc(pc),a0
 		move.w	#270,d0
 		sub.w	d1,d0
 		bra	.bob
-.p2		bsr	_p2put
-.n2		move.w	_lh(pc),d1		;the nose at 220 - 4h
-		lsl.w	#2,d1
-		move.w	#220,d0
-		sub.w	d1,d0
+.p2		bsr	_p2put			;the gantry and the nose
+		bra	.dp
 .bob		move.w	d0,d1
 		moveq	#0,d0
 		lea	$322f6,a0
 		jsr	$44560
 		bsr	_bwait
-		move.b	_lhalf(pc),d0
+.dp		move.b	_lhalf(pc),d0
 		lea	$6b6e,a0
 		moveq	#0,d1			;no $4fe80
 		bra	_dpres
@@ -2055,9 +2053,12 @@ _recst		movem.l	d0/a0,-(a7)
 		movem.l	(a7)+,d0/a0
 		rts
 
-; The launch's gantry falling away (the back buffer for its frame h): what was drawn into
-; the buffer last time cleared, and the rows the gantry left since; then the gantry copied
-; (rows 0 to n = 200 - 4h, from row 2h of the picture), recording on
+; The launch's gantry falling away (the back buffer for its frame h), with the ship's nose
+; (the bob $322f6 at y 220 - 4h, x 0) drawn by the CPU in the same pass instead of the
+; blitter (320 x 71, a third of a field): what was drawn into the buffer last time cleared,
+; and the rows below e = max(n, the nose's bottom) it held; then each row above e written
+; once: the gantry (rows 0 to n = 200 - 4h, from row 2h of the picture), the nose (rows 1 to
+; 199, as the blit clips) over it or over black, or black; recording on
 _p2put		movem.l	d0-d7/a0-a6,-(a7)
 		move.w	_lh(pc),d1
 		moveq	#0,d6			;d6 = n
@@ -2067,7 +2068,18 @@ _p2put		movem.l	d0-d7/a0-a6,-(a7)
 		lsl.w	#2,d2
 		move.w	#200,d6
 		sub.w	d2,d6
-.n		bsr	_bufidx
+.n		move.w	#255,d2			;e: the nose's bottom, 255 - 4h, at most 200
+		lsl.w	#2,d1
+		sub.w	d1,d2
+		cmp.w	#200,d2
+		ble	.bt
+		move.w	#200,d2
+.bt		cmp.w	d6,d2
+		bge	.et
+		move.w	d6,d2
+.et		move.w	d6,-(a7)		;n
+		move.w	d2,d6			;d6 = e
+		bsr	_bufidx
 		bmi	.all
 		lea	_rlast(pc),a0
 		bsr	_bufok
@@ -2100,7 +2112,7 @@ _p2put		movem.l	d0-d7/a0-a6,-(a7)
 		add.w	#40,d2
 		dbf	d4,.r
 		dbf	d7,.e
-.rows		lea	_rn(pc),a0		;the rows the gantry left
+.rows		lea	_rn(pc),a0		;the rows below e it held
 		add.w	d0,a0
 		add.w	d0,a0
 		move.w	(a0),d1
@@ -2116,7 +2128,7 @@ _p2put		movem.l	d0-d7/a0-a6,-(a7)
 		bsr	_clrrows
 		move.w	(a7)+,d0
 		bra	.copy
-.all		move.w	d0,-(a7)		;not known: all below the gantry cleared
+.all		move.w	d0,-(a7)		;not known: all below e cleared
 		move.w	#200,d0
 		sub.w	d6,d0
 		move.w	d6,d1
@@ -2130,23 +2142,189 @@ _p2put		movem.l	d0-d7/a0-a6,-(a7)
 		add.w	d0,a0
 		add.w	d0,a0
 		move.w	d6,(a0)
-.copy		move.w	d6,d1			;the gantry
-		beq	.rec
-		move.w	_lh(pc),d1
-		add.w	d1,d1
-		bsr	_rowoff
-		lea	$6e7ae,a0
-		add.w	d1,a0
-		move.l	($100c).w,a1
+.copy		move.w	(a7)+,d2		;n
 		move.w	d0,-(a7)
-		move.w	d6,d0
-		bsr	_rows
+		bsr	_p2rows
 		move.w	(a7)+,d0
 .rec		tst.w	d0
 		bmi	.x
 		bsr	_recst
 .x		movem.l	(a7)+,d0-d7/a0-a6
 		rts
+
+; d2 n, d6 e: rows 0 to e of the back buffer written (_p2put)
+_p2rows		move.w	_lh(pc),d1		;the picture from row 2h
+		move.w	d1,d4
+		add.w	d1,d1
+		bsr	_rowoff
+		move.l	_expmem(pc),a0		;the picture's copy
+		add.l	#PIC,a0
+		add.w	d1,a0
+		move.l	($100c).w,a1
+		lsl.w	#2,d4			;t = 184 - 4h, the nose's top
+		move.w	#184,d3
+		sub.w	d4,d3
+		move.w	d3,d4			;d4 its bottom, at most 200
+		add.w	#71,d4
+		cmp.w	#200,d4
+		ble	.b
+		move.w	#200,d4
+.b		moveq	#1,d0			;d3 its first row drawn, from 1
+		sub.w	d3,d0			;a3 its data's row there (200 bytes a row)
+		bgt	.c
+		moveq	#0,d0
+.c		add.w	d0,d3
+		move.w	d0,d1
+		lsl.w	#7,d0
+		lsl.w	#3,d1
+		add.w	d1,d0
+		add.w	d1,d1
+		add.w	d1,d1
+		add.w	d1,d1
+		add.w	d1,d0
+		move.l	_expmem(pc),a3
+		add.l	#NOSE,a3
+		add.w	d0,a3
+		moveq	#0,d5			;d5 the row
+.row		cmp.w	d6,d5
+		bhs	.x
+		cmp.w	d3,d5
+		blt	.nn
+		cmp.w	d4,d5
+		bge	.nn
+		cmp.w	d2,d5
+		blt	.mg
+		lea	(40,a3),a4		;the nose over black
+		move.l	a1,a5
+		moveq	#4-1,d7
+.np		REPT	10
+		move.l	(a4)+,(a5)+
+		ENDR
+		lea	(8000-40,a5),a5
+		dbf	d7,.np
+		bra	.nnx
+.mg		move.l	a0,a4			;the nose over the gantry
+		move.l	a1,a5
+		lea	(40,a3),a6
+		moveq	#4-1,d7
+.mp		move.l	a3,a2
+		moveq	#10-1,d0
+.ml		move.l	(a2)+,d1
+		not.l	d1
+		and.l	(a4)+,d1
+		or.l	(a6)+,d1
+		move.l	d1,(a5)+
+		dbf	d0,.ml
+		lea	(8000-40,a4),a4
+		lea	(8000-40,a5),a5
+		dbf	d7,.mp
+.nnx		move.w	d4,d0			;the nose's last row: its last word
+		subq.w	#1,d0
+		cmp.w	d0,d5
+		bne	.nl
+		bsr	.last
+.nl		lea	(200,a3),a3
+		bra	.next
+.nn		move.l	a1,a5
+		moveq	#4-1,d7
+		cmp.w	d2,d5
+		blt	.cp
+		moveq	#0,d0			;black
+.cl		REPT	10
+		move.l	d0,(a5)+
+		ENDR
+		lea	(8000-40,a5),a5
+		dbf	d7,.cl
+		bra	.next
+.cp		move.l	a0,a4			;the gantry
+.cq		REPT	10
+		move.l	(a4)+,(a5)+
+		ENDR
+		lea	(8000-40,a4),a4
+		lea	(8000-40,a5),a5
+		dbf	d7,.cq
+.next		lea	(40,a0),a0
+		lea	(40,a1),a1
+		addq.w	#1,d5
+		bra	.row
+.x		rts
+.last		move.w	_lh(pc),d1		;its row in the nose: d5 - 184 + 4h
+		lsl.w	#2,d1
+		move.w	d5,d0
+		sub.w	#184,d0
+		add.w	d1,d0
+		move.w	d0,d1			;10 bytes a row
+		lsl.w	#3,d0
+		add.w	d1,d1
+		add.w	d1,d0
+		move.l	_expmem(pc),a2
+		add.l	#NLAST,a2
+		add.w	d0,a2
+		move.w	(a2)+,d1
+		not.w	d1
+		lea	(38,a1),a5
+		moveq	#4-1,d7
+.lp		move.w	(a5),d0
+		and.w	d1,d0
+		or.w	(a2)+,d0
+		move.w	d0,(a5)
+		lea	(8000,a5),a5
+		dbf	d7,.lp
+		rts
+
+; The ship's nose for the CPU's draw (_p2rows) built in ExpMem at NOSE: per row its mask,
+; then its 4 planes, each 40 bytes shifted left a pixel (the blit at x 0 starts a pixel
+; left of the screen, its first pixel cut; its last word, the screen's last 16 columns,
+; kept apart in NLAST: the blit's next row starts with that word, and puts back what it
+; read before the row's write landed, so it is drawn on the nose's last row only); and
+; the dock picture copied to PIC, so that the gantry's rows are read from Fast RAM where
+; there is some (only the writes in Chip RAM)
+NOSE		= CODEOFF+$4000			;71 rows of 200 bytes
+NLAST		= NOSE+71*200			;71 rows of the last word: mask, 4 planes
+PIC		= CODEOFF+$8000			;32000 bytes
+_nbuild		movem.l	d0-d4/a0-a4,-(a7)
+		lea	$6e7ae,a0
+		move.l	_expmem(pc),a1
+		add.l	#PIC,a1
+		move.w	#32000/16-1,d0
+.pc		move.l	(a0)+,(a1)+
+		move.l	(a0)+,(a1)+
+		move.l	(a0)+,(a1)+
+		move.l	(a0)+,(a1)+
+		dbf	d0,.pc
+		move.l	_expmem(pc),a1
+		move.l	a1,a4
+		add.l	#NLAST,a4
+		add.l	#NOSE,a1
+		lea	$322f6,a3
+		moveq	#71-1,d4
+		moveq	#0,d3			;the row's offset in the bob
+.r		lea	_noff(pc),a2
+		moveq	#5-1,d2
+.p		moveq	#0,d0
+		move.b	(a2)+,d0
+		move.l	(a3,d0.w),a0
+		add.w	d3,a0
+		moveq	#9-1,d1
+.l		move.l	(a0)+,d0
+		add.l	d0,d0
+		tst.b	(a0)
+		bpl	.z
+		addq.l	#1,d0
+.z		move.l	d0,(a1)+
+		dbf	d1,.l
+		move.l	(a0)+,d0
+		add.l	d0,d0
+		move.w	d0,(a4)+		;the last word kept apart
+		clr.w	d0
+		move.l	d0,(a1)+
+		dbf	d2,.p
+		add.w	#40,d3
+		dbf	d4,.r
+		movem.l	(a7)+,d0-d4/a0-a4
+		rts
+_noff		dc.b	16,0,4,8,12		;the mask, then the planes
+	EVEN
 
 ; d1 = d1 * 40
 _rowoff		move.w	d2,-(a7)
@@ -2157,7 +2335,7 @@ _rowoff		move.w	d2,-(a7)
 		move.w	(a7)+,d2
 		rts
 
-_rn		dc.w	200,200			;per buffer: the gantry's rows in it
+_rn		dc.w	200,200			;per buffer: the rows from the top it holds
 
 ; the frame drawn: recording off, its buffer's state kept
 _rstop		movem.l	d0/a0,-(a7)
