@@ -52,16 +52,24 @@ _expmem		dc.l	0			;ws_ExpMem
 
 ;============================================================================
 
+	; vasm: DOSCMD is Barfly's; the build date comes from a datetime file (DATETIME) instead
+	IFD	BARFLY
 	IFND	.passchk
 	DOSCMD	"WDate  >T:date"
 .passchk
+	ENDC
 	ENDC
 
 _name		dc.b	"Warhead",0
 _copy		dc.b	"1989 Glyn Williams",0
 _info		dc.b	"install done by Wepl",10
 		dc.b	"Version 1.4 "
+	IFD	BARFLY
 		INCBIN	"T:date"
+	ENDC
+	IFD	DATETIME
+		INCBIN	"datetime"
+	ENDC
 		dc.b	0
 	EVEN
 

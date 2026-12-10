@@ -1,0 +1,46 @@
+
+
+	THIS PACKAGE COMES WITH ABSOLUTELY NO WARRANTY OF ANY KIND, EITHER
+	EXPRESS OR IMPLIED, STATUTORY OR OTHERWISE.
+	THE ENTIRE RISK AS TO USE, RESULTS AND PERFORMANCE OF THE PACKAGE IS
+	ASSUMED BY YOU AND IF THE PACKAGE SHOULD PROVE TO BE DEFECTIVE, YOU
+	ASSUME THE ENTIRE COST OF ALL NECESSARY SERVICING, REPAIR OR OTHER
+	REMEDIATION.
+	UNDER NO CIRCUMSTANCES, CAN THE AUTHOR BE HELD RESPONSIBLE FOR ANY
+	DAMAGE CAUSED IN ANY USUAL, SPECIAL, OR ACCIDENTAL WAY, ALSO IF THE
+	OWNER OR A THIRD PARTY HAS BEEN POINTED AT SUCH POSSIBILITIES OF
+	DAMAGE.
+
+
+	That install applies to "Warhead" © 1989 Glyn Williams.
+
+	That install requires WHDLoad and DIC to be in the path. Both
+	can be found in the WHDLoad package.
+	To install from a different drive than DF0: select Expert as
+	installation mode.
+
+	You need 0.5 MB ChipMem and 0.5 MB OtherMem.
+	You can quit the game by pressing F10 (key can be changed with
+	Tooltype "QuitKey=").
+
+	if you have problems with this installation please try first to get
+	a newer version of this install from
+		http://www.whdload.de/
+	if that doesn't help try some Tooltypes like NOCACHE, NOAUTOVEC,
+	NOVBRMOVE, NOMMU, PAL or NTSC. if that also doesn't help inform the
+	author via the Bug-Report-Form which can be accessed on
+		http://www.whdload.de/
+
+	Wepl in July 1999.
+
+	version 1.4 (13.09.2006) by Wepl:
+	- some more snoop bugs fixed
+	- some loops adjusted for same speed as on 68000
+	- extro fixed (did hang on sirius-5 explosion due programmers typo)
+	- docs added
+	greetings and thanks to Angus Manvaring
+
+	reviews for that game are avaible on
+	 http://www.angusm.demon.co.uk/AGDB/AGDB.html
+	more informations on the game are on
+	 http://koti.mbnet.fi/ktalo/kapseli/pelit/0000--0/warhead/warhead.html

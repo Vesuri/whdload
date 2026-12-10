@@ -1,0 +1,20 @@
+{
+  "archives": [
+    {
+      "input": "Warhead.lha",
+      "output": "WarheadEnhanced-{version}-{date}.lha",
+      "replace": {
+        "Warhead Install/Warhead.Slave": "build:Warhead",
+        "Warhead Install/ReadMe": "release/ReadMe"
+      },
+      "add": {},
+      "remove": [],
+      "source": {
+        "dir": "Warhead Install/src",
+        "variants": [
+          "Warhead"
+        ]
+      }
+    }
+  ]
+}
