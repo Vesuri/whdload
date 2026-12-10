@@ -95,9 +95,9 @@ On a 68020 or better:
   build the background they copy each frame, with the game's copper list for it at
   `$5ad06`. Flight never touches it (no access in traces), and every scene that uses it is
   entered through the dispatcher (`$48c80`) and builds it in its set-up. When the frame did
-  not draw into the buffer `_swap3` gave it, or came more than 4 fields after the last
+  not draw into the buffer `_swap3` gave it, or came more than 8 fields after the last
   swap, the swap does as the game's (the other of the two screens, cleared after the
-  vertical blank). The flight loop's end (`$4c09a`, `_ftail`) waits for the clear and gives
+  vertical blank). The flight loop's end (in `_floop`, below) waits for the clear and gives
   the next scene the game's two screens again: the tactical scene unpacks into `$1014` and
   copies to `$6e7ae` straight away, and on the 040 that raced the clear.
   The blits that set up without waiting first (copy `$443b6`, clear `$44402`, fill
@@ -105,3 +105,22 @@ On a 68020 or better:
   for the blitter first. They also note that the frame drew while computing (`$4ced8`
   clears and draws a panel there), and then `_wait3` clears again after the wait, as the
   game did.
+- **A fixed 25 Hz tick in flight** (with `CUSTOM1`). The flight loop (`$4c088`-`$4c0bc`)
+  goes to `_floop`, which runs the same passes (the frame `$4c0be`, `$5a9b8`, the keyboard
+  `$484ec`/`$4851e`, the tests whether to go on) and keeps the field each tick is due in
+  (`_tnext`, two fields apart; `_wait3` waits for it). When the tick after the coming one is
+  due as well, the coming one runs undrawn, up to 3 in a row; further behind (more than 8
+  fields, a sequence in between) time starts again from now. An undrawn pass runs the
+  frame's game part before its wait as usual; `_wait3` then goes to `_sktail`, which leaves
+  out the stars (`$4ad5c`, `$4cec2`), the objects (`$48142`) and the weapons headup
+  (`$5939e`), pure drawing without random numbers or sound, and runs the rest with the
+  drawing primitives returning at once (`_skip`: bob `$44560`, character `$5ba8e`, string
+  `$5ba56`, HUD lines and points `$46b50`, `$46b78`, `$46912`, `$46964`, target box
+  `$4ced8`, fill `$44476`): the flashes (`$4c166`, random numbers and a sound), the HUD
+  (`$5923c`), the countdown (`$4c23a`, a counter and a sound), the message line's timer
+  (`$4c7e6`), the annunciators (`$4fe80`, counters and sounds by the frame counter) and
+  docking (`$5a9d2`). The docking and game over sequences (`$4f02a`, `$4eefe`) draw their own
+  frames and end the undrawn mode. The pass counts the frame (`$74b2`, the clock of the
+  every-8th and every-64th work), so `$74b2` counts ticks; the slave counts frames drawn in
+  the long before `_swap3`. The `VERIFY` test build checks the split: every 16th drawn tick
+  it runs the drawn and the undrawn variant from the same saved Chip RAM and compares.

@@ -8,6 +8,7 @@
     python3 tools/warhead.py fps [N]                    frames per second over N fields (250)
     python3 tools/warhead.py route [SHOT|PREFIX-]       from boot into space, rotating
     python3 tools/warhead.py station [SHOT|PREFIX-]     from boot to the station close up
+    python3 tools/warhead.py verify                     the VERIFY build's drawn/undrawn comparisons
     python3 tools/warhead.py loops [N]                  game-loop passes and frames in N traced fields
     python3 tools/warhead.py waits [N]                  per call site of the frame wait: calls, fields per call
 
@@ -104,6 +105,7 @@ def fields(server, g, rest):
 # The game's own counters: frames (incremented at the buffer swap, main offset $4e17e) and
 # vertical blanks (the level-3 handler, $541ec).
 FRAMES, VBLANKS = 0x74b2, 0x101c
+SWAP_CALL = 0x4c158  # the flight frame's jsr to the swap
 
 
 def read_long(g, addr):
@@ -112,21 +114,32 @@ def read_long(g, addr):
 
 
 def fps(server, g, rest):
-    """Frames per second over N fields, from the game's counters; leaves the CPU as it was."""
+    """Frames per second over N fields, from the game's counters; leaves the CPU as it was.
+    With the Enhanced framerate's catch-up the game's frame counter counts ticks, and the
+    frames drawn come from the slave's counter, the long before the jsr target at $4c158."""
     n = int(rest or 250)
     was = g.running
     g.stop()
     _checked(g)
     try:
+        target = read_long(g, SWAP_CALL + 2)
+        drawn = target - 4 if read_words(g, SWAP_CALL, 1)[0] == 0x4eb9 and target != 0x5ad2a \
+            else None
         f0, v0 = read_long(g, FRAMES), read_long(g, VBLANKS)
+        d0 = read_long(g, drawn) if drawn else 0
         _fields(g, n)
         f1, v1 = read_long(g, FRAMES), read_long(g, VBLANKS)
+        d1 = read_long(g, drawn) if drawn else 0
     finally:
         if was:
             g.cont()
     df, dv = f1 - f0, v1 - v0
     rate = 50.0 * df / dv if dv else 0.0
-    return f'frames {df} vblanks {dv} fields {n} fps {rate:.2f}'
+    if not drawn:
+        return f'frames {df} vblanks {dv} fields {n} fps {rate:.2f}'
+    dd = d1 - d0
+    return (f'ticks {df} drawn {dd} vblanks {dv} fields {n} ticks/s {rate:.2f} '
+            f'fps {50.0 * dd / dv if dv else 0.0:.2f}')
 
 
 # The game loop's head (main offset $45502): one pass is one game tick in the original.
@@ -232,6 +245,25 @@ def route(server, g, rest, steps=ROUTE):
     return 'stopped in space'
 
 
+def verify(server, g, rest):
+    """The VERIFY test build's comparisons of a drawn and an undrawn tick: counts and the
+    first differing longs (below the frame counter before the jsr target at $4c158)."""
+    was = g.running
+    g.stop()
+    try:
+        t = read_long(g, SWAP_CALL + 2)
+        tests, bad, diffs = (read_long(g, t - o) for o in (16, 12, 8))
+        nr = min(read_long(g, t - 16 - 512 - 4), 64)
+        log = [read_long(g, t - 16 - 512 + 4 * i) for i in range(2 * nr)]
+        sp, copy = read_long(g, t - 16 - 512 - 12), read_long(g, t - 16 - 512 - 8)
+    finally:
+        if was:
+            g.cont()
+    ranges = sorted(zip(log[::2], log[1::2]))
+    return (f'comparisons {tests} with differences {bad} longs {diffs} (sp {sp:#x}, '
+            f'copy {copy:#x})\n' + ' '.join(f'{a:#x}-{b + 3:#x}' for a, b in ranges))
+
+
 # Object positions: longs per object index in three arrays (x, y, z); $11de the highest index,
 # $11dc the player's.
 POS_X, POS_Y, POS_Z, LAST_OBJ, PLAYER = 0x649a, 0x6532, 0x65ca, 0x11de, 0x11dc
@@ -292,7 +324,7 @@ def station(server, g, rest):
 
 server = game_server('warhead', commands={'key': key, 'mouse': mouse, 'click': click,
                                           'fields': fields, 'fps': fps,
-                                          'route': route, 'station': station, 'dist': dist, 'loops': loops,
+                                          'route': route, 'station': station, 'dist': dist, 'verify': verify, 'loops': loops,
                                           'waits': waits})
 if __name__ == '__main__':
     server.main(sys.argv[1:])

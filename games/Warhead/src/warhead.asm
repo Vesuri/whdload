@@ -13,6 +13,8 @@
 ;		  game time runs at 25 ticks per second whatever the frame rate
 ;		- with CUSTOM1 on a 68020 or better flight draws into three screens:
 ;		  the back buffer's clear runs while the next frame computes
+;		- with CUSTOM1 on a 68020 or better flight keeps 25 ticks per second
+;		  when frames are slow: a tick that is due runs its game part only
 ;		22.03.97
 ;		28.07.99 reworked
 ;		03.09.06 snoop bugs fixed
@@ -64,7 +66,11 @@ _base		SLAVE_HEADER			;ws_Security + ws_ID
 		dc.w	0			;ws_DontCache
 _keydebug	dc.b	0			;ws_keydebug = none
 _keyexit	dc.b	$59			;ws_keyexit = F10
+	IFD	VERIFY
+_expmem		dc.l	$100000			;ws_ExpMem: the test build's state copies
+	ELSE
 _expmem		dc.l	0			;ws_ExpMem
+	ENDC
 		dc.w	_name-_base		;ws_name
 		dc.w	_copy-_base		;ws_copy
 		dc.w	_info-_base		;ws_info
@@ -246,7 +252,17 @@ _plfast		PL_START
 		PL_PS	$44710-$ab2,_bwg2
 		PL_PS	$44476-$ab2,_fillg
 		PL_PS	$44a2e-$ab2,_copyg	;the CPU's screen copy: wait for the clear too
-		PL_P	$4c09a-$ab2,_ftail	;the flight scene's loop: its end
+		PL_P	$4c088-$ab2,_floop	;the flight scene's loop: a fixed 25 Hz tick
+		PL_PSS	$44560-$ab2,_sk44560,2	;drawing a tick that is not drawn skips:
+		PL_PSS	$5ba8e-$ab2,_sk5ba8e,2	;bobs, text, HUD lines and points, the
+		PL_PS	$5ba56-$ab2,_sk5ba56	;target box, the screen fill
+		PL_PSS	$46b50-$ab2,_sk46b50,2
+		PL_PSS	$46b78-$ab2,_sk46b78,2
+		PL_PS	$46912-$ab2,_sk46912
+		PL_PSS	$46964-$ab2,_sk46964,2
+		PL_PS	$4ced8-$ab2,_sk4ced8
+		PL_PSS	$4f02a-$ab2,_seqd,4	;the docking and game over sequences draw
+		PL_PS	$4eefe-$ab2,_seqg	;their own frames
 		PL_END
 
 _bw		BLITWAIT
@@ -363,7 +379,20 @@ _last		dc.l	0
 ; they copy each frame. Flight does not use it (no access in traces), and every scene that
 ; does builds it in its set-up, after flight has ended.
 
-_swap3		movem.l	d0-d2/a0-a1,-(a7)
+	CNOP	0,4
+	IFD	VERIFY
+_vsp		dc.l	0			;the stack pointer, the state copy (checks)
+_va5		dc.l	0
+_vnr		dc.l	0			;ranges logged
+_vlog		dcb.l	128,0			;ranges found different: start, last long
+_vtests		dc.l	0			;comparisons
+_vbad		dc.l	0			;comparisons with a difference
+_vdiffs		dc.l	0			;longs different, all comparisons
+	ENDC
+_drawn3		dc.l	0			;frames drawn (tools/warhead.py fps: the long
+_swap3		movem.l	d0-d2/a0-a1,-(a7)	;before the jsr target at $4c158)
+		lea	_drawn3(pc),a0
+		addq.l	#1,(a0)
 		tst.w	($766c).w		;the game's swap, its first part
 		beq	.1
 		jsr	$5b6c4
@@ -386,7 +415,7 @@ _swap3		movem.l	d0-d2/a0-a1,-(a7)
 		sub.l	(_qvbl-_q,a1),d2
 		cmp.l	(_next-_q,a1),d0
 		bne	.two
-		cmp.l	#4,d2
+		cmp.l	#8,d2
 		bhi	.two
 .vbl		move.l	($101c).w,d2		;the last frame queued is shown
 		cmp.l	(_qvbl-_q,a1),d2
@@ -421,13 +450,20 @@ _swap3		movem.l	d0-d2/a0-a1,-(a7)
 		rts
 
 _wait3		movem.l	d0/a0,-(a7)
-		lea	_defer(pc),a0
+		lea	_skipp(pc),a0
+		tst.b	(a0)
+		beq	.draw
+		st	(_skip-_skipp,a0)	;an undrawn tick: its game part only
+		movem.l	(a7)+,d0/a0
+		addq.l	#4,a7
+		bra	_sktail
+.draw		lea	_defer(pc),a0
 		tst.b	(a0)
 		beq	.pace
 .vbl		move.l	($101c).w,d0		;two screens: the vertical blank first
 		cmp.l	_qvbl(pc),d0
 		beq	.vbl
-.pace		bsr	_pacewait
+.pace		bsr	_tickwait
 		tst.b	(a0)			;two screens, or a blit into the buffer
 		bne	.clear			;since the swap: clear after the wait, as
 		tst.b	(_drawn-_defer,a0)	;the game does (it skips the clear when
@@ -438,6 +474,9 @@ _wait3		movem.l	d0/a0,-(a7)
 		jsr	$443fe
 .wait		bsr	_bwait			;the clear done before the frame draws
 		movem.l	(a7)+,d0/a0
+	IFD	VERIFY
+		bra	_verify
+	ENDC
 		rts
 
 ; the blit set-ups of the copy, clear, fill and bob routines: wait for the blitter
@@ -459,18 +498,46 @@ _copyg		bsr	_bwait			;$44a2e: copy a screen with the CPU
 ; The flight scene's loop ($4c088-$4c0bc), from its test whether to go on. When it ends,
 ; the next scene sets up the screens itself, but may first use $1014 and $6e7ae: wait for
 ; the clear and leave it the game's two screens.
-_ftail		tst.w	($763a).w
+_floop		lea	_tnext(pc),a0
+		move.l	($101c).w,(a0)
+.pass		lea	_tnext(pc),a0
+		move.l	($101c).w,d0
+		sub.l	(a0),d0			;fields since the coming tick was due
+		cmp.l	#8,d0
+		bgt	.drop			;far behind (a sequence in between)
+		cmp.l	#2,d0
+		blt	.full			;the tick after it not due yet
+	IFD	PACEW
+		tst.w	($11d0).w
+		bne	.full
+	ENDC
+		cmp.b	#3,(_nskip-_tnext,a0)
+		bhs	.drop
+		addq.b	#1,(_nskip-_tnext,a0)	;behind: this tick runs undrawn
+		addq.l	#2,(a0)
+		st	(_skipp-_tnext,a0)
+		bra	.run
+.drop		move.l	($101c).w,(a0)		;from now
+.full		sf	(_nskip-_tnext,a0)
+.run		jsr	$4c0be
+		lea	_skipp(pc),a0
+		sf	(a0)
+		sf	(_skip-_skipp,a0)
+		jsr	$5a9b8
+		jsr	$484ec
+		jsr	$4851e
+		tst.w	($763a).w
 		bne	.end
 		tst.w	($11ae).w
-		beq	.loop
+		beq	.pass
 		move.w	($11ac).w,d0
 		bne	.end
 		move.w	($11b0).w,d0
 		cmp.b	#70,d0
 		bne	.end
 		clr.w	($11ae).w
-.loop		jmp	$4c088
-.end		movem.l	d0-d1,-(a7)
+		bra	.pass
+.end		movem.l	d0-d1,-(a7)		;the next scene may use $1014 and $6e7ae
 		bsr	_bwait
 		move.l	($100c).w,d0
 		cmp.l	#$6e7ae,d0
@@ -484,7 +551,9 @@ _ftail		tst.w	($763a).w
 .ok		movem.l	(a7)+,d0-d1
 		rts
 
-_fillg		lea	_drawn(pc),a0		;$44476: fill the screen in colour d0
+_fillg		btst	#0,_skip(pc)
+		bne	_skret
+		lea	_drawn(pc),a0		;$44476: fill the screen in colour d0
 		st	(a0)
 		move.l	($100c).w,a0
 		move.w	d0,d5
@@ -497,7 +566,291 @@ _qvbl		dc.l	0			;$101c when it was queued
 _next		dc.l	0			;the buffer handed to the next frame
 _defer		dc.b	0			;clear after the vertical blank (_wait3)
 _drawn		dc.b	0			;a blit since the clear started
+_skipp		dc.b	0			;the pass runs undrawn
+_skip		dc.b	0			;... and is past its game part's wait
+_nskip		dc.b	0			;undrawn passes in a row
 	EVEN
+_tnext		dc.l	0			;$101c when the coming tick is due
+
+; The frame wait of a drawn tick: until the tick is due, then the next 2 fields on.
+_tickwait	movem.l	d0/a0,-(a7)
+		lea	_tnext(pc),a0
+	IFD	PACEW
+		tst.w	($11d0).w		;test build, weapons headup on: one field
+		beq	.w			;per frame, every tick drawn
+		bsr	_pacewait
+		move.l	($101c).w,(a0)
+		addq.l	#2,(a0)
+		bra	.done
+	ENDC
+.w		move.l	($101c).w,d0
+		sub.l	(a0),d0
+		bmi	.w
+		addq.l	#2,(a0)
+.done		movem.l	(a7)+,d0/a0
+		rts
+
+	IFD	VERIFY
+; Test build (VASM_EXTRA=-DVERIFY): every 16th drawn tick in flight, with interrupts off,
+; save Chip RAM but the screens and the stack's scratch, run the frame's drawn part without
+; its swap, save the result, restore, run the undrawn part (_sktail), compare with the drawn
+; result and restore again; the frame then goes on as usual. tools: verify.
+VLO0		= $1000				;compared: $1000-$5edae and $764ae-$80000
+VLO1		= $5edae			;without the stack's scratch, $300 below sp
+VLO2		= $764ae
+
+_verify		movem.l	d0-a6,-(a7)
+		lea	_vcount(pc),a0
+		addq.l	#1,(a0)
+		moveq	#15,d0
+		and.l	(a0),d0
+		bne	.out
+		move.w	(intenar+_custom),-(a7)
+		move.w	#$7fff,(intena+_custom)
+		lea	_vsp(pc),a0
+		move.l	a7,(a0)
+		lea	_vranges(pc),a0		;the ranges: start, end pairs
+		move.l	a7,d0
+		sub.l	#$300,d0
+		and.w	#-4,d0			;the scratch: d0 to d1
+		move.l	a7,d1
+		addq.l	#3,d1
+		and.w	#-4,d1
+		move.l	#VLO0,(a0)+
+		cmp.l	#VLO0+$400,d0		;the stack in the first area?
+		blo	.r2
+		cmp.l	#VLO1,d1
+		bhs	.r2
+		move.l	d0,(a0)+
+		move.l	d1,(a0)+
+		bra	.r3
+.r2		cmp.l	#VLO2+$400,d0		;... or in the second
+		blo	.r4
+		cmp.l	#$80000,d1
+		bhs	.r4
+		move.l	#VLO1,(a0)+
+		move.l	#VLO2,(a0)+
+		move.l	d0,(a0)+
+		move.l	d1,(a0)+
+		move.l	#$80000,(a0)+
+		bra	.r5
+.r4		move.l	#VLO1,(a0)+		;elsewhere: both areas whole
+		move.l	#VLO2,(a0)+
+		move.l	#$80000,(a0)+
+		bra	.r5
+.r3		move.l	#VLO1,(a0)+
+		move.l	#VLO2,(a0)+
+		move.l	#$80000,(a0)+
+.r5		clr.l	(a0)
+		lea	_va5(pc),a0
+		move.l	_expmem(pc),(a0)
+		bsr	_vregs
+		move.l	a5,a1
+		bsr	_vcopyout
+		movem.l	2(a7),d0-a6		;the game's code with the frame's registers
+		tst.w	($1206).w		;$4c108-$4c152 without the clear (in
+		beq	.f1			;_wait3) and the swap
+		jsr	$4c166
+		bra	.f2
+.f1		jsr	$4ad5c
+		jsr	$4cec2
+.f2		jsr	$48142
+		jsr	$5923c
+		jsr	$4c23a
+		jsr	$4c7e6
+		jsr	$5939e
+		jsr	$4fe80
+		jsr	$5a9d2
+		bsr	_bwait
+		bsr	_vregs
+		move.l	a6,a1
+		bsr	_vcopyout
+		move.l	a5,a1
+		bsr	_vcopyin
+		lea	_skip(pc),a0
+		st	(a0)
+		movem.l	2(a7),d0-a6
+		bsr	_sktail
+		subq.l	#1,($74b2).w
+		lea	_skip(pc),a0
+		sf	(a0)
+		bsr	_bwait
+		bsr	_vregs
+		lea	_vtests(pc),a0
+		addq.l	#1,(a0)
+		move.l	a6,a1			;compare
+		moveq	#0,d6
+		bsr	_vcmp
+		tst.l	d6
+		beq	.same
+		lea	_vbad(pc),a0
+		addq.l	#1,(a0)
+.same		move.l	a5,a1
+		bsr	_vcopyin
+		move.w	(a7)+,d0
+		or.w	#$8000,d0
+		move.w	d0,(intena+_custom)
+.out		movem.l	(a7)+,d0-a6
+		rts
+
+; a1 drawn copy: count (d6) and log the longs that differ in memory
+_vcmp		lea	_vranges(pc),a3
+.range		move.l	(a3)+,d0
+		beq	.done
+		move.l	d0,a0
+		move.l	(a3)+,d0
+		sub.l	a0,d0
+		lsr.l	#2,d0
+		bra	.next
+.loop		cmpm.l	(a0)+,(a1)+
+		beq	.next
+		addq.l	#1,d6
+		movem.l	d0-d2/a2,-(a7)
+		lea	_vdiffs(pc),a2
+		addq.l	#1,(a2)
+		move.l	a0,d1
+		subq.l	#4,d1			;d1 = the long's address
+		lea	_vlog(pc),a2
+		move.l	_vnr(pc),d0
+		bra	.find
+.try		cmp.l	(a2),d1			;in a range, or right after one
+		blo	.nx
+		move.l	4(a2),d2
+		cmp.l	d2,d1
+		bls	.in
+		addq.l	#4,d2
+		cmp.l	d2,d1
+		bne	.nx
+		move.l	d1,4(a2)
+		bra	.in
+.nx		addq.l	#8,a2
+.find		dbf	d0,.try
+		lea	_vnr(pc),a2		;a new range, while there is room
+		move.l	(a2),d0
+		cmp.l	#64,d0
+		bhs	.in
+		addq.l	#1,(a2)
+		lsl.l	#3,d0
+		lea	_vlog(pc),a2
+		move.l	d1,(a2,d0.l)
+		move.l	d1,4(a2,d0.l)
+.in		movem.l	(a7)+,d0-d2/a2
+.next		subq.l	#1,d0
+		bpl	.loop
+		bra	.range
+.done		rts
+
+; a1 copy: the ranges out to it, or back in from it
+_vcopyout	movem.l	d0/a0-a1/a3,-(a7)
+		lea	_vranges(pc),a3
+.range		move.l	(a3)+,d0
+		beq	.done
+		move.l	d0,a0
+		move.l	(a3)+,d0
+		sub.l	a0,d0
+		lsr.l	#2,d0
+		bra	.next
+.loop		move.l	(a0)+,(a1)+
+.next		subq.l	#1,d0
+		bpl	.loop
+		bra	.range
+.done		movem.l	(a7)+,d0/a0-a1/a3
+		rts
+_vcopyin	movem.l	d0/a0-a1/a3,-(a7)
+		lea	_vranges(pc),a3
+.range		move.l	(a3)+,d0
+		beq	.done
+		move.l	d0,a0
+		move.l	(a3)+,d0
+		sub.l	a0,d0
+		lsr.l	#2,d0
+		bra	.next
+.loop		move.l	(a1)+,(a0)+
+.next		subq.l	#1,d0
+		bpl	.loop
+		bra	.range
+.done		movem.l	(a7)+,d0/a0-a1/a3
+		rts
+_vranges	dcb.l	8,0
+_vregs		move.l	_va5(pc),a5		;a5 the state, a6 the drawn result
+		move.l	a5,a6
+		add.l	#$80000,a6
+		rts
+_vcount		dc.l	0
+	ENDC
+
+; An undrawn tick after its frame wait ($4c108-$4c164 without the drawing): the stars, the
+; objects and the weapons headup are pure drawing and left out; the rest runs with the
+; drawing primitives skipped (_skip): the screen flashes ($4c166, random numbers and a
+; sound), the HUD ($5923c), the countdown ($4c23a), the message line's timer ($4c7e6), the
+; annunciators ($4fe80, sounds and counters by the frame counter), docking ($5a9d2). The
+; swap only counts the frame ($74b2, the clock of 4c0be's every-8th and every-64th work).
+_sktail		tst.w	($1206).w
+		beq	.1
+		jsr	$4c166
+.1		jsr	$5923c
+		jsr	$4c23a
+		jsr	$4c7e6
+		jsr	$4fe80
+		jsr	$5a9d2
+		addq.l	#1,($74b2).w
+		rts
+
+_sk44560	btst	#0,_skip(pc)		;bob
+		bne	_skret
+		sub.w	20(a0),d0
+		sub.w	22(a0),d1
+		rts
+_sk5ba8e	btst	#0,_skip(pc)		;character
+		bne	_skret
+		lea	-60(a7),a7		;movem.l d0-a6,-(sp) under the return
+		move.l	60(a7),(a7)
+		movem.l	d0-a6,4(a7)
+		move.w	($1050).w,d7
+		rts
+_sk5ba56	btst	#0,_skip(pc)		;string
+		bne	_skret
+		move.w	($1052).w,d0
+		add.w	d0,d0
+		rts
+_sk46b50	btst	#0,_skip(pc)
+		bne	_skret
+		add.w	d7,d7
+		lea	$44222,a0
+		rts
+_sk46b78	btst	#0,_skip(pc)
+		bne	_skret
+		add.w	d7,d7
+		lea	$46d3e,a0
+		rts
+_sk46912	btst	#0,_skip(pc)
+		bne	_skret
+		cmp.w	#198,d1
+		blt	.1
+		move.w	#198,d1
+.1		addq.l	#4,(a7)			;on at $4691c
+		rts
+_sk46964	btst	#0,_skip(pc)
+		bne	_skret
+		move.l	($100c).w,a1
+		and.w	#15,d2
+		rts
+_sk4ced8	btst	#0,_skip(pc)		;target box
+		bne	_skret
+		jmp	$443fe
+_skret		addq.l	#4,a7			;back to the primitive's caller
+		rts
+_seqd		bsr	_noskip
+		move.w	d0,($763c).w
+		jmp	$5ca68
+_seqg		bsr	_noskip
+		jmp	$5ca68
+_noskip		move.l	a0,-(a7)
+		lea	_skip(pc),a0
+		sf	(a0)
+		sf	(_skipp-_skip,a0)
+		move.l	(a7)+,a0
+		rts
 
 ; $5af5a, as the game has it: set the flag and wait for the next vertical blank
 _vbl1		move.w	#$ff,($102e).w

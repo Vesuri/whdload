@@ -2,7 +2,7 @@
 
 Warhead Enhanced 2.0b is in progress, not released. `src/warhead.asm` holds Wepl's 1.4 plus
 the sound-start fix and, on a 68020 or better, correct blitter waits and, with `CUSTOM1` (Enhanced framerate), a
-fixed 25 Hz game tick and three screens in flight ([internals.md](internals.md#patches)). A release needs the ReadMe
+fixed 25 Hz game tick (in flight held when frames are slow) and three screens in flight ([internals.md](internals.md#patches)). A release needs the ReadMe
 entry and the icon's tooltypes (below).
 
 ## Goal
@@ -94,6 +94,29 @@ before the frame's wait is shorter than the clear), 8.6% bobs (`$58d10`), 8.3% s
 the copy (47% of the time), 25 frames per second at any pace on the a1200. The 030 and 040
 traces hold no instructions, so profiles come from the a1200.
 
+**The tick held when frames are slow** (10.12.26): in flight a tick that is due while the
+frame before it is still drawing runs undrawn ([internals.md](internals.md#patches)).
+`fps` now reports ticks (the game's frame counter) and frames drawn (the slave's):
+
+| Setup, `CUSTOM1=1` | station: ticks/s, fps | route: ticks/s, fps |
+|---|---|---|
+| a500 (no options; 68000, unchanged) | | 25.0 |
+| a1200 | 25.2, 11.2 | |
+| a1200 `DCACHE` | 25.2, 22.6 | 25.0, 25.0 |
+| a1200-030 `DCACHE` | 25.0, 25.0 | 25.0, 25.0 |
+| a1200-040 `DCACHE` | 25.0, 25.2 | 25.0, 24.8 |
+
+The `VERIFY` test build ran the drawn and the undrawn variant of every 16th drawn tick from
+the same saved Chip RAM (a1200-030, `CUSTOM1=1`): 8 comparisons on the route, 19 by the
+station with the HUD and weapons headup on. Every difference is renderer state that the next
+tick rewrites before anything reads it: the camera matrix copy (`$1178`, from `$11d8` at
+`$4ad40`) and its offsets (`$116c`, `$1170`, zeroed in the frame), the renderer's variables
+(`$1070`, `$10ac`-`$1107`) and vertex arrays (`$1458`-`$17b3`, pointed to at `$477ba`), its
+lists (`$1ab0`, `$2058`, at `$474b2`), the visible-object tables (`$34f6`, `$352e`, built by
+`$47ee6`, read only by `$48142`), the clipper's and span fill's buffers (`$60fa`-`$6499`) and
+its data inside the code (`$47674`-`$4768f`). The stress screens (route, weapons overlay,
+tactical, tank, charts, messages, launch) are clean on the a1200 and 040 with `DCACHE`.
+
 **Frames per call site on the A500** (`waits`): the menu and the docked cockpit 2 fields,
 launch and flight 2.4 to 2.9. The pilot's notes and the ship title are boot-program code
 and do not use the scene frame wait. The message view is a separate modal loop: the game
@@ -126,14 +149,10 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    original loop waited and what that costs in the frame.
 3. Done for flight: caches (above). Still to check with all caches: docking, combat,
    explosions, the extro, saving and loading.
-4. **A fixed 25 Hz tick that holds when frames are slow**, next. Close to the station only
-   the 040 draws 25 frames a second, and with a tick per frame the game slows down with
-   it. On 68020+ with `CUSTOM1`, when a frame overruns, run the ticks due without drawing:
-   split the frame `$4c0be` into simulation (before the frame wait, plus the loop's
-   keyboard `$484ec`/`$4851e` and `$5a9b8`) and presentation, and find the simulation the
-   drawing part holds (counters, sound, collision; diff per-tick state against the
-   original's at 25 Hz). Check with the station route that game time per field matches the
-   original's at its full 25 Hz.
+4. Done for flight: **the 25 Hz tick held when frames are slow** (above). The docked view
+   (`$4acf6`) and the tactical scene (`$4c46e`) are their own loops, still one tick per
+   frame at the 25 Hz pace; the docked view holds 25 everywhere, the tactical scene is to be
+   timed.
 5. **Renderer speed.** The span fill (`$46458`) writes all four planes of every span word
    with the CPU; the clipper and edge set-up divide per edge. Measure first whether filling
    with the blitter (or skipping planes a colour leaves zero after the clear) gains on the

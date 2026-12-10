@@ -9,6 +9,9 @@ cd "$(dirname "$0")/.."
 . ../../common/env.sh
 SETUP_NAME=$1; shift
 export SETUP=$SETUP_NAME WHD_ARGS="$*" INSTANCE=${INSTANCE:-bench-$SETUP_NAME} WARP=1 WINDOW=none
+# Stop where the slave starts the boot program, so the route counts its fields from the same
+# point however long the host takes to send it (the emulator would run on at warp meanwhile).
+export BOOT_BREAK=${BOOT_BREAK:-0x175a}
 mkdir -p tmp/shots tmp/logs
 log=tmp/logs/serve-$INSTANCE.log
 python3 tools/warhead.py serve > "$log" 2>&1 &

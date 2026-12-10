@@ -68,6 +68,10 @@ reference for what the slave changes; `tools/floppy.py` serves it with the same 
 `station` boots to the station close up, the heaviest flight view found (the station route
 in [open-work.md](open-work.md#measured)); `dist` lists each object's offset from the player.
 `tools/bench.sh` takes `ROUTE=station`, `KEYS=...` (tapped before timing) and `PROFILE=FILE`.
+It boots with `BOOT_BREAK=0x175a` (where the slave starts the boot program): without it the
+emulator runs on at warp until the route's first command, and the route lands on other
+screens when the host is busy. `verify` reads the `VERIFY` test build's comparisons of a
+drawn and an undrawn tick (run it on the a1200-030: it needs 1 MB of Fast RAM for ExpMem).
 
 Keys go out with gaps of a few fields. The screens advance at different speeds on
 different machines, so check with a `shot` before relying on a step.
