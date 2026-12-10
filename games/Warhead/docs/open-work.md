@@ -23,6 +23,11 @@ counters; addresses are runtime, [internals.md](internals.md#the-slave)):
 | a1200-030 | 33.4 | | 25.0 |
 | a1200-040 | 33.4 (42.2 with `CACHE`) | | 25.2 (25.0 with `CACHE`) |
 
+With all caches (`DCACHE CUSTOM1=1`) the a1200, a1200-030 and a1200-040 run the route at
+25.0 and end in the same state, with no crash and no audio DMA restarts. No self-modifying
+code in flight: between two A500 snapshots 400 fields apart, none of the 1366 instruction
+addresses executed in flight changed.
+
 The game advances one tick per frame, so 1.4 played a third faster on every 68020 or
 better. Without caches the 68020, 68030 and 68040 all stop at 33.4: the limit is the chip
 bus (the whole program runs from Chip RAM), not the CPU.
@@ -33,6 +38,16 @@ straight after starting the back buffer's clear (`$443fe`: 800 lines of 20 words
 rotating vertices at `$47172` (9 `muls` each, matrix at `$1178`); 15.1% drawing (`$58d10`,
 with the bob blit `$44560`); 8.9% projecting at `$47204` (two `divs`); 7.2% waiting for
 the vertical blank. Chip DMA: CPU 30%, bitplanes 23%, blitter 13%, free 32%.
+
+**A1200 profile** in flight with `CUSTOM1=1` (100 fields,
+`tmp/profiles/a1200-c1.pkl.gz`): 32% waiting in `_pace`, 31% in `_bwait` for the back
+buffer's clear, about a third of the time real work (rotate 11%, drawing 11%, project 4%).
+After the vertical blank the frame clears (about 0.6 field of blitter time, the bitplanes
+taking their slots) and only then draws, so no CPU reaches 50 frames per second with the
+clear in that place, while the chip bus itself has room (blitter 13.5% and free 28.7% of
+slots at 25 frames per second). Drawing into a buffer cleared in the background (a third
+screen buffer, 32000 bytes of Chip RAM, which the 512 KB layout has to find) or clearing
+only what the last frame drew would take the clear off that path.
 
 **Frames per call site on the A500** (`waits`): the menu and the docked cockpit 2 fields,
 launch and flight 2.4 to 2.9. The pilot's notes and the ship title are boot-program code
@@ -65,9 +80,8 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
 2. **Audio**: once the problem is described, reproduce it and compare with `floppy.sh`.
    1.4's `_delay1` makes the sound routine's DMA wait (`$5c58a`) 211 lines long, two thirds
    of a field: check what the original loop waited and what that costs in the frame.
-3. **Caches.** Run every setup with the instruction cache, then data caches (the icon's
-   tooltypes, no `resload_SetCPU`), and look for self-modifying code: scan for writes into
-   the code range and check them with a write watch.
+3. Done for flight: caches (above). Still to check with all caches: docking, combat,
+   explosions, the extro, saving and loading.
 4. **Fast RAM.** Find what DMA reads (traces' DMA records over the title, cockpit, flight,
    explosions and messages); the rest of the program can move. Its absolute-short
    variables stay at `$1000`-`$7fff`. With no relocation table on disk, start with the hot
@@ -75,8 +89,9 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    jumps, then build a relocation table for the whole program from a scan for absolute
    longs into `$766e`-`$5ee6e`, checked by running with the Chip copy filled with a trap
    pattern.
-5. **Performance**: start the clear before the transform and the object handlers (no chip
-   writes) and wait just before drawing, then re-profile on the 68020 and 68030.
+5. **Performance**: take the clear off the path after the vertical blank (a background
+   clear into a third buffer, or clearing only what was drawn), then re-profile on the
+   68020 and 68030. That is the precondition for step 6.
 6. **Interpolated frames at 50 Hz** on top of the 25 Hz tick: a render-only pass between
    ticks with the camera matrix and object positions interpolated, which needs the frame
    split into simulation and presentation (the list above) and every frame-counted effect
