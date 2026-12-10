@@ -285,7 +285,213 @@ _plfast		PL_START
 		PL_PS	$5c958-$ab2,_snd3b
 		PL_PSS	$4f02a-$ab2,_seqd,4	;the docking and game over sequences draw
 		PL_PS	$4eefe-$ab2,_seqg	;their own frames
+		PL_PS	$4ec10-$ab2,_vwait	;the ship title and GAME CONTROL: a frame
+		PL_PS	$49108-$ab2,_vwait	;a field (not paced to 25)
+		PL_PS	$4ec16-$ab2,_ttclr	;the ship title: its stars erased, not
+		PL_PS	$4ec28-$ab2,_ttdraw	;the whole picture copied; their steps
+		PL_PSS	$4ec46-$ab2,_ttstep,2	;by the fields gone by
+		PL_PSS	$4910e-$ab2,_gcclr,10	;GAME CONTROL: the pointer's rows copied
+		PL_PSS	$4911e-$ab2,_gcdraw,10	;back, not the whole picture
 		PL_END
+
+; The ship title ($4eb88, program offset $47fcc) and GAME CONTROL ($49108) copy their whole
+; picture ($6e7ae, 32000 bytes) into the back buffer every frame ($443b2) and draw a little
+; on it: the title its stars (single pixels where the picture is black, $476c2), GAME
+; CONTROL the pointer (a 19-row bob, $493e8). The blitter takes about a field for the copy,
+; so they ran at 25 frames a second. With ExpMem each of the two screens keeps what it drew
+; and puts back only that from the picture (a buffer's first frame, or after more than 4
+; fields without one, copies it all). The title's stars step 10 a field, not 20 a frame.
+TLIST		= CODEOFF+$3600			;per screen: the count, then x and y
+TMAX		= 120
+
+_bufidx		moveq	#0,d0			;d0 0 or 1: the back buffer; mi neither
+		cmp.l	#$5edae,($100c).w
+		beq	.x
+		moveq	#1,d0
+		cmp.l	#$66aae,($100c).w
+		beq	.x
+		moveq	#-1,d0
+.x		tst.w	d0
+		rts
+
+; d0 the buffer, a0 its screen's last frame field and valid bits: ne when the buffer
+; holds the picture and what its list says, eq when it is to be copied whole (and is valid
+; from then on); the bits cleared after a gap
+_bufok		move.l	d1,-(a7)
+		move.l	($101c).w,d1
+		sub.l	(a0),d1
+		add.l	d1,(a0)
+		cmp.l	#4,d1
+		bls	.1
+		clr.w	(4,a0)
+.1		movem.l	(a7)+,d1		;(flags not changed)
+		bset	d0,(5,a0)		;eq: it was clear
+		rts
+
+_ttclr		move.l	_expmem(pc),d0
+		beq	.full
+		movem.l	d0-d3/a0-a4,-(a7)
+		bsr	_bufidx
+		bmi	.f
+		lea	_tlast(pc),a0
+		bsr	_bufok
+		beq	.f			;not valid: copy it all
+		move.l	_expmem(pc),a0
+		add.l	#TLIST,a0
+		tst.w	d0
+		beq	.b0
+		lea	(TMAX*4+2,a0),a0
+.b0		move.l	($100c).w,a1
+		lea	$6e7ae,a2
+		move.w	(a0)+,d3
+		subq.w	#1,d3
+		bmi	.done
+.l		move.w	(a0)+,d0
+		move.w	(a0)+,d1
+		lsr.w	#3,d0
+		and.w	#-2,d0
+		move.w	d1,d2
+		lsl.w	#5,d1
+		lsl.w	#3,d2
+		add.w	d2,d1
+		add.w	d1,d0			;the star's word
+		lea	(a2,d0.w),a3
+		lea	(a1,d0.w),a4
+		move.w	(a3),(a4)
+		move.w	(8000,a3),(8000,a4)
+		move.w	(16000,a3),(16000,a4)
+		move.w	(24000,a3),(24000,a4)
+		dbf	d3,.l
+.done		movem.l	(a7)+,d0-d3/a0-a4
+		rts
+.f		movem.l	(a7)+,d0-d3/a0-a4
+.full		jmp	$443b2
+
+_ttdraw		jsr	$476c2
+		move.l	_expmem(pc),d0
+		beq	.x
+		movem.l	d0-d4/a0-a3,-(a7)
+		bsr	_bufidx
+		bmi	.out
+		move.l	_expmem(pc),a0
+		add.l	#TLIST,a0
+		tst.w	d0
+		beq	.b0
+		lea	(TMAX*4+2,a0),a0
+.b0		move.l	a0,a1
+		clr.w	(a0)+
+		move.w	($11aa).w,d1
+		cmp.w	#TMAX,d1
+		bls	.n
+		lea	_tvalid(pc),a2		;too many to keep: copy it all next time
+		move.w	(a2),d2
+		bclr	d0,d2
+		move.w	d2,(a2)
+		bra	.out
+.n		lea	$52ea,a2
+		lea	$5542,a3
+		moveq	#0,d4
+		subq.w	#1,d1
+		bmi	.out
+.l		move.w	(a2)+,d2
+		move.w	(a3)+,d3
+		cmp.w	#319,d2			;as $476c2: on the screen
+		bhi	.s
+		cmp.w	#199,d3
+		bhi	.s
+		move.w	d2,(a0)+
+		move.w	d3,(a0)+
+		addq.w	#1,d4
+.s		dbf	d1,.l
+		move.w	d4,(a1)
+.out		movem.l	(a7)+,d0-d4/a0-a3
+.x		rts
+
+_ttstep		movem.l	d0/a0,-(a7)		;d1 += 10 a field gone by
+		lea	_tstep(pc),a0
+		move.l	($101c).w,d0
+		sub.l	(a0),d0
+		add.l	d0,(a0)
+		cmp.l	#4,d0
+		bls	.1
+		moveq	#2,d0
+.1		add.w	d0,d0
+		add.w	d0,d1
+		lsl.w	#2,d0
+		add.w	d0,d1
+		movem.l	(a7)+,d0/a0
+		cmp.w	#3500,d1
+		rts
+
+GROWS0		= 10				;the pointer's rows: y-10 to y+12
+GROWS1		= 12
+_gcclr		move.l	_expmem(pc),d0
+		beq	.full
+		movem.l	d0-d2/a0-a2,-(a7)
+		bsr	_bufidx
+		bmi	.f
+		lea	_glast(pc),a0
+		bsr	_bufok
+		beq	.f
+		add.w	d0,d0
+		lea	_gy(pc),a0
+		move.w	(a0,d0.w),d0		;y the pointer was drawn at
+		move.w	d0,d1
+		sub.w	#GROWS0,d0
+		bpl	.1
+		moveq	#0,d0
+.1		add.w	#GROWS1,d1
+		cmp.w	#200,d1
+		bls	.2
+		move.w	#200,d1
+.2		sub.w	d0,d1			;rows
+		move.w	d0,d2
+		lsl.w	#5,d0
+		lsl.w	#3,d2
+		add.w	d2,d0			;y0 * 40
+		move.l	($100c).w,a1
+		lea	$6e7ae,a0
+		add.w	d0,a0
+		add.w	d0,a1
+		move.w	d1,d0
+		lsl.w	#3,d1
+		add.w	d0,d0
+		add.w	d0,d1			;rows * 10 longs
+		subq.w	#1,d1
+		bmi	.done
+.l		move.l	(a0),(a1)
+		move.l	(8000,a0),(8000,a1)
+		move.l	(16000,a0),(16000,a1)
+		move.l	(24000,a0),(24000,a1)
+		addq.l	#4,a0
+		addq.l	#4,a1
+		dbf	d1,.l
+.done		movem.l	(a7)+,d0-d2/a0-a2
+		rts
+.f		movem.l	(a7)+,d0-d2/a0-a2
+.full		jsr	$443b2
+		bra	_bwait
+
+_gcdraw		jsr	$493e8			;(waits for its blit)
+		movem.l	d0/a0,-(a7)
+		bsr	_bufidx
+		bmi	.x
+		add.w	d0,d0
+		lea	_gy(pc),a0
+		move.w	($1056).w,(a0,d0.w)
+.x		movem.l	(a7)+,d0/a0
+		rts
+
+_vwait		tst.w	($102e).w		;the last swap shown
+		bne	_vwait
+		rts
+
+_tstep		dc.l	0
+_tlast		dc.l	0			;$101c at the title's last frame
+_tvalid		dc.w	0			;its buffers' lists valid (bits 0, 1)
+_glast		dc.l	0			;the same for GAME CONTROL
+_gvalid		dc.w	0
+_gy		dc.w	0,0
 
 _bw		BLITWAIT
 		rts

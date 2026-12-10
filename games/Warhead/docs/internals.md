@@ -154,6 +154,15 @@ On a 68020 or better:
   `$65ca` and the orientations `$6b6e` (9 words) of the 38 objects, kept before each tick
   (`_snap`); an object that changed or moved more than 2048 units in the tick is drawn
   where it is. Without ExpMem the ticks draw (the drawn tick with catch-up).
+- **The ship title and GAME CONTROL at 50 frames a second** (with `CUSTOM1` and ExpMem).
+  Both copied their whole picture (`$6e7ae`, 32000 bytes, `$443b2`) into the back buffer
+  each frame, about a field of blitter time, to draw a little on it: the title its stars
+  (pixels where the picture is black, `$476c2`), GAME CONTROL the pointer (`$493e8`, 19
+  rows). Each buffer now keeps what was drawn into it (`TLIST` in ExpMem, `_gy`) and gets
+  only that back from the picture (`_ttclr`, `_gcclr`); its first frame, or one after more
+  than 4 fields, copies the whole picture. Their frame waits (`$4ec10`, `$49108`) wait a
+  field (`_vwait`), not the 25 Hz pace, and the title's stars step 10 a field gone by
+  (`_ttstep`), not 20 a frame.
 - **Polygons on the screen are not clipped** (with `CUSTOM1`). The clipper (`$465e6`,
   program offset `$3ef78`) clips against the four screen edges in four passes, each copying
   the corners that are inside, then fills (`$46458`) from the last copy. `_clip` fills a
