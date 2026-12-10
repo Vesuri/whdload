@@ -165,7 +165,15 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    with the blitter (or skipping planes a colour leaves zero after the clear) gains on the
    a1200 and 030, then move work that does not touch the screen before the frame wait so it
    overlaps the background clear. Docked view: the background copy holds it at 25.
-6. **Interpolated frames at 50 Hz** on top of the 25 Hz tick: a render-only pass between
+6. **Interpolated frames at 50 Hz**, under way. Done: the render pass (`_rbody`, not used
+   yet): it draws the frame from the game's state and leaves the state as it was (saved
+   ranges `RRANGES`, the channels' sound starts skipped outside interrupts). The `VERIFY`
+   build runs it from the drawn tick's state: pictures identical, and what it leaves changed
+   is the renderer's scratch the next frame rewrites first (vertex arrays, lists, visible
+   tables, edge table). The HUD flecks (`$44d8`, `$4730`, `$52ea`, `$5542`) move every frame and
+   are saved. Next: ticks undrawn, two render passes per tick (the halfway pose, then the
+   tick's), the positions (`$649a`, `$6532`, `$65ca`) and orientations (`$6b6e`, 18 bytes per
+   object) of the last two ticks kept. Originally: on top of the 25 Hz tick: a render-only pass between
    ticks with the camera matrix (`$1178`, copied from `$11d8` at `$4ad40`) and object
    positions interpolated, on by itself only while frames fit (the route's empty space:
    50.0 on the a1200, 030 and 040 at a one-field pace), back to the tick's frame otherwise.

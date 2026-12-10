@@ -257,13 +257,18 @@ def verify(server, g, rest):
         log = [read_long(g, t - 16 - 512 + 4 * i) for i in range(2 * nr)]
         sp, copy = read_long(g, t - 16 - 512 - 12), read_long(g, t - 16 - 512 - 8)
         pix = read_long(g, t - 16 - 512 - 16)
+        rpix, rdiffs, rnr = (read_long(g, t - 16 - 512 - 16 - o) for o in (4, 8, 12))
+        rlog = [read_long(g, t - 16 - 512 - 28 - 512 + 4 * i) for i in range(2 * min(rnr, 64))]
     finally:
         if was:
             g.cont()
     ranges = sorted(zip(log[::2], log[1::2]))
     return (f'comparisons {tests} with differences {bad} longs {diffs}, picture longs {pix} '
             f'different from the game\'s renderer (its code and clipping) (sp {sp:#x}, '
-            f'copy {copy:#x})\n' + ' '.join(f'{a:#x}-{b + 3:#x}' for a, b in ranges))
+            f'copy {copy:#x})\n' + ' '.join(f'{a:#x}-{b + 3:#x}' for a, b in ranges)
+            + f'\nrender pass: picture longs {rpix} different from the drawn frame, state longs '
+            f'{rdiffs} changed\n'
+            + ' '.join(f'{a:#x}-{b + 3:#x}' for a, b in sorted(zip(rlog[::2], rlog[1::2]))))
 
 
 # Object positions: longs per object index in three arrays (x, y, z); $11de the highest index,

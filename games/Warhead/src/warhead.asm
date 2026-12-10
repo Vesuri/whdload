@@ -275,6 +275,14 @@ _plfast		PL_START
 		PL_PSS	$46964-$ab2,_sk46964,2
 		PL_PS	$4ced8-$ab2,_sk4ced8
 		PL_PS	$465e6-$ab2,_clip	;a polygon on the screen: no clipping
+		PL_PS	$5c60a-$ab2,_snd0a	;a render pass starts no sound
+		PL_PS	$5c694-$ab2,_snd0b
+		PL_PS	$5c6f6-$ab2,_snd1a
+		PL_PS	$5c780-$ab2,_snd1b
+		PL_PS	$5c7e2-$ab2,_snd2a
+		PL_PS	$5c86c-$ab2,_snd2b
+		PL_PS	$5c8ce-$ab2,_snd3a
+		PL_PS	$5c958-$ab2,_snd3b
 		PL_PSS	$4f02a-$ab2,_seqd,4	;the docking and game over sequences draw
 		PL_PS	$4eefe-$ab2,_seqg	;their own frames
 		PL_END
@@ -395,6 +403,10 @@ _last		dc.l	0
 
 	CNOP	0,4
 	IFD	VERIFY
+_rlog		dcb.l	128,0			;render pass: ranges changed, their number,
+_rnr		dc.l	0			;longs changed, picture longs different
+_rdiffs		dc.l	0
+_rpix		dc.l	0
 _vpix		dc.l	0			;picture longs different with the game's clipping
 _vsp		dc.l	0			;the stack pointer, the state copy (checks)
 _va5		dc.l	0
@@ -715,7 +727,28 @@ _verify		movem.l	d0-a6,-(a7)
 		beq	.same
 		lea	_vbad(pc),a0
 		addq.l	#1,(a0)
-.same		move.l	a5,a1
+.same		move.l	a5,a1			;a render pass from the same state:
+		bsr	_vcopyin		;the drawn picture, the state unchanged
+		move.l	#$f0000,d0
+		bsr	_vscrin
+		movem.l	2(a7),d0-a6
+		bsr	_rbody
+		bsr	_bwait
+		bsr	_vregs
+		move.l	a5,a0
+		add.l	#$e8000,a0
+		move.l	($100c).w,a1
+		move.w	#32000/4-1,d0
+		moveq	#0,d1
+.rp		cmpm.l	(a0)+,(a1)+
+		beq	.rp1
+		addq.l	#1,d1
+.rp1		dbf	d0,.rp
+		lea	_rpix(pc),a0
+		add.l	d1,(a0)
+		move.l	a5,a1
+		bsr	_vcmp2
+		move.l	a5,a1
 		bsr	_vcopyin
 		move.w	(a7)+,d0
 		or.w	#$8000,d0
@@ -835,6 +868,52 @@ _vcopyin	movem.l	d0/a0-a1/a3,-(a7)
 		bra	.range
 .done		movem.l	(a7)+,d0/a0-a1/a3
 		rts
+; a1 saved state: log (_rlog) the longs a render pass left changed
+_vcmp2		lea	_vranges(pc),a3
+.range		move.l	(a3)+,d0
+		beq	.done
+		move.l	d0,a0
+		move.l	(a3)+,d0
+		sub.l	a0,d0
+		lsr.l	#2,d0
+		bra	.next
+.loop		cmpm.l	(a0)+,(a1)+
+		beq	.next
+		movem.l	d0-d2/a2,-(a7)
+		lea	_rdiffs(pc),a2
+		addq.l	#1,(a2)
+		move.l	a0,d1
+		subq.l	#4,d1
+		lea	_rlog(pc),a2
+		move.l	_rnr(pc),d0
+		bra	.find
+.try		cmp.l	(a2),d1
+		blo	.nx
+		move.l	4(a2),d2
+		cmp.l	d2,d1
+		bls	.in
+		addq.l	#4,d2
+		cmp.l	d2,d1
+		bne	.nx
+		move.l	d1,4(a2)
+		bra	.in
+.nx		addq.l	#8,a2
+.find		dbf	d0,.try
+		lea	_rnr(pc),a2
+		move.l	(a2),d0
+		cmp.l	#64,d0
+		bhs	.in
+		addq.l	#1,(a2)
+		lsl.l	#3,d0
+		lea	_rlog(pc),a2
+		move.l	d1,(a2,d0.l)
+		move.l	d1,4(a2,d0.l)
+.in		movem.l	(a7)+,d0-d2/a2
+.next		subq.l	#1,d0
+		bpl	.loop
+		bra	.range
+.done		rts
+
 _vranges	dcb.l	8,0
 _noclip		dc.b	0
 	EVEN
@@ -844,6 +923,123 @@ _vregs		move.l	_va5(pc),a5		;a5 the state, a6 the drawn result
 		rts
 _vcount		dc.l	0
 	ENDC
+
+; A render pass draws the frame from the game's state without changing it: it saves the
+; variables the frame's presentation and drawing write (found by scanning their code),
+; runs the presentation (the camera matrix $4ad40, stars $4ad70, target lock $593ca,
+; objects to camera space $47f56, the visible list $47ee6) and the drawing ($4c108-$4c152
+; without docking), with no sound started (_render; a sound the vertical blank starts still
+; plays), and restores them. The saves go to ExpMem after the renderer's code (RSAVE).
+RSAVE		= CODEOFF+$2000
+RRANGES		macro
+		dc.l	$104e,$1054,$105c,$1240	;not the mouse ($1054, $1056) and $1058,
+		dc.l	$74d0,$7514		;$105a: the vertical blank writes them
+		dc.l	$44d8,$453c,$4730,$4794	;the HUD flecks, which move per frame
+		dc.l	$52ea,$534c,$5542,$55a4
+		dc.l	$58e18,$58e24,$592d6,$592e2,$5a728,$5a738
+		dc.l	$5a8ec,$5a8ee		;the random numbers
+		dc.l	$5bb08,$5bb0a,$5bb3a,$5bb3c,0
+		endm
+_rranges	RRANGES
+
+_rbody		move.l	_expmem(pc),d0
+		beq	.none
+		movem.l	d0-a6,-(a7)
+		add.l	#RSAVE,d0
+		move.l	d0,a1
+		bsr	_rsave
+		lea	_render(pc),a0
+		st	(a0)
+		movem.l	(a7)+,d0-a6
+		tst.w	($74d2).w		;as the frame: nothing while $74d2
+		bne	.out
+		move.l	($11d8).w,a0
+		lea	$1178,a1
+		jsr	$4ad40
+		moveq	#0,d0
+		move.w	d0,($1166).w
+		move.w	d0,($1168).w
+		move.w	d0,($116a).w
+		move.w	d0,($116c).w
+		move.w	d0,($116e).w
+		move.w	d0,($1170).w
+		jsr	$4ad70
+		jsr	$593ca
+		jsr	$47f56
+		jsr	$47ee6
+		tst.w	($1206).w
+		beq	.f1
+		jsr	$4c166
+		bra	.f2
+.f1		jsr	$4ad5c
+		jsr	$4cec2
+.f2		jsr	$48142
+		jsr	$5923c
+		jsr	$4c23a
+		jsr	$4c7e6
+		jsr	$5939e
+		jsr	$4fe80
+.out		movem.l	d0-a6,-(a7)
+		lea	_render(pc),a0
+		sf	(a0)
+		move.l	_expmem(pc),d0
+		add.l	#RSAVE,d0
+		move.l	d0,a1
+		bsr	_rrest
+		movem.l	(a7)+,d0-a6
+.none		rts
+
+; a1 save area: the render pass's ranges out to it, or back
+_rsave		lea	_rranges(pc),a2
+.r		move.l	(a2)+,d0
+		beq	.d
+		move.l	d0,a0
+		move.l	(a2)+,d1
+		sub.l	a0,d1
+		lsr.l	#1,d1
+		subq.l	#1,d1
+.c		move.w	(a0)+,(a1)+
+		dbf	d1,.c
+		bra	.r
+.d		rts
+_rrest		lea	_rranges(pc),a2
+.r		move.l	(a2)+,d0
+		beq	.d
+		move.l	d0,a0
+		move.l	(a2)+,d1
+		sub.l	a0,d1
+		lsr.l	#1,d1
+		subq.l	#1,d1
+.c		move.w	(a1)+,(a0)+
+		dbf	d1,.c
+		bra	.r
+.d		rts
+
+; the channels' sound starts ($5c60a, $5c694 channel 0 ... $5c8ce, $5c958 channel 3; each
+; begins tst.w of its channel's flag): skipped in a render pass but for the vertical blank's
+SNDST		macro
+\1		btst	#0,_render(pc)
+		beq	.play\@
+		move.l	d0,-(a7)
+		move.w	sr,d0
+		and.w	#$700,d0		;in an interrupt: play
+		movem.l	(a7)+,d0
+		bne	.play\@
+		addq.l	#4,a7
+		rts
+.play\@		tst.w	\2
+		rts
+		endm
+		SNDST	_snd0a,$5c56e
+		SNDST	_snd0b,$5c56e
+		SNDST	_snd1a,$5c570
+		SNDST	_snd1b,$5c570
+		SNDST	_snd2a,$5c572
+		SNDST	_snd2b,$5c572
+		SNDST	_snd3a,$5c574
+		SNDST	_snd3b,$5c574
+_render		dc.b	0
+	EVEN
 
 ; An undrawn tick after its frame wait ($4c108-$4c164 without the drawing): the stars, the
 ; objects and the weapons headup are pure drawing and left out; the rest runs with the
