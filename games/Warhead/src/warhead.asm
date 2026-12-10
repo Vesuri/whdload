@@ -306,6 +306,29 @@ _pace		move.w	d0,-(a7)
 		bne	.vbl
 		move.w	(a7)+,d0
 
+	IFD	PACEW
+; Test build (VASM_EXTRA=-DPACEW): one field per frame while the weapons headup is on
+; (W, $11d0), two otherwise, so a route flies at the game's speed and times at one field.
+_pacewait	movem.l	d0-d2/a0,-(a7)
+		moveq	#2,d2
+		tst.w	($11d0).w
+		beq	.p2
+		moveq	#1,d2
+.p2		move.l	_last(pc),d1
+.wait		move.l	($101c).w,d0
+		sub.l	d1,d0
+		cmp.l	d2,d0
+		blo	.wait
+		add.l	d2,d1
+		addq.l	#1,d2
+		cmp.l	d2,d0
+		bls	.set
+		move.l	($101c).w,d1
+.set		lea	_last(pc),a0
+		move.l	d1,(a0)
+		movem.l	(a7)+,d0-d2/a0
+		rts
+	ELSE
 _pacewait	movem.l	d0-d1/a0,-(a7)
 		move.l	_last(pc),d1
 .wait		move.l	($101c).w,d0
@@ -320,6 +343,7 @@ _pacewait	movem.l	d0-d1/a0,-(a7)
 		move.l	d1,(a0)
 		movem.l	(a7)+,d0-d1/a0
 		rts
+	ENDC
 
 _last		dc.l	0
 

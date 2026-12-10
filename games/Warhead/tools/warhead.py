@@ -3,10 +3,11 @@
     python3 tools/warhead.py serve                      boot (run options from the environment)
     python3 tools/warhead.py key return [esc m f ...]   tap keys in turn, the CPU stopped meanwhile
     python3 tools/warhead.py mouse DX DY                move the mouse in steps of at most 32
-    python3 tools/warhead.py click [right]              tap a mouse button
+    python3 tools/warhead.py click [right] [FIELDS]     tap a mouse button, or hold it FIELDS
     python3 tools/warhead.py fields N                   run N fields and stay stopped
     python3 tools/warhead.py fps [N]                    frames per second over N fields (250)
     python3 tools/warhead.py route [SHOT|PREFIX-]       from boot into space, rotating
+    python3 tools/warhead.py station [SHOT|PREFIX-]     from boot to the station close up
     python3 tools/warhead.py loops [N]                  game-loop passes and frames in N traced fields
     python3 tools/warhead.py waits [N]                  per call site of the frame wait: calls, fields per call
 
@@ -84,9 +85,11 @@ def mouse(g, args):
 
 @_input
 def click(g, args):
-    ev = 'JOY1_2ND_BUTTON' if args and args[0] == 'right' else 'JOY1_FIRE_BUTTON'
+    """click [right] [FIELDS]: press a button, held for FIELDS (default HOLD)."""
+    ev = 'JOY1_2ND_BUTTON' if 'right' in args else 'JOY1_FIRE_BUTTON'
+    held = [int(a) for a in args if a.isdigit()]
     g.cmd(f'monitor input {ev} 1')
-    _fields(g, HOLD)
+    _fields(g, held[0] if held else HOLD)
     g.cmd(f'monitor input {ev} 0')
     _fields(g, GAP)
 
@@ -197,11 +200,24 @@ ROUTE = [
 ]
 
 
-def route(server, g, rest):
+# The route to the station close up, the heaviest flight view seen: after the launch, autopilot
+# 5 stops the ship facing the station (object 1); station() then clicks thrust (each click a
+# step, 64 units on the A1200 and 130 on the 68040: steps are per frame) until the station is
+# within NEAR units and stops again with 5.
+STATION = ROUTE[:6] + [
+    ('key', 'm', 100), ('key', 'm', 100), ('key', 'f', 100),
+    ('key', 'l', 240),           # launched: out in space
+    ('key', '5', 100),           # stop, facing the station
+    ('key', 'm', 100), ('key', 'f', 100),
+]
+NEAR = 500
+
+
+def route(server, g, rest, steps=ROUTE):
     """Boot to rotating in space; with a prefix, a screenshot after each step's fields."""
     g.stop()
     _checked(g)
-    for i, (op, arg, n) in enumerate(ROUTE):
+    for i, (op, arg, n) in enumerate(steps):
         if op == 'key':
             key.__wrapped__(g, [arg])
         elif op == 'mouse':
@@ -216,9 +232,67 @@ def route(server, g, rest):
     return 'stopped in space'
 
 
+# Object positions: longs per object index in three arrays (x, y, z); $11de the highest index,
+# $11dc the player's.
+POS_X, POS_Y, POS_Z, LAST_OBJ, PLAYER = 0x649a, 0x6532, 0x65ca, 0x11de, 0x11dc
+
+
+def read_words(g, addr, n):
+    out = g.cmd(f'x/{n}hx {addr:#x}')
+    return [int(w, 16) for line in out.splitlines() for w in line.split(':')[1].split()]
+
+
+def positions(g):
+    last, player = read_words(g, LAST_OBJ, 1)[0], read_words(g, PLAYER, 1)[0]
+    def longs(a):
+        out = g.cmd(f'x/{last + 1}wx {a:#x}')
+        v = [int(w, 16) for line in out.splitlines() for w in line.split(':')[1].split()]
+        return [x - (1 << 32) if x & 0x80000000 else x for x in v]
+    return player, list(zip(longs(POS_X), longs(POS_Y), longs(POS_Z)))
+
+
+def dist(server, g, rest):
+    """Each object's offset from the player and its distance."""
+    was = g.running
+    g.stop()
+    try:
+        player, pos = positions(g)
+    finally:
+        if was:
+            g.cont()
+    px, py, pz = pos[player]
+    rows = []
+    for i, (x, y, z) in enumerate(pos):
+        d = ((x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2) ** 0.5
+        rows.append(f'{i:2d} {x - px:9d} {y - py:9d} {z - pz:9d} {d:10.0f}' + (' player' if i == player else ''))
+    return '\n'.join(rows)
+
+
+def station(server, g, rest):
+    """Boot to the station close up; screenshots as with route."""
+    route(server, g, rest if rest.endswith('-') else '', STATION)
+    clicks = 0
+    for n in range(600):         # a click every 30 fields, the distance every 5
+        player, pos = positions(g)
+        d = sum((a - b) ** 2 for a, b in zip(pos[1], pos[player])) ** 0.5
+        if d < NEAR:
+            break
+        if n % 6 == 0:
+            click.__wrapped__(g, [])
+            clicks += 1
+        _fields(g, 5)
+    else:
+        raise RuntimeError(f'the station is still {d:.0f} away')
+    key.__wrapped__(g, ['5'])
+    _fields(g, 100)
+    if rest and not rest.endswith('-'):
+        server.handle(g, f'shot {rest}')
+    return f'stopped by the station: {clicks} clicks, {d:.0f} away'
+
+
 server = game_server('warhead', commands={'key': key, 'mouse': mouse, 'click': click,
                                           'fields': fields, 'fps': fps,
-                                          'route': route, 'loops': loops,
+                                          'route': route, 'station': station, 'dist': dist, 'loops': loops,
                                           'waits': waits})
 if __name__ == '__main__':
     server.main(sys.argv[1:])

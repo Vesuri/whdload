@@ -64,6 +64,36 @@ combat, explosions, docking, a busy scene's frame rate. Raising Chip RAM to `$88
 a separate third screen was tried first and dropped: a 512 KB Chip RAM A500 can no longer
 start it (WHDLoad: "you need chipmem up to $88000").
 
+**The station close up** is the heaviest flight view found so far (10.12.26). `tools/bench.sh`
+with `ROUTE=station` launches, stops facing the station with autopilot 5, clicks thrust until
+it is within 500 units (object 1, read from the position arrays; a click is a step whose
+length depends on the frame rate) and stops again. `KEYS=w` with the `PACEW` test build
+(`VASM_EXTRA=-DPACEW`: one field per frame while the weapons headup is on, two otherwise)
+lets the approach run at the game's speed and times at one field per frame. Frames per
+second over 250 fields, the station rotating through the view:
+
+| Setup | fps |
+|---|---|
+| a500, release build, no options (the original loop) | 7.6 |
+| a1200 `CUSTOM1=1` | 12.2 |
+| a1200 `DCACHE CUSTOM1=1` | 20.8 |
+| a1200-030 `CUSTOM1=1` | 15.4 |
+| a1200-030 `DCACHE CUSTOM1=1` | 24.0, 27.2 |
+| a1200-040 `DCACHE CUSTOM1=1` | 31.8 |
+
+So there no setup but the 040 holds the 25 Hz tick, and with one tick per frame the game
+slows down with the frame rate. WHDLoad leaves the caches off without an option on a machine
+without an MMU (the A1200's 68020); `DCACHE` turns both on. The a1200 profile with
+`DCACHE` (`tmp/profiles/stn20c.pkl.gz`, 50 fields): 56% the object renderer (`$48142` →
+`$473e0` → `$47838`: `$47af4` 42% with the polygon clipper `$465e6` and the span fill
+`$46458`, which writes every word of a span into all four planes with the CPU; `$47494`
+8%; rotation `$47172` 4%), 13% `_wait3` waiting for the background clear (here the work
+before the frame's wait is shorter than the clear), 8.6% bobs (`$58d10`), 8.3% stars
+(`$4ad70`), 7.3% `$5939e` (bobs). The docked view is its own loop (`$4acf6`): it copies the
+32000-byte background (`$6e7ae`) into the back buffer after the vertical blank and waits for
+the copy (47% of the time), 25 frames per second at any pace on the a1200. The 030 and 040
+traces hold no instructions, so profiles come from the a1200.
+
 **Frames per call site on the A500** (`waits`): the menu and the docked cockpit 2 fields,
 launch and flight 2.4 to 2.9. The pilot's notes and the ship title are boot-program code
 and do not use the scene frame wait. The message view is a separate modal loop: the game
@@ -96,23 +126,29 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    original loop waited and what that costs in the frame.
 3. Done for flight: caches (above). Still to check with all caches: docking, combat,
    explosions, the extro, saving and loading.
-4. **Performance**: done for flight's forward view, three screens (above). The other
-   scene loops (the tactical scene `$4c46e`, docked scenes) still clear or copy after the
-   wait; check a busy scene (combat, the station close by) at a one-field pace on the
-   a1200 before deciding whether they need the same.
-5. **Interpolated frames at 50 Hz** on top of the 25 Hz tick, next: a render-only pass
-   between ticks with the camera matrix (`$1178`, copied from `$11d8` at `$4ad40`) and
-   object positions interpolated. The frame has to be split into simulation (object
-   handlers `$47e8c`, `$593ca`, `$47f56`, `$47ee6`, before the wait) and presentation
-   (after it), and every frame-counted effect moved to the tick. With three screens the
-   a1200, 030 and 040 have the time for 50 frames in the route's flight view.
-6. **Fast RAM.** Lower priority now that the clear is off the frame path: measure what a
-   busy scene loses on the a1200 to Chip RAM first. Find what DMA reads (traces' DMA
-   records over the title, cockpit, flight, explosions and messages); the rest of the
-   program can move. Its absolute-short variables stay at `$1000`-`$7fff`. With no
-   relocation table on disk, start with the hot pure-CPU routines (rotate `$47172`,
-   project `$47204`, the drawing helpers) copied to ExpMem with entry jumps, then a
-   relocation table for the whole program from a scan for absolute longs into
-   `$766e`-`$5ee6e`, checked by running with the Chip copy filled with a trap pattern.
-7. **Release** Warhead Enhanced 2.0b: ReadMe lines, `CUSTOM1=1` and the cache tooltype in
+4. **A fixed 25 Hz tick that holds when frames are slow**, next. Close to the station only
+   the 040 draws 25 frames a second, and with a tick per frame the game slows down with
+   it. On 68020+ with `CUSTOM1`, when a frame overruns, run the ticks due without drawing:
+   split the frame `$4c0be` into simulation (before the frame wait, plus the loop's
+   keyboard `$484ec`/`$4851e` and `$5a9b8`) and presentation, and find the simulation the
+   drawing part holds (counters, sound, collision; diff per-tick state against the
+   original's at 25 Hz). Check with the station route that game time per field matches the
+   original's at its full 25 Hz.
+5. **Renderer speed.** The span fill (`$46458`) writes all four planes of every span word
+   with the CPU; the clipper and edge set-up divide per edge. Measure first whether filling
+   with the blitter (or skipping planes a colour leaves zero after the clear) gains on the
+   a1200 and 030, then move work that does not touch the screen before the frame wait so it
+   overlaps the background clear. Docked view: the background copy holds it at 25.
+6. **Interpolated frames at 50 Hz** on top of the 25 Hz tick: a render-only pass between
+   ticks with the camera matrix (`$1178`, copied from `$11d8` at `$4ad40`) and object
+   positions interpolated, on by itself only while frames fit (the route's empty space:
+   50.0 on the a1200, 030 and 040 at a one-field pace), back to the tick's frame otherwise.
+7. **Fast RAM.** Find what DMA reads (traces' DMA records over the title, cockpit, flight,
+   explosions and messages); the rest of the program can move. Its absolute-short variables
+   stay at `$1000`-`$7fff`. With no relocation table on disk, start with the hot pure-CPU
+   routines (rotate `$47172`, project `$47204`, the clipper and edge set-up) copied to
+   ExpMem with entry jumps, then a relocation table for the whole program from a scan for
+   absolute longs into `$766e`-`$5ee6e`, checked by running with the Chip copy filled with
+   a trap pattern. Measure on the a1200-030 and 040 (the a1200 setup has no Fast RAM).
+8. **Release** Warhead Enhanced 2.0b: ReadMe lines, `CUSTOM1=1` and the cache tooltype in
    the icon, the full matrix once.

@@ -65,6 +65,10 @@ level-3 handler). On the 68000 to 68030, `loops N` counts game-loop passes in a 
 `tools/floppy.sh` boots `Disk.1` without WHDLoad on an A500 with Kickstart 1.3, the
 reference for what the slave changes; `tools/floppy.py` serves it with the same commands.
 
+`station` boots to the station close up, the heaviest flight view found (the station route
+in [open-work.md](open-work.md#measured)); `dist` lists each object's offset from the player.
+`tools/bench.sh` takes `ROUTE=station`, `KEYS=...` (tapped before timing) and `PROFILE=FILE`.
+
 Keys go out with gaps of a few fields. The screens advance at different speeds on
 different machines, so check with a `shot` before relying on a step.
 
