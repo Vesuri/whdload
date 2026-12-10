@@ -74,7 +74,11 @@ CHIPMEMSIZE	= $100000
 FASTMEMSIZE	= $0000
 	ELSE
 CHIPMEMSIZE	= $80000
+	IFD	ENHANCED
+FASTMEMSIZE	= $68000		; +96 KB: the in-between frames' buffers (blend.s)
+	ELSE
 FASTMEMSIZE	= $50000
+	ENDC
 	ENDC
 	
 ; protection removal: offset  1ce70 : 13fc00ff -> 13fc0001
@@ -313,6 +317,7 @@ _patchexe
 	move.l	_seglist(pc),a1
 	lea	pl_enhanced(pc),a0
 	jsr	resload_PatchSeg(a2)
+	bsr	bl_init			; the frames between steps (blend.s), if memory allows
 .noenh
 	ENDC
 	rts
@@ -463,21 +468,42 @@ pl_enhanced
 tick_clock
 	move.l	_ingamevaraddr(pc),a0
 	tst.b	(a0)
-	beq.b	speed_regulation
+	bne.b	.flying
+	lea	bl_valid(pc),a0		; no blending across menus
+	clr.b	(a0)
+	lea	st_active(pc),a0	; the game redraws its panel
+	clr.w	(a0)
+	bra	speed_regulation
+.flying	bsr	now_rel			; the exact frame's drawing time, from the hook
+	sub.l	t_hook(pc),d0
+	lea	cost_e(pc),a0
+	move.l	d0,(a0)
 	lea	vbl_counter(pc),a0
 	lea	tick_next(pc),a1
 	move.w	(a0),d0
 	sub.w	(a1),d0
+	lea	tick_late(pc),a2	; past its field already
+	tst.w	d0
+	sgt	(a2)
 	cmp.w	#2*TICK_FIELDS,d0
 	bgt.b	.rebase
 	cmp.w	#-TICK_FIELDS,d0
 	bge.b	.wait
 .rebase	move.w	(a0),(a1)
+	lea	bl_valid(pc),a2
+	clr.b	(a2)
 .wait	move.w	(a0),d0
 	sub.w	(a1),d0
 	bmi.b	.wait
+	move.w	(a0),d0			; and after the field of the last publication
+	cmp.w	pub_field(pc),d0
+	beq.b	.wait
+	lea	tick_last(pc),a2
+	move.w	(a1),(a2)
 	addq.w	#TICK_FIELDS,(a1)
-	bsr.b	wait_bovp
+	bsr	wait_bovp
+	lea	pub_field(pc),a2
+	move.w	vbl_counter(pc),(a2)
 	rts
 
 ; replaces move.l #800000,d0 before divu.w d1,d0; d1 = ms for the last 8 frames
@@ -490,6 +516,8 @@ fps_guard
 
 tick_next
 	dc.w	0
+
+	INCLUDE	blend.s
 	ENDC
 
 wait_bovp
@@ -551,6 +579,9 @@ vbl_hook
 	move.l	a0,-(a7)
     lea vbl_counter(pc),a0
     addq.w  #1,(a0)
+	IFD	ENHANCED
+	bsr	shown_count
+	ENDC
 	move.l	(a7)+,a0
 vbl_hook_no_regulation
 	bsr		_joystick

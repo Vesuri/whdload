@@ -86,6 +86,9 @@ so state and timing compare between machines at equal frame counters.
 | `tools/globals.py who ROOTS OFF... \| coupled SIM DRAW` | readers and writers of globals in the decompiled C; the draw-to-simulation couplings |
 | `tools/callgraph.py [OFF...]` | for each call of a routine (default the frame `$1124`): its static subtree's size, whether it reaches the drawing primitives, the globals it writes. Blind to `jsr (an)` |
 | `tools/fieldrate.sh INSTANCE SETUP BUILD 'WHD_ARGS' ['EXTRA_ARGS']` | the fields-per-frame sweep below in one boot: each scene's average and the run's |
+| `tools/shown.sh INSTANCE SETUP BUILD 'WHD_ARGS' 'EXTRA_ARGS' FRAME...` | pictures shown in 200 fields from each frame counter (`f18.py shown`; the enhanced build counts copper list changes in the VBL) |
+| `f18.py swaps N DIR` | each publication (the in-between frames too) as a PNG with its field, frame counter and buffer: for looking at the in-between frames |
+| `f18.py blenddiff N` | the `bldiff` build: which hunks an in-between frame changes, before its restore |
 
 The measurements in [internals.md](internals.md): the fields-per-frame sweep
 (`tools/fieldrate.sh`) is `toframe N` then `frames 1` at N = `$10`, `$40`, `$80` ... `$280` on each machine; the
@@ -100,6 +103,18 @@ development: `CUSTOM1=1` on a 68020 or better applies `pl_enhanced` (internals.m
 ```sh
 tools/fieldrate.sh e1 a1200-040 enhanced 'CUSTOM1=1 CACHE DCACHE'   # fields per frame per scene
 WHD='CUSTOM1=1 CACHE' tools/demo_states.sh e1 enhanced                # then statecmp.py as below
+```
+
+`noblend` (`-DENHANCED -DNOBLEND`) is the enhanced build that never draws in-between
+frames, with the same allocations, so the state check of step 4 compares like with like:
+`demo_states.sh` of `enhanced` and `noblend`, then `statecmp.py`. `bldiff` (`-DBLDIFF`)
+leaves `bl_frame` and `bl_restore`'s addresses for `f18.py blenddiff`. The in-between
+frames only run where a frame fits in a field, so look at them on the 040 with the instant
+blitter:
+
+```sh
+tools/shown.sh e1 a1200-040 enhanced 'CUSTOM1=1 CACHE DCACHE' \
+  '--uae_immediate_blits=true --uae_waiting_blits=disabled' 120 1e0 260
 ```
 
 `make build BUILD=nolimit` (game.conf `DEFINES_nolimit`, `-DNOLIMIT` in the source) is a

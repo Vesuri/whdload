@@ -1,0 +1,811 @@
+; Enhanced framerate, step 4: two frames between the simulation steps (docs/open-work.md).
+;
+; The step's frame $1124 runs its simulation, then at $1192 (the jsr to $f770 that
+; starts the drawing) bl_hook draws up to two in-between frames before the exact
+; drawing runs on. Each in-between frame:
+;   - writes the objects' poses (position, angles, matrix) and the outside camera
+;     blended k/3 of the way from the last step's to this step's (k = 1, 2), and runs
+;     the view's matrix code and the camera position on them ($22074 or $22188, $f45e);
+;   - draws the 3D view's calls ($f770 to $fbcc, the outside view's speed and altitude
+;     text, $1fc58, $1fab6), not the instruments: the first frame borrows the panel rows
+;     from the buffer on screen (the step's exact frame) and stashes its own, put back
+;     before the exact frame draws there;
+;   - restores hunks 71 and 72, except what the VBL server and the swap write;
+;   - is shown at the field TICK_FIELDS after the last step's plus k.
+; So the exact frame of every step draws on the state the original's does, and the
+; picture lags the simulation by one step. Two frames or none: the exact frames then
+; alternate buffers as the original's do. They are left out when they would not fit
+; before their fields (measured), at camera cuts, view changes, the camera's tile
+; change, terrain reloads and pause.
+
+	machine	mc68020		; runs on a 68020 or better only
+
+H71		= $3a6e8		; PatchSeg offset of hunk 71 (the globals)
+NOBJ		= 17			; object table records ($3b23c, 512 bytes each)
+PANEL_Y		= 145			; the panel's rows: the 3D view ends at row 144
+PLANE_BYTES	= 40*200
+PANEL_OFF	= PANEL_Y*40
+PANEL_LEN	= (200-PANEL_Y)*40
+FIELD_LINES	= 313
+SWAP_LINE	= 240			; about where WaitBOVP returns in a field
+HOLD_MIN	= 64			; steps without in-between frames after a miss,
+HOLD_MAX	= 1024			; doubling after each miss in a row
+
+; snapshot record per object
+SR_TYPE		= 0			; +$62
+SR_TX		= 2			; +$06
+SR_TZ		= 4			; +$0a
+SR_POS		= 8			; +$14, +$18, +$1c
+SR_ANG		= 20			; +$66, +$68, +$6a
+SR_MAT		= 26			; +$94, 9 words
+SR_SIZE		= 44
+; camera after the records
+SC_KEY		= 0			; 12 bytes, a difference means no blending
+SC_POS		= 12			; $3acea-$3acfe: the outside camera, 6 longs
+SC_ANG		= 36			; $3ab4c, $3ab4e
+SC_SIZE		= 40
+SNAP_SIZE	= NOBJ*SR_SIZE+SC_SIZE
+
+; --- set up: resolve the addresses, allocate the buffers (from _patchexe) ---
+; < a1 = pl_enhanced was applied; d0-d1/a0-a1 trashed
+bl_init
+	movem.l	d2-d3/a2-a3/a6,-(a7)
+	lea	bl_addrs(pc),a2
+	lea	bl_addrs_end(pc),a3
+.res	move.l	(a2),d0
+	bsr	seg_off
+	tst.l	d0
+	beq	.fail
+	move.l	d0,(a2)+
+	cmp.l	a3,a2
+	bne.b	.res
+	; hunk sizes
+	move.l	a_h71(pc),a0
+	move.l	-8(a0),d0		; segment's alloc size (data at seg+4)
+	subq.l	#8,d0
+	lea	h71_len(pc),a1
+	move.l	d0,(a1)
+	move.l	a_h73(pc),a0
+	move.l	-8(a0),d0
+	subq.l	#8,d0
+	lea	h73_len(pc),a1
+	move.l	d0,(a1)
+	move.l	a_h72(pc),a0
+	move.l	-8(a0),d0
+	subq.l	#8,d0
+	lea	h72_len(pc),a1
+	move.l	d0,(a1)
+	; one block: saved state, panel stash, two snapshots
+	add.l	h71_len(pc),d0
+	add.l	h73_len(pc),d0
+	add.l	#8*PANEL_LEN+2*SNAP_SIZE+16,d0
+	move.l	d0,d2
+	move.l	#MEMF_PUBLIC|MEMF_CLEAR,d1
+	move.l	4.w,a6
+	jsr	_LVOAllocMem(a6)
+	tst.l	d0
+	beq	.fail
+	addq.l	#3,d0
+	and.w	#-4,d0
+	lea	bl_save(pc),a0
+	move.l	d0,(a0)
+	add.l	h71_len(pc),d0
+	add.l	h72_len(pc),d0
+	add.l	h73_len(pc),d0
+	addq.l	#3,d0
+	and.w	#-4,d0
+	lea	bl_stash(pc),a0
+	move.l	d0,(a0)
+	add.l	#8*PANEL_LEN,d0
+	lea	bl_prev(pc),a0
+	move.l	d0,(a0)
+	add.l	#SNAP_SIZE,d0
+	lea	bl_cur(pc),a0
+	move.l	d0,(a0)
+	IFD	BLDIFF
+	move.l	a_h62(pc),a0		; where a debugger breaks: a blend frame's start and end
+	lea	bl_frame(pc),a1
+	move.l	a1,24(a0)
+	lea	bl_restore(pc),a1
+	move.l	a1,28(a0)
+	ENDC
+	move.l	a_h62(pc),a0		; development: the tools find the counters here
+	lea	shown(pc),a1
+	move.l	a1,24(a0)
+	; the hook
+	move.l	_seglist(pc),a1
+	lea	pl_blend(pc),a0
+	move.l	_resload(pc),a2
+	jsr	resload_PatchSeg(a2)
+.fail	movem.l	(a7)+,d2-d3/a2-a3/a6
+	rts
+
+pl_blend
+	PL_START
+	PL_PS	$01192,bl_hook		; jsr $f770, the drawing's first call
+	PL_END
+
+; < d0 = PatchSeg offset  > d0 = address, 0 past the end
+seg_off
+	movem.l	d1/a0,-(a7)
+	move.l	_seglist(pc),d1
+.next	lsl.l	#2,d1
+	move.l	d1,a0
+	move.l	-4(a0),d1
+	subq.l	#8,d1			; data bytes
+	cmp.l	d1,d0
+	blo.b	.in
+	sub.l	d1,d0
+	move.l	(a0),d1
+	bne.b	.next
+	moveq	#0,d0
+	bra.b	.out
+.in	add.l	a0,d0
+	addq.l	#4,d0
+.out	movem.l	(a7)+,d1/a0
+	rts
+
+; --- the hook at $1192, in the step's frame after its simulation ---
+bl_hook
+	movem.l	d0-d7/a0-a6,-(a7)
+	bsr	bl_run
+	movem.l	(a7)+,d0-d7/a0-a6
+	move.l	a_f770(pc),-(a7)	; on to $f770, which returns to $1198
+	rts
+
+bl_run
+	move.l	a_h71(pc),a5
+	move.l	bl_cur(pc),a1
+	bsr	bl_snap
+	lea	bl_valid(pc),a0
+	tst.b	(a0)
+	st	(a0)
+	beq	.none
+	IFD	NOBLEND
+	bra	.none			; check build: the allocations, no blending
+	ENDC
+	tst.b	$3a866-H71(a5)		; paused
+	bne	.none
+	tst.b	$3a910-H71(a5)		; terrain reload pending
+	bne	.none
+	move.l	bl_prev(pc),a0
+	move.l	bl_cur(pc),a1
+	lea	NOBJ*SR_SIZE+SC_KEY(a0),a0
+	lea	NOBJ*SR_SIZE+SC_KEY(a1),a1
+	cmpm.l	(a0)+,(a1)+
+	bne	.none
+	cmpm.l	(a0)+,(a1)+
+	bne	.none
+	cmpm.l	(a0)+,(a1)+
+	bne	.none
+	; the last step's in-between frames made its swap late: back off
+	lea	bl_drew(pc),a0
+	tst.b	(a0)
+	sf	(a0)
+	beq.b	.held
+	tst.b	tick_late-bl_drew(a0)
+	bne.b	.fail
+	lea	backoff(pc),a0		; on time: a miss later holds briefly again
+	move.w	#HOLD_MIN,(a0)
+.held	lea	hold(pc),a0		; holding off after a miss
+	tst.w	(a0)
+	beq.b	.fit
+	subq.w	#1,(a0)
+	bra	.none
+.fit	; fits? rel + cost_b <= field 1's swap, rel + 2 cost_b + cost_e <= field 3's;
+	; an in-between frame not measured yet is taken to cost the exact frame
+	move.l	cost_b(pc),d2
+	bne.b	.known
+	move.l	cost_e(pc),d2
+.known	bsr	now_rel
+	move.l	d0,d1
+	add.l	d2,d1
+	cmp.l	#FIELD_LINES+SWAP_LINE,d1
+	bgt.b	.fail
+	add.l	d2,d1
+	add.l	cost_e(pc),d1
+	cmp.l	#3*FIELD_LINES+SWAP_LINE,d1
+	ble.b	.go
+.fail	lea	backoff(pc),a0		; hold off, twice as long as the last time
+	move.w	(a0),d0
+	lea	hold(pc),a1
+	move.w	d0,(a1)
+	add.w	d0,d0
+	cmp.w	#HOLD_MAX,d0
+	bls.b	.bo
+	move.w	#HOLD_MAX,d0
+.bo	move.w	d0,(a0)
+	lea	cost_b(pc),a0		; measure afresh at the next try
+	clr.l	(a0)
+	bra	.none
+.go	lea	bl_drew(pc),a0
+	st	(a0)	move.l	a_h71(pc),a5		; the buffer on screen holds the last exact frame
+	moveq	#1,d0
+	sub.w	$3a724-H71(a5),d0
+	lea	ex_idx(pc),a0
+	move.w	d0,(a0)
+	; save the state once
+	move.l	a_h71(pc),a0
+	move.l	bl_save(pc),a1
+	move.l	h71_len(pc),d0
+	bsr	copy
+	move.l	a_h72(pc),a0
+	move.l	h72_len(pc),d0
+	bsr	copy
+	move.l	a_h73(pc),a0
+	move.l	h73_len(pc),d0
+	bsr	copy
+	lea	bl_k(pc),a0
+	move.l	#1,(a0)
+.frame	bsr	now_rel
+	lea	t_start(pc),a0
+	move.l	d0,(a0)
+	bsr	bl_frame
+	bsr	bl_restore
+	bsr	now_rel
+	sub.l	t_start(pc),d0
+	lea	cost_b(pc),a0
+	cmp.l	#1,bl_k-cost_b(a0)
+	beq.b	.setc
+	cmp.l	(a0),d0			; the larger of the two
+	ble.b	.swap
+.setc	move.l	d0,(a0)
+.swap	; show it at the field after the last step's + k
+	move.w	tick_last(pc),d0
+	add.w	bl_k+2(pc),d0
+	bsr	bl_swap
+	lea	bl_k(pc),a0
+	addq.l	#1,(a0)
+	cmp.l	#TICK_FIELDS,(a0)
+	blo.b	.frame
+	move.l	a_24038(pc),a0		; the back buffer's plane pointers
+	jsr	(a0)
+.none	bsr	panel_exact
+	; this step's poses are the next one's start
+	move.l	bl_cur(pc),a0
+	move.l	bl_prev(pc),a1
+	move.l	#SNAP_SIZE,d0
+	bsr	copy
+	bsr	now_rel
+	lea	t_hook(pc),a0
+	move.l	d0,(a0)
+	rts
+
+; one in-between frame; d7 = k
+bl_frame
+	move.l	a_h71(pc),a5
+	move.l	bl_k(pc),d7
+	bsr	bl_blend
+	; the view's matrices and the camera position from the blended poses
+	tst.b	$3a83d-H71(a5)
+	bne.b	.out
+	move.l	a_22074(pc),a0
+	bra.b	.view
+.out	move.l	a_22188(pc),a0
+.view	jsr	(a0)
+	move.l	a_f45e(pc),a0
+	jsr	(a0)
+	move.l	a_24038(pc),a0
+	jsr	(a0)
+	move.l	a_h71(pc),a5
+	bsr	panel_save
+	; $1192-$1274 less the simulation's $19a5e
+	move.l	a_f770(pc),a0
+	jsr	(a0)
+	move.l	a_19d28(pc),a0
+	jsr	(a0)
+	move.l	a_22e38(pc),a0
+	jsr	(a0)
+	move.l	a_h71(pc),a5
+	tst.b	$3a953-H71(a5)
+	beq.b	.gnd
+	tst.b	$3a868-H71(a5)
+	beq.b	.nognd
+.gnd	move.l	a_1f19c(pc),a0
+	jsr	(a0)
+.nognd	move.l	a_231f6(pc),a0
+	jsr	(a0)
+	move.l	a_h71(pc),a5
+	cmp.l	#$f8000000,$3ab1e-H71(a5)
+	ble.b	.noobj
+	move.l	a_fa24(pc),a0
+	jsr	(a0)
+	move.l	a_fa36(pc),a0
+	jsr	(a0)
+	move.l	a_1c0ec(pc),a0
+	jsr	(a0)
+	move.l	a_h71(pc),a5
+	tst.b	$3a865-H71(a5)
+	beq.b	.ord
+	move.l	a_72dc(pc),a0
+	jsr	(a0)
+	bra.b	.noobj
+.ord	move.l	a_1ad18(pc),a0
+	jsr	(a0)
+	tst.l	d0
+	beq.b	.fb
+	move.l	a_72dc(pc),a0
+	jsr	(a0)
+	move.l	a_fbcc(pc),a0
+	jsr	(a0)
+	bra.b	.noobj
+.fb	move.l	a_fbcc(pc),a0
+	jsr	(a0)
+	move.l	a_72dc(pc),a0
+	jsr	(a0)
+.noobj	; the outside view's speed and altitude text ($13f8), or the cockpit's HUD
+	move.l	a_h71(pc),a5
+	tst.b	$3a83d-H71(a5)
+	beq.b	.hud
+	tst.b	$3a8ee-H71(a5)
+	beq	.text
+.hud	move.w	$3a994-H71(a5),d0	; $12a4: no instruments for a viewed type $30
+	ext.l	d0
+	lsl.l	#8,d0
+	add.l	d0,d0
+	lea	$3b23c-H71(a5),a0
+	cmp.b	#$30,$62(a0,d0.l)
+	bne.b	.hudgo
+	tst.b	$3a8ee-H71(a5)
+	beq	.notext
+.hudgo	lea	hud_calls(pc),a2
+	moveq	#HUD_CALLS-1,d2
+.hudl	move.l	(a2)+,a0
+	movem.l	d2/a2,-(a7)
+	jsr	(a0)
+	movem.l	(a7)+,d2/a2
+	dbf	d2,.hudl
+	bra	.notext
+.text
+	move.b	#1,$3a891-H71(a5)
+	move.l	a_26a10(pc),a0
+	jsr	(a0)
+	move.l	a_26ade(pc),a0
+	jsr	(a0)
+	move.l	a_2697a(pc),a0
+	jsr	(a0)
+	move.l	a_h71(pc),a5
+	cmp.b	#2,$3a95e-H71(a5)
+	bne.b	.notext
+	move.l	a_26db2(pc),a0
+	jsr	(a0)
+.notext	move.l	a_1fc58(pc),a0
+	jsr	(a0)
+	move.l	a_1fab6(pc),a0
+	jsr	(a0)
+	move.l	a_h71(pc),a5
+	bra	panel_fix
+
+; before drawing an in-between frame into the back buffer: keep its own panel rows,
+; once until its next exact frame (the HUD calls draw into the panel too)
+panel_save
+	move.w	$3a724-H71(a5),d3
+	lea	st_active(pc),a0
+	tst.b	(a0,d3.w)
+	bne.b	.kept
+	st	(a0,d3.w)
+	bsr	back_planes
+	bsr	stash_of
+	moveq	#4-1,d2
+.st	move.l	(a2)+,a0
+	add.l	#PANEL_OFF,a0
+	move.l	#PANEL_LEN,d0
+	bsr	copy
+	dbf	d2,.st
+.kept	rts
+
+; after drawing it: the panel rows of the last exact frame, from the buffer on screen,
+; or from the stash when this is that buffer (then its own panel is back)
+panel_fix
+	move.w	$3a724-H71(a5),d3
+	bsr	back_planes
+	cmp.w	ex_idx(pc),d3
+	beq.b	.own
+	moveq	#4-1,d2
+.bor	move.l	(a3)+,a0
+	move.l	(a2)+,a1
+	add.l	#PANEL_OFF,a0
+	add.l	#PANEL_OFF,a1
+	move.l	#PANEL_LEN,d0
+	bsr	copy
+	dbf	d2,.bor
+	rts
+.own	lea	st_active(pc),a0
+	clr.b	(a0,d3.w)
+	bsr	stash_of
+	move.l	a1,a0
+	moveq	#4-1,d2
+.un	move.l	(a2)+,a1
+	add.l	#PANEL_OFF,a1
+	move.l	#PANEL_LEN,d0
+	bsr	copy
+	dbf	d2,.un
+	rts
+
+; before an exact frame: its buffer's own panel back
+panel_exact
+	move.l	a_h71(pc),a5
+	move.w	$3a724-H71(a5),d3
+	lea	st_active(pc),a0
+	tst.b	(a0,d3.w)
+	beq.b	.no
+	clr.b	(a0,d3.w)
+	bsr	back_planes
+	bsr	stash_of
+	move.l	a1,a0
+	moveq	#4-1,d2
+.un	move.l	(a2)+,a1
+	add.l	#PANEL_OFF,a1
+	move.l	#PANEL_LEN,d0
+	bsr	copy
+	dbf	d2,.un
+.no	rts
+
+; < d3 = buffer  > a1 = its stash
+stash_of
+	move.l	bl_stash(pc),a1
+	tst.w	d3
+	beq.b	.0
+	add.l	#4*PANEL_LEN,a1
+.0	rts
+
+
+; > a2 = back buffer's 4 plane pointers, a3 = front's (by $3a724)
+back_planes
+	lea	$3a726-H71(a5),a2
+	lea	$3a736-H71(a5),a3
+	tst.w	$3a724-H71(a5)
+	beq.b	.0
+	exg	a2,a3
+.0	rts
+
+; the poses of this step into the snapshot at a1
+bl_snap
+	lea	$3b23c-H71(a5),a0
+	moveq	#NOBJ-1,d0
+.rec	move.b	$62(a0),SR_TYPE(a1)
+	move.w	$06(a0),SR_TX(a1)
+	move.w	$0a(a0),SR_TZ(a1)
+	move.l	$14(a0),SR_POS(a1)
+	move.l	$18(a0),SR_POS+4(a1)
+	move.l	$1c(a0),SR_POS+8(a1)
+	move.l	$66(a0),SR_ANG(a1)
+	move.w	$6a(a0),SR_ANG+4(a1)
+	movem.l	$94(a0),d1-d4		; 8 words
+	movem.l	d1-d4,SR_MAT(a1)
+	move.w	$a4(a0),SR_MAT+16(a1)
+	lea	512(a0),a0
+	lea	SR_SIZE(a1),a1
+	dbf	d0,.rec
+	; the camera key: a difference between two steps means no blending
+	move.b	$3a83d-H71(a5),SC_KEY(a1)
+	move.b	$3a86c-H71(a5),SC_KEY+1(a1)
+	move.b	$3a85f-H71(a5),SC_KEY+2(a1)
+	move.b	$3a869-H71(a5),SC_KEY+3(a1)
+	move.w	$3a996-H71(a5),SC_KEY+4(a1)
+	move.b	$3a97e-H71(a5),SC_KEY+6(a1)
+	clr.b	SC_KEY+7(a1)
+	move.w	$3aa04-H71(a5),SC_KEY+8(a1)
+	move.w	$3aa06-H71(a5),SC_KEY+10(a1)
+	movem.l	$3acea-H71(a5),d0-d5
+	movem.l	d0-d5,SC_POS(a1)
+	move.l	$3ab4c-H71(a5),SC_ANG(a1)
+	rts
+
+; write the poses k/3 (d7) of the way from bl_prev to bl_cur into the live state
+bl_blend
+	lea	$3b23c-H71(a5),a0
+	move.l	bl_prev(pc),a1
+	move.l	bl_cur(pc),a2
+	moveq	#NOBJ-1,d6
+.rec	tst.b	SR_TYPE(a2)
+	beq	.skip
+	move.b	SR_TYPE(a1),d0
+	cmp.b	SR_TYPE(a2),d0
+	bne	.skip
+	move.l	SR_TX(a1),d0		; both tile words
+	cmp.l	SR_TX(a2),d0
+	bne	.skip
+	; jumps of 2^20 units (5120 ft) a step are a teleport, not motion
+	moveq	#3-1,d5
+	moveq	#0,d4
+.chk	move.l	SR_POS(a2,d4.w),d0
+	sub.l	SR_POS(a1,d4.w),d0
+	bpl.b	.pos
+	neg.l	d0
+.pos	cmp.l	#$100000,d0
+	bhs	.skip
+	addq.w	#4,d4
+	dbf	d5,.chk
+	; positions
+	moveq	#0,d4
+	moveq	#3-1,d5
+.p	move.l	SR_POS(a2,d4.w),d0
+	move.l	SR_POS(a1,d4.w),d1
+	sub.l	d1,d0
+	muls.l	d7,d0
+	divs.l	#TICK_FIELDS,d0
+	add.l	d1,d0
+	move.l	d0,$14(a0,d4.w)
+	addq.w	#4,d4
+	dbf	d5,.p
+	; angles, 28800 a turn
+	moveq	#0,d4
+	moveq	#3-1,d5
+.a	move.w	SR_ANG(a1,d4.w),d1
+	move.w	SR_ANG(a2,d4.w),d2
+	bsr	lerp_angle
+	move.w	d0,$66(a0,d4.w)
+	addq.w	#2,d4
+	dbf	d5,.a
+	; matrix
+	moveq	#0,d4
+	moveq	#9-1,d5
+.m	move.w	SR_MAT(a2,d4.w),d0
+	move.w	SR_MAT(a1,d4.w),d1
+	ext.l	d0
+	ext.l	d1
+	sub.l	d1,d0
+	muls.l	d7,d0
+	divs.l	#TICK_FIELDS,d0
+	add.l	d1,d0
+	move.w	d0,$94(a0,d4.w)
+	addq.w	#2,d4
+	dbf	d5,.m
+.skip	lea	512(a0),a0
+	lea	SR_SIZE(a1),a1
+	lea	SR_SIZE(a2),a2
+	dbf	d6,.rec
+	; the outside camera (a1/a2 at the camera now)
+	lea	$3acea-H71(a5),a3
+	moveq	#0,d4
+	moveq	#6-1,d5
+.c	move.l	SC_POS(a2,d4.w),d0
+	move.l	SC_POS(a1,d4.w),d1
+	sub.l	d1,d0
+	muls.l	d7,d0
+	divs.l	#TICK_FIELDS,d0
+	add.l	d1,d0
+	move.l	d0,(a3,d4.w)
+	addq.w	#4,d4
+	dbf	d5,.c
+	lea	$3ab4c-H71(a5),a3
+	moveq	#0,d4
+	moveq	#2-1,d5
+.ca	move.w	SC_ANG(a1,d4.w),d1
+	move.w	SC_ANG(a2,d4.w),d2
+	bsr	lerp_angle
+	move.w	d0,(a3,d4.w)
+	addq.w	#2,d4
+	dbf	d5,.ca
+	rts
+
+; < d1 = from, d2 = to (28800 a turn), d7 = k  > d0; d1-d3 trashed
+lerp_angle
+	move.w	d2,d3
+	or.w	d1,d3			; both >= 0: wrap into 0..28799, else -14400..14399
+	ext.l	d1
+	ext.l	d2
+	move.l	d2,d0
+	sub.l	d1,d0
+	cmp.l	#14400,d0
+	blt.b	.lo
+	sub.l	#28800,d0
+.lo	cmp.l	#-14400,d0
+	bge.b	.ok
+	add.l	#28800,d0
+.ok	muls.l	d7,d0
+	divs.l	#TICK_FIELDS,d0
+	add.l	d1,d0
+	tst.w	d3
+	bmi.b	.signed
+	tst.l	d0
+	bpl.b	.u1
+	add.l	#28800,d0
+.u1	cmp.l	#28800,d0
+	blt.b	.done
+	sub.l	#28800,d0
+	rts
+.signed	cmp.l	#-14400,d0
+	bge.b	.s1
+	add.l	#28800,d0
+.s1	cmp.l	#14400,d0
+	blt.b	.done
+	sub.l	#28800,d0
+.done	rts
+
+; hunks 71, 72 and 73 (the object passes' lists) back from bl_save, less what the VBL server ($3a82c-$3a831,
+; $3a958-$3a95d) and the swap ($3a724) write
+bl_restore
+	move.l	bl_save(pc),a0
+	move.l	a_h71(pc),a1
+	lea	bl_ranges(pc),a2
+	moveq	#0,d1			; offset done
+.r	move.l	(a2)+,d2		; next excluded offset (or the end)
+	move.l	(a2)+,d3		; its length
+	bmi.b	.last
+	move.l	d2,d0
+	sub.l	d1,d0
+	bsr	copy
+	add.l	d3,a0
+	add.l	d3,a1
+	move.l	d2,d1
+	add.l	d3,d1
+	bra.b	.r
+.last	move.l	h71_len(pc),d0
+	sub.l	d1,d0
+	bsr	copy
+	move.l	a_h72(pc),a1
+	move.l	h72_len(pc),d0
+	bsr	copy
+	move.l	a_h73(pc),a1
+	move.l	h73_len(pc),d0
+	bra	copy
+
+bl_ranges
+	dc.l	$3a724-H71,2
+	dc.l	$3a82c-H71,6
+	dc.l	$3a958-H71,6
+	dc.l	0,-1
+
+; < a0 source, a1 dest, d0 bytes; > a0, a1 advanced; d0 trashed
+copy	cmp.l	#48,d0
+	blo.b	.longs
+	movem.l	d1-d7/a2-a6,-(a7)
+.blk	movem.l	(a0)+,d1-d7/a2-a6
+	movem.l	d1-d7/a2-a6,(a1)
+	lea	48(a1),a1
+	sub.l	#48,d0
+	cmp.l	#48,d0
+	bhs.b	.blk
+	movem.l	(a7)+,d1-d7/a2-a6
+.longs	subq.l	#4,d0
+	bmi.b	.tail
+.l	move.l	(a0)+,(a1)+
+	subq.l	#4,d0
+	bpl.b	.l
+.tail	addq.l	#4,d0
+	beq.b	.done
+.b	move.b	(a0)+,(a1)+
+	subq.l	#1,d0
+	bne.b	.b
+.done	rts
+
+; > d0.l = lines since the start of field tick_last (the last step's swap target)
+now_rel
+	movem.l	d1-d2,-(a7)
+.again	move.w	vbl_counter(pc),d1
+	move.l	$dff004,d0
+	cmp.w	vbl_counter(pc),d1
+	bne.b	.again
+	lsr.l	#8,d0
+	and.l	#$1ff,d0
+	sub.w	tick_last(pc),d1
+	ext.l	d1
+	muls.l	#FIELD_LINES,d1
+	add.l	d1,d0
+	movem.l	(a7)+,d1-d2
+	rts
+
+; show the back buffer at field d0.w, or the field after the last publication when that
+; is later (one publication a field, each one seen): the swap's own steps ($827c) less
+; its palette work
+bl_swap
+	move.w	pub_field(pc),d1
+	addq.w	#1,d1
+	sub.w	d0,d1
+	bmi.b	.tgt
+	add.w	d1,d0
+.tgt	lea	vbl_counter(pc),a0
+.w	move.w	(a0),d1
+	sub.w	d0,d1
+	bmi.b	.w
+
+	move.l	a_h71(pc),a5
+	move.l	a_a6da(pc),-(a7)	; WaitBOVP(viewport)
+	move.l	a_48f64(pc),a0
+	jsr	(a0)
+	addq.l	#4,a7
+	move.w	$3a724-H71(a5),d0
+	ext.l	d0
+	lsl.l	#2,d0
+	move.l	a_a76a(pc),a0
+	move.l	a_a6cc(pc),a1
+	move.l	(a0,d0.l),(a1)
+	move.l	a_a772(pc),a0
+	move.l	a_a6e2(pc),a1
+	move.l	(a0,d0.l),(a1)
+	move.l	a_a6c8(pc),-(a7)	; LoadView(view)
+	move.l	a_48f0c(pc),a0
+	jsr	(a0)
+	addq.l	#4,a7
+	lea	pub_field(pc),a0
+	move.w	vbl_counter(pc),(a0)
+	move.l	a_h71(pc),a5
+	moveq	#1,d0
+	sub.w	$3a724-H71(a5),d0
+	move.w	d0,$3a724-H71(a5)
+	rts
+
+; in the VBL: count the fields and those that show a new copper list (GfxBase->LOFlist
+; changed since the last field), for tools/f18.py shown
+shown_count
+	movem.l	d0/a0,-(a7)
+	lea	shown(pc),a0
+	addq.l	#1,(a0)
+	move.l	GraphicsBase(pc),d0
+	beq.b	.no
+	exg	d0,a0
+	move.l	50(a0),a0		; gb_LOFlist
+	exg	d0,a0
+	cmp.l	8(a0),d0
+	beq.b	.no
+	move.l	d0,8(a0)
+	addq.l	#1,4(a0)
+.no	movem.l	(a7)+,d0/a0
+	rts
+
+; PatchSeg offsets, made addresses by bl_init
+bl_addrs
+a_h71	dc.l	H71
+a_h62	dc.l	$32a38+456-32	; development: pointers for the tools, end of the unused hunk 62
+hud_calls			; the instruments that draw into the view (the HUD)
+	dc.l	$25238,$2548a,$27d78
+HUD_CALLS	= (*-hud_calls)/4
+a_h72	dc.l	$3d43c
+a_h73	dc.l	$43818
+a_f770	dc.l	$0f770
+a_19d28	dc.l	$19d28
+a_22e38	dc.l	$22e38
+a_1f19c	dc.l	$1f19c
+a_231f6	dc.l	$231f6
+a_fa24	dc.l	$0fa24
+a_fa36	dc.l	$0fa36
+a_1c0ec	dc.l	$1c0ec
+a_72dc	dc.l	$072dc
+a_1ad18	dc.l	$1ad18
+a_fbcc	dc.l	$0fbcc
+a_26a10	dc.l	$26a10
+a_26ade	dc.l	$26ade
+a_2697a	dc.l	$2697a
+a_26db2	dc.l	$26db2
+a_1fc58	dc.l	$1fc58
+a_1fab6	dc.l	$1fab6
+a_22074	dc.l	$22074
+a_22188	dc.l	$22188
+a_f45e	dc.l	$0f45e
+a_24038	dc.l	$24038
+a_48f64	dc.l	$48f64		; graphics.WaitBOVP stub
+a_48f0c	dc.l	$48f0c		; graphics.LoadView stub
+a_a6c8	dc.l	$0a6c8		; the View
+a_a6cc	dc.l	$0a6cc
+a_a6da	dc.l	$0a6da		; the ViewPort
+a_a6e2	dc.l	$0a6e2
+a_a76a	dc.l	$0a76a		; copper lists by buffer
+a_a772	dc.l	$0a772
+bl_addrs_end
+
+shown		dc.l	0,0,0,'SHWN'	; fields, fields with a new picture, last list
+h71_len		dc.l	0
+h72_len		dc.l	0
+h73_len		dc.l	0
+bl_save		dc.l	0
+bl_stash	dc.l	0
+bl_prev		dc.l	0
+bl_cur		dc.l	0
+cost_b		dc.l	0		; lines an in-between frame took (the larger of two)
+cost_e		dc.l	0		; lines from the hook to the exact frame's swap
+t_start		dc.l	0
+t_hook		dc.l	0
+bl_k		dc.l	0		; the in-between frame drawn, 1 or 2
+pub_field	dc.w	0		; the field of the last publication
+tick_last	dc.w	0		; the last step's swap target field
+ex_idx		dc.w	0		; the buffer of the last exact frame
+st_active	dc.b	0,0		; per buffer: its stash holds its own panel rows
+hold		dc.w	0		; steps left without in-between frames
+backoff		dc.w	HOLD_MIN	; the next hold
+bl_drew		dc.b	0		; this step drew in-between frames
+tick_late	dc.b	0		; the last exact swap came after its field
+bl_valid	dc.b	0		; bl_prev holds the last step's poses
+	even
+	machine	mc68000

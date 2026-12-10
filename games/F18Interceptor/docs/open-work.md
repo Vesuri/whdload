@@ -78,17 +78,19 @@ icon.
    outside, where the frame does not fit; the A1200 takes 4.4 on average and the A500 is
    unchanged. So the in-between frames of step 4 only have room once step 5 makes frames
    cheaper; until then step 4 is checked where frames fit (the cockpit on the 030/040).
-4. **Frames between ticks**: interpolation, on the two fields after each tick. Save the
-   game's state (hunks 2, 71, 72, less the per-buffer bookkeeping of what each buffer shows:
-   the instruments' lists `$437c8`/`$437f0` and whatever else the check below shows); write
-   the blended camera (`$3ab1a`-`$3ab3c` via `$f45e` from the viewed object) and objects
-   (position `+$14`-`+$1c`, matrix `+$94` up, in the object table) between the previous
-   tick's snapshot and this one's; run the draw calls and the instruments (which show the
-   tick's values; their per-buffer lists bring the other buffer up to date); restore.
-   Snap at camera cuts, view changes, spawns and teleports; positions are 32-bit with the
-   tile in bits 22 up, so differences are plain subtraction; matrices blended and
-   renormalised. Check: the demo still identical at every frame counter, and the
-   in-between frames dumped and looked at.
+4. **Frames between ticks.** Done, in the `enhanced` build (internals.md, "The frames
+   between steps"): at `$1192`, between a step's simulation and its drawing, two
+   in-between frames blended 1/3 and 2/3 from the last step's poses (objects, the outside
+   camera) to this one's, drawn into the free buffer and shown on the two fields after the
+   last step's swap; the exact frame follows on the third. The picture is one step behind
+   the simulation. Hunks 71-73 are saved and restored around them, the panel's rows kept
+   as the exact frames drew them. They are skipped at cuts and view changes, and held off
+   (64 steps, doubling to 1024) when they would not fit. Checked: the demo's state the same
+   as the `noblend` build's at 96 frame counters (only real-time bytes differ), and the
+   frames dumped and looked at (cockpit and outside: the horizon, objects and the HUD's
+   figures move each field). On the 040 with an instant blitter 44.5-47.5 pictures a
+   second; with a real blitter no frame fits in a field, so nothing changes on any machine
+   (030 and 040 15-17, `a1200-fast` 4.33 fields per step, the A500 10.60) until step 5.
 5. **Raise the rendering ceiling** to reach 50 fps, each step measured
    against step 1's numbers: the idle blitter interrupt off while the game owns the
    blitter; the per-plane background by the CPU (or a cheaper method) on fast CPUs, in

@@ -13,10 +13,19 @@
                         there
   dump ADDR LEN FILE    raw memory to FILE (repo-relative or absolute)
   snap FILE             the game's state hunks (2, 71, 72; SNAP_HUNKS) to FILE, end to end
+  shown FIELDS          of FIELDS fields, those that showed a new picture (the enhanced
+                        build counts copper list changes in the VBL)
+  swaps N DIR           stop at LoadView ($48f0c, every swap's publication, the enhanced
+                        build's in-between frames too) N times; each time save the buffer
+                        being published as DIR/NNN.png (the palette at $3a718) and print
+                        the VBL's field counter, the frame counter and the buffer index
+  blenddiff N           the bldiff build: at N in-between frames, the hunks that changed
+                        between the frame's start and its restore
 
     python3 tools/f18.py serve          (INSTANCE=, SETUP=, WHD_ARGS=, ... as for make run)
     python3 tools/f18.py hunks
 """
+import collections
 import json
 import os
 import re
@@ -262,6 +271,112 @@ def cmd_dump(server, g, rest):
     return f'{len(data)} bytes\n'
 
 
+def cmd_swaps(server, g, rest):
+    from PIL import Image
+    n, out = rest.split(None, 1)
+    out = Path(os.path.abspath(out.strip()))
+    out.mkdir(parents=True, exist_ok=True)
+    was = g.running
+    g.stop()
+    table = peek(g, runtime(0x3a718))[0]                  # the palette the swap loads
+    words = []
+    for v in peek(g, table, 8):
+        words += [v >> 16, v & 0xffff]
+    pal = []
+    for w in words:
+        pal += [((w >> 8) & 15) * 17, ((w >> 4) & 15) * 17, (w & 15) * 17]
+    g.cmd(f'break *{runtime(0x48f0c):#x}')
+    lines = []
+    try:
+        for i in range(int(n)):
+            o = g.cmd('continue', timeout=600)
+            if 'Breakpoint' not in o:
+                lines.append('no stop: ' + o[-200:])
+                break
+            field, frame, buf = read_word(g, 0x3a82c), read_word(g, 0x3a992), read_word(g, 0x3a724)
+            planes = peek(g, runtime(0x3a736 if buf else 0x3a726), 4)
+            data = [dump(g, a, 8000, str(out / 'plane.bin')) for a in planes]
+            im = Image.new('P', (320, 200))
+            im.putpalette(pal + [0] * (768 - len(pal)))
+            px = bytearray(64000)
+            for b in range(4):
+                d = data[b]
+                for y in range(200):
+                    row = int.from_bytes(d[y * 40:y * 40 + 40], 'big')
+                    for x in range(320):
+                        if row >> (319 - x) & 1:
+                            px[y * 320 + x] |= 1 << b
+            im.putdata(px)
+            im.save(out / f'{i:03d}.png')
+            lines.append(f'{i:03d} field {field:04x} frame {frame:04x} buffer {buf}')
+    finally:
+        g.cmd('delete')
+        if (out / 'plane.bin').exists():
+            os.remove(out / 'plane.bin')
+        if was:
+            g.cont()
+    return '\n'.join(lines) + '\n'
+
+
+def cmd_blenddiff(server, g, rest):
+    """blenddiff N: bytes of every hunk an in-between frame writes (enhanced BLDIFF build:
+    hunk 62's last 8 bytes hold bl_frame and bl_restore), N frames, as PatchSeg ranges"""
+    n = int(rest.split()[0])
+    hunks = json.loads(hunks_json().read_text())['hunks']
+    g.stop()
+    h62 = runtime(0x32a38 + 456 - 32)
+    start, end = peek(g, h62 + 24, 2)
+
+    def image():
+        return [dump(g, h['addr'], h['size'], str(ROOT / 'tmp/bd.part')) if h['size'] else b''
+                for h in hunks]
+    out = collections.Counter()
+    try:
+        for _ in range(n):
+            g.cmd(f'break *{start:#x}')
+            g.cmd('continue', timeout=600)
+            g.cmd('delete')
+            a = image()
+            g.cmd(f'break *{end:#x}')
+            g.cmd('continue', timeout=600)
+            g.cmd('delete')
+            b = image()
+            o = 0
+            for h, x, y in zip(hunks, a, b):
+                i = 0
+                while i < len(x):
+                    if x[i] != y[i]:
+                        j = i
+                        while j < len(x) and x[j] != y[j]:
+                            j += 1
+                        out[(h['hunk'], o + i, o + j - 1)] += 1
+                        i = j
+                    else:
+                        i += 1
+                o += h['size']
+    finally:
+        g.cmd('delete')
+        os.path.exists(ROOT / 'tmp/bd.part') and os.remove(ROOT / 'tmp/bd.part')
+    return ''.join(f'hunk {h} ${a:05x}-{b:05x}: {c}\n' for (h, a, b), c in sorted(out.items()))
+
+
+def cmd_shown(server, g, rest):
+    """shown FIELDS: of FIELDS fields, those that showed a new picture (the enhanced build's
+    VBL counters, found through hunk 62's last bytes)"""
+    n = int(rest.split()[0])
+    was = g.running
+    g.stop()
+    a = peek(g, runtime(0x32a38 + 456 - 32) + 24)[0]
+    f0, s0, _, tag = peek(g, a, 4)
+    if tag != 0x5348574e:
+        return 'no counters (an enhanced build?)\n'
+    g.cmd(f'monitor fields {n}', timeout=600)
+    f1, s1 = peek(g, a, 2)
+    if was:
+        g.cont()
+    return f'{s1 - s0} of {f1 - f0} fields showed a new picture ({50 * (s1 - s0) / (f1 - f0):.1f} fps PAL)\n'
+
+
 SNAP_HUNKS = (2, 71, 72)
 
 
@@ -284,7 +399,9 @@ def cmd_snap(server, g, rest):
 
 
 server = game_server('f18', commands={'hunks': cmd_hunks, 'frames': cmd_frames, 'toframe': cmd_toframe, 'key': cmd_key, 'menu': cmd_menu,
-                                      'dump': cmd_dump, 'snap': cmd_snap})
+                                      'dump': cmd_dump, 'snap': cmd_snap,
+                                      'swaps': cmd_swaps, 'blenddiff': cmd_blenddiff,
+                                      'shown': cmd_shown})
 
 if __name__ == '__main__':
     server.main(sys.argv[1:])

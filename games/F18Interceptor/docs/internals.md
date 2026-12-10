@@ -45,6 +45,19 @@ applied after `pl_main`; open-work.md step 3):
 | `$19942` | 20 + `$06ce` | `PL_W rts` | `$197d6`'s `bra` back into its wait: the frame time (`$3abc2`) is measured once, no wait |
 | `$1996c` | 20 + `$06f8` | `PL_PS fps_guard` | `$1994e`'s `move.l #800000,d0` before `divu.w d1,d0`: d1 (ms for 8 frames) at least 13 |
 
+Then `bl_init` (`src/blend.s`, step 4) resolves the PatchSeg offsets it calls and writes,
+allocates its buffers (89 KB, `MEMF_PUBLIC`; the build asks 96 KB more fast memory,
+`FASTMEMSIZE` `$68000`) and, if that worked, applies `pl_blend`:
+
+| PatchSeg offset | Hunk + offset | Patch | What |
+|---|---|---|---|
+| `$01192` | 0 + `$1192` | `PL_PS bl_hook` | the frame's `jsr $f770`, between the step's simulation and its drawing: up to two in-between frames ("The frames between steps"), then on to `$f770` |
+
+The `enhanced` build's `vbl_hook` also counts the fields that show a new picture (the
+copper list in `GfxBase->LOFlist` changed), for `tools/f18.py shown`. Development only:
+hunk 62's last 32 bytes (`$32a38` + 424; the hunk is not used) hold pointers the tools read
+(`shown`'s counters; with `BLDIFF` where a blend frame starts and ends).
+
 ## Speed regulation
 
 paraj's fix (2.0): the VBL hook counts fields, and at the frame's `WaitBOVP` the slave waits
@@ -179,6 +192,54 @@ So a frame drawn from an interpolated state would hand the next step values comp
 that state instead of the step's own, and the draw-owned counters would step once per
 drawn frame instead of once per step.
 
+### The frames between steps
+
+The `enhanced` build (CUSTOM1 on a 68020 or better) draws the two fields after each step's
+own frame as in-between frames, blended between the last step and this one. The step's
+exact frame is then shown a step late, so the picture lags the simulation by one step
+(139 ms of game time, 60 ms at 16.7 steps a second). Per step, in `bl_hook` at `$1192`:
+
+1. Snapshot the poses: for the 17 records of the object table the type (`+$62`), the tile
+   words (`+$06`, `+$0a`), position (`+$14`-`+$1c`), angles (`+$66`-`+$6a`, 28800 a turn)
+   and matrix (`+$94`, 9 words); the outside camera (`$3acea`-`$3acfe`: `$f1d8` builds the
+   camera from `$3acea`-`$3acf2` and the viewed object) and its angles (`$3ab4c`, `$3ab4e`);
+   and a key (`$3a83d`, `$3a86c`, `$3a85f`, `$3a869`, `$3a996`, `$3a97e`, the camera's
+   tile `$3aa04`/`$3aa06`).
+2. No in-between frames at a key change (a cut, a view change, the camera's tile), a
+   pending terrain reload (`$3a910`), pause (`$3a866`), or when they would not fit: the
+   last measured in-between frame (else the exact frame) must be done by the swap of
+   field 1, and two of them plus the exact frame by field 3. A miss (predicted, or a step
+   whose swap came late after in-between frames) holds them off for 64 steps, doubling
+   each miss in a row up to 1024; a step on time after them resets the hold.
+3. Save hunks 71, 72 and 73 (37 KB, `bl_save`). These are all a blend frame writes
+   (`blenddiff` over cockpit and outside scenes); hunk 73 holds the object passes' lists
+   (`$43a4a`, `$440da`) with per-entry animation counters.
+4. For k = 1, 2: write the poses k/3 of the way (objects of the same type and tiles in
+   both snapshots that moved less than 2^20 units; angles the short way round; matrices
+   element by element), run the view's matrix code and the camera on them (`$22074` in the
+   cockpit, `$22188`, the matrix part of `$22092`, outside; then `$f45e`), and draw:
+   `$f770`, `$19d28`, `$22e38`, `$1f19c` (as `$11ba`), `$231f6`, the object passes and
+   tables (as `$11e0`-`$1274`), the HUD in the cockpit (`$25238`, `$2548a` the dashboard's
+   top over the view, `$27d78` the HUD itself; not when the viewed object is type `$30`, as
+   `$12a4`) or the outside view's speed and altitude text (`$26a10`, `$26ade`, `$2697a`,
+   `$26db2`, as `$13f8`), `$1fc58`, `$1fab6`. Not the simulation's `$19a5e`, not `$3d4c`,
+   `$4aa0` (sound), nor the panel's instruments.
+5. The panel's rows (145-199; the view ends at row 144): the HUD calls draw there too,
+   and the panel's instruments keep per-buffer records of what each buffer shows. So the
+   first time a buffer gets an in-between frame its own panel rows are stashed, and after
+   drawing the panel rows of the last exact frame are put in (from the buffer on screen,
+   or from the stash when this is that buffer). The stash goes back before that buffer's
+   next exact frame. Each buffer's panel is then always the one its exact frames drew.
+6. Restore hunks 71-73 from `bl_save`, less what the VBL server (`$3a82c`-`$3a831`,
+   `$3a958`-`$3a95d`) and the swap (`$3a724`) write meanwhile.
+7. Publish at field (last step's swap) + k, and never twice in a field: `WaitBOVP`, the
+   view's copper lists by `$3a724`, `LoadView`, flip `$3a724` (the swap `$827c` less its
+   palette work).
+
+Then the exact drawing runs on the state the original's runs on, into the buffer the
+original's would (three swaps a step keep the exact frames alternating). In-between frames
+come in pairs or not at all for that reason.
+
 ## Time sources
 
 - **The simulation is frame-stepped.** One pass of the main loop advances it one step,
@@ -299,6 +360,29 @@ original run): 14-31 bytes a frame, not growing, all real time: `timer.device`'s
 instrument state that shows them (`$3a8cf`-`$3a8d8`, `$3a8f4`, `$3aa7d`, `$3abd8`-`$3abdd`,
 `$3a93b`). The object table, the camera and the rest of the simulation are identical at
 every compared frame.
+
+With the frames between steps (step 4), the same build. The demo's state against the
+`noblend` build's (the same allocations, never blending; `demo_states.sh` on the 040 with
+an instant blitter, where in-between frames are drawn): at 96 frame counters at most 34
+bytes differ, all real time: `timer.device`'s time, the field counter, the fps, flight
+time, the one-second timers and the instruments showing them. The object table, the
+camera, the passes' lists, the instruments' records and every pointer are identical.
+Against the original the bytes are the same plus pointers (the larger fast memory moves
+the game's allocations).
+
+Pictures shown (`tools/shown.sh`, of 200 fields from the frame counter):
+
+| Setup | `$120` cockpit | `$1e0` outside | `$260` outside |
+|---|---:|---:|---:|
+| a1200-040, instant blitter | 47.0 fps | 44.5 fps | 47.5 fps |
+| a1200-040 | 16.8 | 15.4 | 16.9 |
+| a1200-030 | 16.8 | 15.0 | 17.0 |
+
+Fields per step (`fieldrate.sh`) are unchanged: `a1200-fast` 4.33 (`noblend` 4.32), the
+030 3.28, the A500 10.60. With a real blitter a frame takes more than a field on every
+machine, so the hold keeps the in-between frames off; they wait for step 5. An in-between
+frame costs 160-240 lines on the 040 with an instant blitter (the exact frame from the
+hook 110-180), the copies included.
 
 Without the limiter the outside view's speed and altitude digits come out garbled (the
 ReadMe's third bug, item 2 of open-work.md).

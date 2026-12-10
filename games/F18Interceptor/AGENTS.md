@@ -18,9 +18,10 @@ Read `docs/open-work.md` first.
 | `docs/development.md` | what differs from the shared workflow: inputs, the build against the shipped slave, traps |
 | `docs/internals.md` | how it loads, memory, every slave patch, the frame, time sources, measurements |
 
-The slave source is `src/` (`F-18InterceptorHD.s` with `ReadJoypad.s`). `tools/f18.py` is
+The slave source is `src/` (`F-18InterceptorHD.s` with `ReadJoypad.s`, and `blend.s`, the
+in-between frames). `tools/f18.py` is
 the game server (the demo, hunk map, frame stepping); `tools/image.py`, `prof.py`,
 `decompile.py`, `callgraph.py` and `globals.py` are the static and profile tools;
-`demo_states.sh` and `statecmp.py` compare the demo's state between builds, and
-`fieldrate.sh` measures fields per frame
+`demo_states.sh` and `statecmp.py` compare the demo's state between builds,
+`fieldrate.sh` measures fields per frame and `shown.sh` pictures shown per field
 ([development.md](docs/development.md), "Tools").
