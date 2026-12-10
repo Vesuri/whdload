@@ -75,7 +75,7 @@ FASTMEMSIZE	= $0000
 	ELSE
 CHIPMEMSIZE	= $80000
 	IFD	ENHANCED
-FASTMEMSIZE	= $6c000		; +112 KB: the in-between frames' buffers (blend.s), the mask (raster.s)
+FASTMEMSIZE	= $6c000		; +112 KB: the in-between frames' buffers (blend.s), the mask and the shadow planes (raster.s)
 	ELSE
 FASTMEMSIZE	= $50000
 	ENDC
@@ -476,11 +476,20 @@ tick_clock
 	clr.b	(a0)
 	lea	st_active(pc),a0	; the game redraws its panel
 	clr.w	(a0)
+	lea	st_stale(pc),a0
+	clr.w	(a0)
+	lea	ex_last(pc),a0
+	move.w	#-1,(a0)
 	bra	speed_regulation
 .flying	bsr	now_rel			; the exact frame's drawing time, from the hook
 	sub.l	t_hook(pc),d0
 	lea	cost_e(pc),a0
 	move.l	d0,(a0)
+	IFD	SECT
+	lea	sec_acc+4*6(pc),a0
+	add.l	d0,(a0)
+	addq.l	#1,12*4(a0)
+	ENDC
 	lea	vbl_counter(pc),a0
 	lea	tick_next(pc),a1
 	move.w	(a0),d0
@@ -504,6 +513,11 @@ tick_clock
 	bsr	wait_bovp
 	lea	pub_field(pc),a2
 	move.w	vbl_counter(pc),(a2)
+	IFD	SECT
+	bsr	now_rel			; the hook's section 11 starts (blend.s)
+	lea	sec_t+4*11(pc),a0
+	move.l	d0,(a0)
+	ENDC
 	rts
 
 ; replaces move.l #800000,d0 before divu.w d1,d0; d1 = ms for the last 8 frames

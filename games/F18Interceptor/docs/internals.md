@@ -46,8 +46,9 @@ applied after `pl_main`; open-work.md step 3):
 | `$1996c` | 20 + `$06f8` | `PL_PS fps_guard` | `$1994e`'s `move.l #800000,d0` before `divu.w d1,d0`: d1 (ms for 8 frames) at least 13 |
 
 Then `bl_init` (`src/blend.s`, step 4) resolves the PatchSeg offsets it calls and writes,
-allocates its buffers (89 KB, `MEMF_PUBLIC`; the build asks 112 KB more fast memory,
-`FASTMEMSIZE` `$6c000`, with `raster.s`'s 13 KB) and, if that worked, applies `pl_blend`:
+allocates its buffers (38 KB, `MEMF_PUBLIC`: hunks 71 and 73 and hunk 72 from `$43300`
+saved, the panel stashes, two pose snapshots; the build asks 112 KB more fast memory,
+`FASTMEMSIZE` `$6c000`, with `raster.s`'s 45 KB) and, if that worked, applies `pl_blend`:
 
 | PatchSeg offset | Hunk + offset | Patch | What |
 |---|---|---|---|
@@ -59,7 +60,8 @@ hunk 62's last 32 bytes (`$32a38` + 424; the hunk is not used) hold pointers the
 (`shown`'s counters; with `BLDIFF` where a blend frame starts and ends).
 
 Then `rs_init` (`src/raster.s`, step 5) resolves its offsets, allocates the mask plane, the
-fill table and a line buffer (13 KB, `MEMF_PUBLIC`) and, if that memory is Fast RAM (not
+fill table, a line buffer and the 3D view's shadow planes (45 KB, `MEMF_PUBLIC`) and, if
+that memory is Fast RAM (not
 below 2 MB: on a stock A1200 the game runs in Chip RAM and the blitter is faster), applies
 `pl_raster` ("Rendering and the blitter"):
 
@@ -75,6 +77,8 @@ below 2 MB: on a stock A1200 the game runs in Chip RAM and the blitter is faster
 | `$24a2a` | 36 + `$0aba` | `PL_P rs_poly` | the polygon: fill, combines and clear in one pass |
 | `$2486c` | 36 + `$08fc` | `PL_P rs_back` | the background by the CPU, then the ground in one pass |
 | `$2462e` | 36 + `$06be` | `PL_P rs_tline` | a thin line ($2455e): walked once, set or cleared per plane |
+| `$23db0` | 35 + `$0654` | `PL_P rs_disc` | a disc's rows (`$23cb2`): its four one-row blits per row by the CPU |
+| `$01274` | 0 + `$1274` | `PL_PSS rs_shend_1274` | the object passes done: the shadow planes to the real ones (and the stage marker `$3ab8c` = `$c0`) |
 
 ## Speed regulation
 
@@ -263,8 +267,13 @@ exact frame is then shown a step late, so the picture lags the simulation by one
 
 Then the exact drawing runs on the state the original's runs on. With one in-between frame
 it goes to the buffer of the last exact frame, so a buffer can miss exact frames for a
-while; its stash (5.) keeps its own panel and the instruments' lists stay the ones its
-last exact frame left, so its next exact frame draws the panel as the original would.
+while. Its stash (5.) then misses what the game drew meanwhile on frames it believes
+alternate between the buffers: instrument updates drawn on two frames in a row, and the
+full panel redraw after a view change (`$3a8ef`; without this the cockpit's instruments
+came back under the outside view). So once two exact frames in a row go to one buffer,
+the other one's next exact frame (`panel_exact`) starts from the panel rows and the radar
+list (`$437c8` + 40 x buffer, the game's only per-buffer panel record, read by `$25cf2`)
+of the buffer with the last exact frame, not from its stash.
 
 ## Time sources
 
@@ -324,9 +333,23 @@ pictures identical, `piccmp.py`; the state the blitter build's):
   `$3a953` (rows from 1 were just cleared; row 0 is never drawn).
 - `$2455e`, a thin line in the colour's planes: the line (no SING) walked once into word
   offsets and pixels, then set or cleared in each plane.
+- `$23cb2`, a disc (from the object routines in hunks 10, 13, 15 and `$1fc1c`): a span
+  table, then per row one blit per plane (`BLTCON0` `$3fa` or `$30a` by the colour
+  `$3aa0c`'s bit, A the constant `$ffff` under the first and last word masks from the
+  game's tables at `$23e2e`/`$23e76`). `rs_disc` writes the same words.
+- The 3D view in Fast RAM: from the background (`rs_back`, at the start of `$22e38`'s
+  drawing) to the end of the object passes (`$1274`; `bl_frame` at the same point) the
+  drawing list `$3a76e` points at shadow planes in Fast RAM laid out as the real ones
+  (each plane's offset from the first kept: the disc code steps 8000 bytes a plane), then
+  rows 1 to `$3aa3c` (those the background clears) go to the real planes in one copy and
+  `$3a76e` is put back. Everything drawn in between takes its planes from `$3a76e` and is
+  the CPU's: the only blits left in the code are the panel's instruments (`$25238`,
+  `$2548a`, hunk 37) and the debug overlay (`$24b1a`), all after `$1274`. On the 030 this
+  takes the clear and the polygons' read-modify-writes off the Chip bus for one 23 KB
+  copy (cockpit exact frame 318 to 253 lines); on the 68020 it is even.
 
-The text, the instruments and the copy kind still use the blitter; the CPU waits for it
-before it writes a plane.
+The panel's instruments still use the blitter; the CPU waits for it before it writes a
+plane.
 
 Before (the blitter build, `norast`):
 

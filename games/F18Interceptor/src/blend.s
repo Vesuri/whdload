@@ -78,7 +78,8 @@ bl_init
 	add.l	d0,d1
 	sub.l	a_h72e(pc),d1
 	move.l	d1,h72e_len-h72_len(a1)
-	; one block: saved state, panel stash, two snapshots
+	; one block: saved state (hunk 72 from $43300 only), panel stash, two snapshots
+	move.l	d1,d0
 	add.l	h71_len(pc),d0
 	add.l	h73_len(pc),d0
 	add.l	#8*PANEL_LEN+2*SNAP_SIZE+16,d0
@@ -93,7 +94,7 @@ bl_init
 	lea	bl_save(pc),a0
 	move.l	d0,(a0)
 	add.l	h71_len(pc),d0
-	add.l	h72_len(pc),d0
+	add.l	h72e_len(pc),d0
 	add.l	h73_len(pc),d0
 	addq.l	#3,d0
 	and.w	#-4,d0
@@ -148,9 +149,37 @@ seg_off
 .out	movem.l	(a7)+,d1/a0
 	rts
 
+; measurement build (SECT): lines per section, summed, and the times entered
+; (f18.py sect); all registers and the flags kept
+SEC_IN	MACRO
+	IFD	SECT
+	movem.l	d0/a0,-(a7)
+	move	ccr,-(a7)
+	bsr	now_rel
+	lea	sec_t+4*\1(pc),a0
+	move.l	d0,(a0)
+	move	(a7)+,ccr
+	movem.l	(a7)+,d0/a0
+	ENDC
+	ENDM
+SEC_OUT	MACRO
+	IFD	SECT
+	movem.l	d0/a0,-(a7)
+	move	ccr,-(a7)
+	bsr	now_rel
+	sub.l	sec_t+4*\1(pc),d0
+	lea	sec_acc+4*\1(pc),a0
+	add.l	d0,(a0)
+	addq.l	#1,12*4(a0)
+	move	(a7)+,ccr
+	movem.l	(a7)+,d0/a0
+	ENDC
+	ENDM
+
 ; --- the hook at $1192, in the step's frame after its simulation ---
 bl_hook
 	movem.l	d0-d7/a0-a6,-(a7)
+	SEC_OUT	11
 	bsr	bl_run
 	movem.l	(a7)+,d0-d7/a0-a6
 	move.l	a_f770(pc),-(a7)	; on to $f770, which returns to $1198
@@ -195,6 +224,7 @@ bl_run
 	lea	bl_k(pc),a0
 	move.l	d0,(a0)
 	; save the state once
+	SEC_IN	2
 	move.l	a_h71(pc),a0
 	move.l	bl_save(pc),a1
 	move.l	h71_len(pc),d0
@@ -205,11 +235,16 @@ bl_run
 	move.l	a_h73(pc),a0
 	move.l	h73_len(pc),d0
 	bsr	copy
+	SEC_OUT	2
 .frame	bsr	now_rel
 	lea	t_start(pc),a0
 	move.l	d0,(a0)
+	SEC_IN	1
 	bsr	bl_frame
+	SEC_OUT	1
+	SEC_IN	0
 	bsr	bl_restore
+	SEC_OUT	0
 	bsr	now_rel
 	sub.l	t_start(pc),d0
 	lea	cost_b(pc),a0
@@ -221,10 +256,12 @@ bl_run
 	beq.b	.drawn
 	lea	bl_k(pc),a0
 	move.l	d0,(a0)
-	bra.b	.frame
+	bra	.frame
 .drawn	move.l	a_24038(pc),a0		; the back buffer's plane pointers
 	jsr	(a0)
-.none	bsr	panel_exact
+.none	SEC_IN	5
+	bsr	panel_exact
+	SEC_OUT	5
 	; this step's poses are the next one's start
 	move.l	bl_cur(pc),a0
 	move.l	bl_prev(pc),a1
@@ -344,6 +381,9 @@ bl_frame
 	move.l	a_72dc(pc),a0
 	jsr	(a0)
 .noobj	; the outside view's speed and altitude text ($13f8), or the cockpit's HUD
+	IFND	NORASTER
+	bsr	rs_shend		; the 3D view drawn (raster.s)
+	ENDC
 	move.l	a_h71(pc),a5
 	tst.b	$3a83d-H71(a5)
 	beq.b	.hud
@@ -384,7 +424,10 @@ bl_frame
 	move.l	a_1fab6(pc),a0
 	jsr	(a0)
 	move.l	a_h71(pc),a5
-	bra	panel_fix
+	SEC_IN	10
+	bsr	panel_fix
+	SEC_OUT	10
+	rts
 
 ; before drawing an in-between frame into the back buffer: keep its own panel rows,
 ; once until its next exact frame (the HUD calls draw into the panel too)
@@ -460,13 +503,45 @@ panel_fix
 	dbf	d2,.un
 	rts
 
-; before an exact frame: its buffer's own panel back
+; before an exact frame: its buffer's own panel back. With one in-between frame a step
+; the exact frames all go to one buffer; the other's stash then misses what the game
+; drew meanwhile on frames it believes alternate (instrument updates on two frames in a
+; row, the full redraws after a view change): when that buffer next takes an exact
+; frame, its panel rows and its radar list (the game's only per-buffer panel state,
+; $437c8 + 40 * buffer) are those of the buffer with the last exact frame instead.
 panel_exact
 	move.l	a_h71(pc),a5
 	move.w	$3a724-H71(a5),d3
-	lea	st_active(pc),a0
+	lea	st_stale(pc),a0
 	tst.b	(a0,d3.w)
-	beq.b	.no
+	beq.b	.stash
+	clr.b	(a0,d3.w)
+	lea	st_active(pc),a0
+	clr.b	(a0,d3.w)
+	bsr	panel_rows
+	bsr	back_planes
+	moveq	#4-1,d2
+.cl	move.l	(a3)+,a0
+	move.l	(a2)+,a1
+	add.l	d4,a0
+	add.l	d4,a1
+	move.l	d5,d0
+	bsr	copy
+	dbf	d2,.cl
+	move.l	a_h72e(pc),a0
+	add.l	#$437c8-$43300,a0
+	move.l	a0,a1
+	tst.w	d3
+	bne.b	.r1
+	add.w	#40,a0			; from buffer 1's list to buffer 0's
+	bra.b	.r
+.r1	add.w	#40,a1
+.r	moveq	#40,d0
+	bsr	copy
+	bra.b	.track
+.stash	lea	st_active(pc),a0
+	tst.b	(a0,d3.w)
+	beq.b	.track
 	clr.b	(a0,d3.w)
 	bsr	stash_rows
 	bsr	back_planes
@@ -478,7 +553,17 @@ panel_exact
 	move.l	d5,d0
 	bsr	copy
 	dbf	d2,.un
-.no	rts
+.track	; two exact frames in a row into this buffer: the other one's stash is stale
+	move.w	$3a724-H71(a5),d3
+	lea	ex_last(pc),a0
+	cmp.w	(a0),d3
+	bne.b	.alt
+	lea	st_stale(pc),a1
+	moveq	#1,d0
+	sub.w	d3,d0
+	st	(a1,d0.w)
+.alt	move.w	d3,(a0)
+	rts
 
 ; < d3 = buffer  > a1 = its stash
 stash_of
@@ -844,6 +929,18 @@ tick_last	dc.w	0		; the last step's swap target field
 ex_idx		dc.w	0		; the buffer of the last exact frame
 st_active	dc.b	0,0		; per buffer: its stash holds its own panel rows
 st_off		dc.w	0,0		; per buffer: the stash's offset in a plane
+st_stale	dc.b	0,0		; per buffer: missed exact frames (panel_exact)
+ex_last		dc.w	-1		; the buffer of the last exact frame
 bl_valid	dc.b	0		; bl_prev holds the last step's poses
 	even
+	IFD	SECT
+	cnop	0,4
+	dc.l	'SECT'
+sec_acc	dcb.l	12,0		; 0 restore, 1 in-between frame, 2 save, 3 background,
+sec_cnt	dcb.l	12,0		; 4 polygon pass, 5 panel, 6 exact frame,
+				; 7 the CPU drawing's blitter waits, 8 discs,
+				; 9 the shadow copied, 10 an in-between's panel,
+				; 11 from the exact frame's swap to the hook
+sec_t	dcb.l	12,0
+	ENDC
 	machine	mc68000

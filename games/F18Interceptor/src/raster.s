@@ -13,6 +13,9 @@
 ROW		= 40			; bytes a row, the planes and the mask
 MASK_BYTES	= ROW*200
 TL_BYTES	= 1025*4		; a thin line's words: offset, pixels
+PLANE		= ROW*200		; a display plane, the planes one after another
+SH_BYTES	= 4*PLANE		; the 3D view's shadow planes
+RS_BYTES	= MASK_BYTES+512*2+TL_BYTES+SH_BYTES+16
 
 ; --- set up (from _patchexe, after bl_init) ---
 rs_init
@@ -26,7 +29,7 @@ rs_init
 	move.l	d0,(a2)+
 	cmp.l	a3,a2
 	bne.b	.res
-	move.l	#MASK_BYTES+512*2+TL_BYTES+16,d0
+	move.l	#RS_BYTES,d0
 	move.l	#MEMF_PUBLIC|MEMF_CLEAR,d1
 	move.l	4.w,a6
 	jsr	_LVOAllocMem(a6)
@@ -35,7 +38,7 @@ rs_init
 	cmp.l	#$200000,d0		; no Fast RAM (a stock A1200): the blitter is faster
 	bhs.b	.fast
 	move.l	d0,a1
-	move.l	#MASK_BYTES+512*2+TL_BYTES+16,d0
+	move.l	#RS_BYTES,d0
 	jsr	_LVOFreeMem(a6)
 	bra	.fail
 .fast	addq.l	#3,d0
@@ -50,7 +53,10 @@ rs_init
 	add.l	#512*2,d0
 	lea	rs_tlbuf(pc),a0
 	move.l	d0,(a0)
-	sub.l	#512*2,d0
+	add.l	#TL_BYTES,d0
+	lea	rs_shadow(pc),a0
+	move.l	d0,(a0)
+	sub.l	#TL_BYTES+512*2,d0
 	; the inclusive fill a byte at a time, bit 0 first: [carry*256+byte] = carry' << 8 | byte'
 	move.l	d0,a0
 	moveq	#0,d2			; carry in, byte
@@ -92,6 +98,8 @@ pl_raster
 	PL_P	$24a2a,rs_poly		; the polygon: fill, combines and clear in one pass
 	PL_P	$2486c,rs_back		; the background's four blits
 	PL_P	$2462e,rs_tline		; $2455e's line blit per plane
+	PL_P	$23db0,rs_disc		; a disc's rows: four one-row blits each
+	PL_PSS	$01274,rs_shend_1274,2	; the 3D view drawn: the shadow to the planes
 	PL_END
 
 ; at $8a2, the mask's pointer stored: ours instead of the game's Chip block
@@ -106,8 +114,21 @@ rs_maskptr
 ; the blitter idle before the CPU writes where it may be drawing
 rs_bwait
 	tst.b	$dff002
+	IFD	SECT
+	btst	#6,$dff002
+	beq.b	.done
+	machine	mc68020
+	SEC_IN	7
+	machine	mc68000
+	ENDC
 .w	btst	#6,$dff002
 	bne.b	.w
+	IFD	SECT
+	machine	mc68020
+	SEC_OUT	7
+	machine	mc68000
+.done
+	ENDC
 	rts
 
 ; d0 = address: not the mask in Fast RAM? then wait for the blitter
@@ -464,6 +485,17 @@ rs_poly
 ; from the mask, kind: 0 and not, 1 or, 2 xor, 3 the filled words written), row by row;
 ; the mask cleared
 rs_pass
+	IFD	SECT
+	machine	mc68020
+	SEC_IN	4
+	machine	mc68000
+	bsr.b	rs_pass0
+	machine	mc68020
+	SEC_OUT	4
+	machine	mc68000
+	rts
+	ENDC
+rs_pass0
 	movem.l	d0-d7/a0-a6,-(a7)
 	move.l	rs_end(pc),d0
 	bsr	rs_wait_chip		; the mask in Chip RAM: not here, but as rs_fill
@@ -527,41 +559,129 @@ rs_pass
 	lea	rs_row+128(pc),a1
 	move.w	d7,d5
 	subq.w	#1,d1
-	bmi.b	.cand
-	beq.b	.cor
+	bmi	.cand
+	beq	.cor
 	subq.w	#2,d1
-	beq.b	.cset
-.cxor	move.w	-(a1),d0
-	beq.b	.cxn
+	beq	.cset
+; each kind in longs (the Chip bus is 32 bits): a word first when the row's end is not
+; long aligned, then pairs, then a last word; a zero word leaves the plane as it is
+.cxor	bsr	.calign
+	bne.b	.cxl
+	move.w	-(a1),d0
+	subq.l	#2,a6
+	beq.b	.cxl0
 	eor.w	d0,(a6)
-.cxn	subq.l	#2,a6
-	dbf	d5,.cxor
-	bra.b	.cpn
-.cor	move.w	-(a1),d0
-	beq.b	.con
-	cmp.w	#-1,d0
-	bne.b	.corm
-	move.w	d0,(a6)
-	bra.b	.con
-.corm	or.w	d0,(a6)
-.con	subq.l	#2,a6
-	dbf	d5,.cor
-	bra.b	.cpn
-.cand	move.w	-(a1),d0
-	beq.b	.can
+.cxl0	subq.w	#1,d5
+.cxl	bsr	.cpairs
+	bmi.b	.cxo
+.cxp	move.l	-(a1),d0
+	subq.l	#4,a6
+	beq.b	.cxq
+	eor.l	d0,(a6)
+.cxq	dbf	d4,.cxp
+.cxo	btst	#0,d5
+	beq	.cpn
+	move.w	-(a1),d0
+	beq	.cpn
+	eor.w	d0,-(a6)
+	bra	.cpn
+.cor	bsr	.calign
+	bne.b	.col
+	move.w	-(a1),d0
+	subq.l	#2,a6
+	beq.b	.col0
+	or.w	d0,(a6)
+.col0	subq.w	#1,d5
+.col	bsr	.cpairs
+	bmi.b	.coo
+.cop	move.l	-(a1),d0
+	subq.l	#4,a6
+	beq.b	.coq
+	cmp.l	#-1,d0
+	beq.b	.cof
+	or.l	d0,(a6)
+	dbf	d4,.cop
+	bra.b	.coo
+.cof	move.l	d0,(a6)
+.coq	dbf	d4,.cop
+.coo	btst	#0,d5
+	beq	.cpn
+	move.w	-(a1),d0
+	beq	.cpn
+	or.w	d0,-(a6)
+	bra	.cpn
+.cand	bsr	.calign
+	bne.b	.cal
+	move.w	-(a1),d0
+	subq.l	#2,a6
 	not.w	d0
-	beq.b	.canz
 	and.w	d0,(a6)
-	bra.b	.can
-.canz	move.w	d0,(a6)
-.can	subq.l	#2,a6
-	dbf	d5,.cand
-	bra.b	.cpn
-.cset	move.w	-(a1),d0
-	beq.b	.csn
+	subq.w	#1,d5
+.cal	bsr	.cpairs
+	bmi.b	.cao
+.cap	move.l	-(a1),d0
+	subq.l	#4,a6
+	beq.b	.caq
+	not.l	d0
+	beq.b	.caz
+	and.l	d0,(a6)
+	dbf	d4,.cap
+	bra.b	.cao
+.caz	move.l	d0,(a6)
+.caq	dbf	d4,.cap
+.cao	btst	#0,d5
+	beq	.cpn
+	move.w	-(a1),d0
+	not.w	d0
+	and.w	d0,-(a6)
+	bra	.cpn
+.cset	bsr	.calign
+	bne.b	.csl
+	move.w	-(a1),d0
+	subq.l	#2,a6
+	beq.b	.csl0
 	move.w	d0,(a6)
-.csn	subq.l	#2,a6
-	dbf	d5,.cset
+.csl0	subq.w	#1,d5
+.csl	bsr	.cpairs
+	bmi.b	.cso
+.csp	move.l	-(a1),d0
+	subq.l	#4,a6
+	beq.b	.csq
+	tst.w	d0
+	beq.b	.csh
+	swap	d0
+	tst.w	d0
+	beq.b	.csl2
+	swap	d0
+	move.l	d0,(a6)
+	dbf	d4,.csp
+	bra.b	.cso
+.csh	swap	d0			; the low word zero: the high word only
+	move.w	d0,(a6)
+	dbf	d4,.csp
+	bra.b	.cso
+.csl2	swap	d0			; the high word zero: the low word only
+	move.w	d0,2(a6)
+.csq	dbf	d4,.csp
+.cso	btst	#0,d5
+	beq	.cpn
+	move.w	-(a1),d0
+	beq	.cpn
+	move.w	d0,-(a6)
+	bra	.cpn
+; < A6 the plane's last word of the row > A6 past it, NE when that is long aligned (D5
+; the words - 1 as before; with EQ the caller does one word and takes it off D5)
+.calign	addq.l	#2,a6
+	move.w	a6,d4
+	and.w	#2,d4
+	eor.w	#2,d4
+	rts
+; < D5 the words left - 1 > D4 the pairs - 1 (MI: none), D5 bit 0 a last word
+.cpairs	addq.w	#1,d5
+	move.w	d5,d4
+	lsr.w	#1,d4
+	subq.w	#1,d4
+	rts
 .cpn	dbf	d2,.cplane
 .rnext	sub.l	d3,a0
 	dbf	d6,.row
@@ -727,6 +847,10 @@ rs_tline
 ; --- $2486c: the view's background, rows 1 to $3aa3c of each plane: plane 0 clear, 1 set,
 ; 2 set with $3a953 (else clear), 3 clear; then the ground ($249be-$249ec).
 rs_back
+	machine	mc68020
+	SEC_IN	3
+	machine	mc68000
+	bsr	rs_shbegin
 	bsr	rs_bwait
 	move.l	ra_76e(pc),a2
 	move.l	(a2),a2			; A2: the planes, as the game's at $249be
@@ -734,15 +858,15 @@ rs_back
 	move.w	(a0),d1			; rows
 	ble.b	.go
 	moveq	#0,d0
-	bsr.b	.plane			; plane 0
+	bsr	.plane			; plane 0
 	moveq	#-1,d0
-	bsr.b	.plane			; plane 1
+	bsr	.plane			; plane 1
 	moveq	#0,d0
 	move.l	ra_953(pc),a0
 	tst.b	(a0)
 	beq.b	.p2
 	moveq	#-1,d0
-.p2	bsr.b	.plane
+.p2	bsr	.plane
 	moveq	#0,d0
 	bsr.b	.plane			; plane 3
 	sub.w	#16,a2
@@ -776,7 +900,11 @@ rs_back
 	clr.w	(a3)+
 	moveq	#2,d6
 .one	bsr	rs_pass
-.skip	lea	$dff000,a0
+.skip
+	machine	mc68020
+	SEC_OUT	3
+	machine	mc68000
+	lea	$dff000,a0
 	move.l	ra_249f2(pc),-(a7)
 	rts
 ; D0 the long, D1.w rows, A2 the plane's pointer (advanced)
@@ -798,6 +926,206 @@ rs_back
 .row	movem.l	d0/d2-d6/a3-a6,-(a1)	; 40 bytes
 	dbf	d1,.row
 	movem.l	(a7)+,d1-d7/a1/a3-a6
+	rts
+
+; --- $23db0: a disc ($23cb2), its rows from the span table, each row one blit per plane:
+; BLTCON0 $3fa (A or C) where the colour's bit is set, else $30a (C and not A), A the
+; constant $ffff under the first and last word masks, D = C, the planes 8000 bytes apart.
+; The masks and the width are worked out as the game's, from its own tables.
+; < A1 the row in the first plane, A4 the span table, D4/D6 its counts, A6 the frame
+;   (-6: x offset)
+rs_disc
+	machine	mc68020
+	SEC_IN	8
+	machine	mc68000
+	bsr	rs_bwait
+	movem.l	d2-d3/a3,-(a7)
+	move.l	ra_aa0c(pc),a3
+	move.w	(a3),a3			; A3: the colour
+.row	move.w	(a4),d0
+	add.w	-6(a6),d0
+	bge.b	.x0
+	clr.w	d0
+.x0	move.w	2(a4),d7
+	add.w	-6(a6),d7
+	cmp.w	#320,d7
+	blt.b	.x1
+	move.w	#319,d7
+.x1	sub.w	d0,d7
+	move.w	d0,d1
+	and.w	#15,d0
+	and.w	#-16,d1
+	asr.w	#3,d1
+	lea	(a1,d1.w),a0
+	move.w	d7,d1
+	move.w	d0,d7
+	neg.w	d0
+	add.w	#16,d0
+	cmp.w	d1,d0
+	ble.b	.f
+	move.w	d1,d0
+	addq.w	#1,d0
+.f	sub.w	d0,d1
+	add.w	d0,d0
+	move.l	ra_23e2e(pc),a2
+	move.w	(a2,d0.w),d2
+	ror.w	d7,d2			; D2: the first word's mask
+	moveq	#1,d5			; D5: the words
+	cmp.w	#15,d1
+	blt.b	.m
+	move.w	d1,d0
+	addq.w	#1,d0
+	and.w	#-16,d0
+	sub.w	d0,d1
+	asr.w	#4,d0
+	add.w	d0,d5
+.m	moveq	#-1,d3			; D3: the last word's mask
+	tst.w	d1
+	blt.b	.l
+	addq.w	#1,d5
+	add.w	d1,d1
+	move.l	ra_23e76(pc),a2
+	move.w	(a2,d1.w),d3
+.l	and.w	#63,d5
+	bne.b	.w
+	moveq	#64,d5
+.w	move.w	a3,d1
+	moveq	#3,d7
+.plane	move.l	a0,a2
+	cmp.w	#1,d5
+	bne.b	.many
+	move.w	d2,d0
+	and.w	d3,d0
+	lsr.w	#1,d1
+	bcc.b	.c1
+	or.w	d0,(a2)
+	bra.b	.pn
+.c1	not.w	d0
+	and.w	d0,(a2)
+	bra.b	.pn
+.many	move.w	d5,d0
+	subq.w	#3,d0			; the words between, - 1
+	lsr.w	#1,d1
+	bcc.b	.clr
+	or.w	d2,(a2)+
+	tst.w	d0
+	bmi.b	.s2
+.s1	move.w	#-1,(a2)+
+	dbf	d0,.s1
+.s2	or.w	d3,(a2)
+	bra.b	.pn
+.clr	not.w	d2
+	not.w	d3
+	and.w	d2,(a2)+
+	tst.w	d0
+	bmi.b	.c3
+.c2	clr.w	(a2)+
+	dbf	d0,.c2
+.c3	and.w	d3,(a2)
+	not.w	d2
+	not.w	d3
+.pn	lea	8000(a0),a0
+	dbf	d7,.plane
+	lea	ROW(a1),a1
+	tst.w	d4
+	blt.b	.e
+	addq.w	#4,a4
+	subq.w	#1,d4
+	bge	.row
+.e	subq.w	#4,a4
+	subq.w	#1,d6
+	bge	.row
+	movem.l	(a7)+,d2-d3/a3
+	machine	mc68020
+	SEC_OUT	8
+	machine	mc68000
+	move.l	ra_23f6a(pc),-(a7)
+	rts
+
+; --- the 3D view in Fast RAM: from the background (the start of $22e38's drawing) to the
+; end of the object passes ($1274, bl_frame's .noobj) the planes drawn ($3a76e) are
+; shadow planes in Fast RAM, laid out as the real ones (each plane's offset from the
+; first kept: the disc code steps 8000 bytes a plane), then rows 1 to $3aa3c (those the
+; background clears) are copied to the real planes and the list is put back. Everything
+; drawn in between takes its planes from $3a76e and is the CPU's (pl_raster).
+rs_shbegin
+	IFD	NOSHADOW
+	rts
+	ENDC
+	movem.l	d0-d2/a0-a2,-(a7)
+	lea	rs_shon(pc),a2
+	tst.b	(a2)
+	bne.b	.out
+	move.l	ra_76e(pc),a0
+	move.l	(a0),a1			; the back buffer's planes
+	move.l	12(a1),d1		; the first plane
+	lea	rs_shlist(pc),a2
+	moveq	#3,d2
+.l	move.l	(a1)+,d0
+	sub.l	d1,d0
+	cmp.l	#3*PLANE,d0
+	bhi.b	.out			; not laid out as expected: no shadow
+	add.l	rs_shadow(pc),d0
+	move.l	d0,(a2)+
+	dbf	d2,.l
+	lea	rs_shreal(pc),a2
+	move.l	(a0),(a2)
+	lea	rs_shlist(pc),a2
+	move.l	a2,(a0)
+	lea	rs_shon(pc),a2
+	st	(a2)
+.out	movem.l	(a7)+,d0-d2/a0-a2
+	rts
+
+; at $1274: move.w #$c0,$3ab8c (the stage marker) replaced
+rs_shend_1274
+	bsr.b	rs_shend
+	move.l	a0,-(a7)
+	move.l	ra_ab8c(pc),a0
+	move.w	#$c0,(a0)
+	move.l	(a7)+,a0
+	rts
+
+rs_shend
+	movem.l	d0-d7/a0-a3,-(a7)
+	lea	rs_shon(pc),a0
+	tst.b	(a0)
+	beq	.out
+	sf	(a0)
+	IFD	SECT
+	machine	mc68020
+	SEC_IN	9
+	machine	mc68000
+	ENDC
+	move.l	ra_76e(pc),a0
+	move.l	rs_shreal(pc),a1
+	move.l	a1,(a0)			; the real planes back
+	bsr	rs_bwait
+	move.l	ra_aa3c(pc),a0
+	move.w	(a0),d7			; rows
+	ble.b	.done
+	subq.w	#1,d7
+	lea	rs_shlist(pc),a2
+	moveq	#3,d6
+.plane	move.l	(a2)+,a0
+	move.l	(a1)+,a3
+	lea	ROW(a0),a0		; from row 1
+	lea	ROW(a3),a3
+	move.w	d7,d5
+.row	movem.l	(a0)+,d0-d4
+	movem.l	d0-d4,(a3)
+	movem.l	(a0)+,d0-d4
+	movem.l	d0-d4,20(a3)
+	lea	ROW(a3),a3
+	dbf	d5,.row
+	dbf	d6,.plane
+.done
+	IFD	SECT
+	machine	mc68020
+	SEC_OUT	9
+	machine	mc68000
+	ENDC
+.out	movem.l	(a7)+,d0-d7/a0-a3
 	rts
 
 ; --- $24f92: the mask's box cleared ($0d0c, A = B = D = the mask) ---
@@ -910,6 +1238,10 @@ rs_mask		dc.l	0
 rs_mask_end	dc.l	0
 rs_filltab	dc.l	0
 rs_tlbuf	dc.l	0
+rs_shadow	dc.l	0		; the shadow planes
+rs_shreal	dc.l	0		; the real list while the shadow is on
+rs_shlist	dc.l	0,0,0,0		; the shadow's list
+rs_shon		dc.b	0,0		; set: $3a76e is rs_shlist
 rs_mod		dc.w	0		; the fill's modulo, the combines' too
 rs_size		dc.w	0		; the fill's BLTSIZE, the box
 rs_cmod		dc.w	ROW		; BLTCMOD as the polygons' blits last set it
@@ -931,4 +1263,9 @@ ra_aa3c		dc.l	$3aa3c		; the view's rows
 ra_953		dc.l	$3a953		; plane 2 set in the background
 ra_249f2	dc.l	$249f2		; after the ground
 ra_22e5a	dc.l	$22e5a		; the ground's polygon
+ra_aa0c		dc.l	$3aa0c		; a disc's colour
+ra_23e2e	dc.l	$23e2e		; its first word's masks by pixels
+ra_23e76	dc.l	$23e76		; its last word's masks by pixels - 1
+ra_23f6a	dc.l	$23f6a		; its end (unlk, rts)
+ra_ab8c		dc.l	$3ab8c		; the frame's stage marker
 rs_addrs_end

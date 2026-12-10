@@ -94,25 +94,33 @@ icon.
    (030 and 040 15-17, `a1200-fast` 4.33 fields per step, the A500 10.60) until step 5.
 5. **Raise the rendering ceiling.** In progress, in the `enhanced` build with Fast RAM
    (internals.md, "Rendering and the blitter"): the polygons (edges, fill, combines,
-   clear in one pass, the mask in Fast RAM), the background with the ground and the thin
-   lines by the CPU, the 3D view's pixels the blitter's. Exact frame drawing, lines median
-   (cockpit `$120`, outside `$1e0`, `$260`; `tools/shown.sh`):
+   clear in one pass, the mask in Fast RAM), the background with the ground, the thin
+   lines and the discs by the CPU, the 3D view drawn into shadow planes in Fast RAM and
+   copied to Chip RAM once a frame; the 3D view's pixels the blitter's. Exact frame
+   drawing, lines median (cockpit `$120`, outside `$1e0`, `$260`; `tools/shown.sh`):
 
    | Setup | blitter (`norast`) | CPU |
    |---|---|---|
-   | a1200-030 | 1010, 1001, 539 | 339, 213, 206 |
-   | a1200-040 (no MMU) | 1104, 973, 572 | 661, 371, 355 |
-   | a1200-fast | 1642, 1696, 818 | 1483, 1560, 718 |
-   | a1200 (no Fast RAM) | 2149, 2128, 1033 | the blitter kept |
+   | a1200-030 | 1010, 1001, 539 | 258, 209, 201 |
+   | a1200-040 | 1104, 973, 572 | 466, 337, 346 |
+   | a1200-fast | 1642, 1696, 818 | 1520, 1595, 742 |
+   | a1200 (no Fast RAM) | 2418, 2395 | the blitter kept |
 
-   Pictures a second on the 030 with the in-between frames drawn as they fit (one or two a
-   step): 34.0 in the cockpit, 40.2 and 43.5 outside (an in-between frame 356, 259, 265
-   lines); the 040 19.2, 27.2, 29.9; `a1200-fast` none fit (11.2, 9.0, 17.0, as before).
-   Next, on the 030: the HUD (`$27d78`) and the instruments; the in-between frame's
-   own costs (the panel copy, 8.8 KB Chip to Chip); the blitter's idle interrupt. The
-   background and the ground fused into one pass measured no gain (338/213/206 lines) and
-   was dropped. The emulated 040 is slower than the 030 here (FS-UAE's 040 is not
-   hardware's timing).
+   Pictures a second on the 030 with the in-between frames drawn as they fit: 43.0 in
+   the cockpit, 43.2 and 44.8 outside (an in-between frame 269, 250, 248 lines); the 040
+   19.8, 27.0, 30.2; `a1200-fast` none fit (10.8, 9.0, 16.5). Where the 030's cockpit
+   frame goes (`sect` build, lines): the shadow copy 78, the polygon passes about 87 (24
+   a frame), the background 15; an in-between frame also restores the state (12) and
+   copies the exact frame's panel (18-31, Chip to Chip). The simulation before the hook
+   is 7. Three frames a step need each under a field (313) with room to spare; the
+   in-between frames' maximum is over it. Next, on the 030: the polygon pass (rows as
+   spans between the edge pixels instead of every word of the box), the panel copy (the
+   panel shown from the exact frame's buffer by the copper instead), the instruments
+   `$25238`/`$2548a` in the in-between frames (they draw the panel only, which the panel
+   copy replaces), the blitter's idle interrupt. The background and the ground fused into
+   one pass and the combines in longs measured no gain worth keeping apart (the longs
+   stay). The emulated 040 is slower than the 030 here (FS-UAE's 040 is not hardware's
+   timing).
 6. **Validation.** The demo identical to the original at every tick (enhanced and
    plain, `demo_states.sh`); world time against wall time within 1% on every render schedule; input applied
    once per tick; in-between frames dumped and looked at (camera, objects, horizon, cockpit),

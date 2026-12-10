@@ -86,7 +86,7 @@ so state and timing compare between machines at equal frame counters.
 | `tools/globals.py who ROOTS OFF... \| coupled SIM DRAW` | readers and writers of globals in the decompiled C; the draw-to-simulation couplings |
 | `tools/callgraph.py [OFF...]` | for each call of a routine (default the frame `$1124`): its static subtree's size, whether it reaches the drawing primitives, the globals it writes. Blind to `jsr (an)` |
 | `tools/fieldrate.sh INSTANCE SETUP BUILD 'WHD_ARGS' ['EXTRA_ARGS']` | the fields-per-frame sweep below in one boot: each scene's average and the run's |
-| `tools/shown.sh INSTANCE SETUP BUILD 'WHD_ARGS' 'EXTRA_ARGS' FRAME...` | pictures shown in 200 fields from each frame counter (`f18.py shown`; the enhanced build counts copper list changes in the VBL) |
+| `tools/shown.sh INSTANCE SETUP BUILD 'WHD_ARGS' 'EXTRA_ARGS' FRAME...` | pictures shown in 200 fields from each frame counter (`f18.py shown`; the enhanced build counts copper list changes in the VBL). `CMD=sect` with the `sect` build prints lines per section of the frame instead (`f18.py sect`); `BOOTF` the boot wait in fields (700; the stock A1200 needs about 2000, a loaded host 1500) |
 | `f18.py swaps N DIR` | each publication (the in-between frames too) as a PNG with its field, frame counter and buffer: for looking at the in-between frames |
 | `f18.py blenddiff N` | the `bldiff` build: which hunks an in-between frame changes, before its restore |
 
@@ -108,6 +108,14 @@ WHD='CUSTOM1=1 CACHE' tools/demo_states.sh e1 enhanced                # then sta
 `norast` (`-DENHANCED -DNORASTER`) is the enhanced build with the polygons on the blitter,
 `nbnr` the same without in-between frames, and `blforce` (`-DBLFORCE`) draws the
 in-between frames every step whether they fit or not (to measure and look at them).
+`noshadow` (`-DNOSHADOW`) draws the 3D view into Chip RAM directly (the shadow's A/B).
+`sect` (`-DSECT`) sums the raster lines of each part of the frame (restore, in-between
+frame, save, background, polygon pass, panel, exact frame, blitter waits, discs, the
+shadow copy, an in-between's panel, the swap to the hook) for `f18.py sect`:
+
+```sh
+CMD=sect tools/shown.sh r1 a1200-030 sect 'CUSTOM1=1 CACHE DCACHE' '' 120 1e0 260
+```
 `demo_states.sh` with `PIC=1` also saves each drawn picture (`f18.py drawn`: at the swap
 call, `$3a76e`'s planes); `tools/piccmp.py A B` compares two runs' pictures by frame counter
 (the 3D view and the panel apart). `f18.py bdrawn OFF FILE` saves them at a code offset.
