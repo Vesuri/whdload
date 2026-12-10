@@ -51,6 +51,7 @@ ReadMe and only the files that changed replaced. Install it as you would the ori
 | Virus Enhanced | John Selck | [2.0b (22.11.2026)](https://github.com/Vesuri/whdload/releases/tag/VirusEnhanced-2.0b-20261122) |
 | Vroom Enhanced | Mr.Larmer & CFou | [2.0b (24.11.2026)](https://github.com/Vesuri/whdload/releases/tag/VroomEnhanced-2.0b-20261124) |
 | Vroom Multiplayer Enhanced | Mr.Larmer, CFou | [2.0b (03.12.2026)](https://github.com/Vesuri/whdload/releases/tag/VroomMultiplayerEnhanced-2.0b-20261203) |
+| Warhead Enhanced | Wepl | not yet released |
 | Wing Commander Enhanced | Psygore | [2.0b (19.11.2026)](https://github.com/Vesuri/whdload/releases/tag/WingCommanderEnhanced-2.0b-20261119) |
 | Zany Golf Enhanced | Bored Seal | [2.0b (17.11.2026)](https://github.com/Vesuri/whdload/releases/tag/ZanyGolfEnhanced-2.0b-20261117) |
 
