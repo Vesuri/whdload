@@ -250,7 +250,24 @@ _pl020		PL_START
 		PL_PS	$46bb2-$ab2,_hline2	;stale with the caches on)
 		PL_W	$46bba-$ab2,$4ed0	;jmp (a0)
 		PL_W	$46bbc-$ab2,$4e71	;nop
-		PL_END
+		PL_PSS	$5ba72-$ab2,_txtc,2	;the text's colour: two branch words it
+		PL_PSS	$5b926-$ab2,_txtc,2	;rewrites ($5bb08, $5bb3a), then the caches
+		PL_END				;flushed
+
+; a1 the colour's table, d0 the colour * 2: the second branch word, then the caches flushed
+; (stale, the text drew in an earlier string's colour: GAME CONTROL's menu red with yellow
+; flecks with the caches on)
+_txtc		move.w	(0,a1,d0.w),$5bb3a
+		cmp.w	_tcol(pc),d0		;(only when the colour changed)
+		beq	.x
+		movem.l	d0-d1/a0-a2,-(a7)
+		lea	_tcol(pc),a0
+		move.w	d0,(a0)
+		move.l	(_resload),a2
+		jsr	(resload_FlushCache,a2)
+		movem.l	(a7)+,d0-d1/a0-a2
+.x		rts
+_tcol		dc.w	-1			;the colour the caches last saw
 
 	;68020 or better, Enhanced framerate
 _plfast		PL_START
@@ -1242,8 +1259,18 @@ _rbody		move.l	_expmem(pc),d0
 		move.l	_expmem(pc),d0
 		add.l	#RSAVE,d0
 		move.l	d0,a1
-		bsr	_rrest
-		movem.l	(a7)+,d0-a6
+		move.w	($5bb08).l,d2
+		move.w	($5bb3a).l,d3
+		bsr	_rrest			;the text's branch words among them:
+		cmp.w	($5bb08).l,d2		;when they changed, the caches flushed
+		bne	.fl
+		cmp.w	($5bb3a).l,d3
+		beq	.nf
+.fl		lea	_tcol(pc),a0
+		move.w	#-1,(a0)
+		move.l	(_resload),a2
+		jsr	(resload_FlushCache,a2)
+.nf		movem.l	(a7)+,d0-a6
 .none		rts
 
 ; a1 save area: the render pass's ranges out to it, or back

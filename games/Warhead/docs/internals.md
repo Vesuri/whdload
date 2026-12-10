@@ -130,6 +130,13 @@ On a 68020 or better:
   at `$46d3e` and then taking that branch (`$46bba`); with the caches on the branch can run
   stale. `_hline` keeps the displacement, `_hline2` (at `$46bb2`) puts the target into `a0`
   (unused by the cases), computed from its own return address, and `$46bba` is `jmp (a0)`.
+- **The text's colour is flushed to the caches** (68020 or better). The text routine
+  (`$5ba56`, program offset `$54e9a`) and the colour setter `$5b90c` write the colour's
+  branch displacements into `$5bb08` and `$5bb3a` and the character code takes them; with
+  the instruction cache on, text could draw in an earlier string's colour (GAME CONTROL's
+  menu red with yellow flecks). `_txtc` (at `$5ba72`, `$5b926`) writes the second word and
+  flushes the caches when the colour changed; the render pass flushes when restoring the
+  two words changed them.
 - **The renderer's code runs from Fast RAM** (with `CUSTOM1`, when WHDLoad grants the
   optional 16 KB of ExpMem, `ws_ExpMem` = `-$4000`). `_reloc`, at load time ($ab2 below the
   run addresses), copies `$45f18`-`$47e44` (program offsets `$3e8aa`-`$407d6`: span fill,
