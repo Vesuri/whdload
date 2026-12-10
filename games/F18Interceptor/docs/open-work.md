@@ -1,7 +1,8 @@
 # Open work
 
-No changes to the released slave yet. `src/` is JOTD's 2.0 source plus measurement-only
-builds (`nolimit`, `render2a`, `render2b`: development.md) that leave the release bytes
+No changes to the released slave yet. `src/` is JOTD's 2.0 source plus the enhanced
+framerate in development (`enhanced`) and measurement-only builds (`nolimit`, `render2a`,
+`render2b`), all in builds of their own (development.md) that leave the release bytes
 unchanged; the game directory
 sets it up on the repository layout: it unpacks, builds (equivalent to the shipped slave,
 [development.md](development.md)), and boots on the a500-1.5m and the a1200. `tools/`
@@ -67,13 +68,16 @@ icon.
    restore it after, all but the per-buffer bookkeeping of what each buffer shows (the
    instruments' lists, `$437c8`/`$437f0`), and each step needs one draw of its exact
    state for the couplings: the tick lands on a field (Decisions).
-3. **A fixed simulation clock.** In enhanced mode the main loop counts fields in the VBL:
-   when a tick is due (every 3 fields; bounded catch-up, rebased after pause and menus) it
-   runs the original frame `$1124` unchanged, simulation and the exact draw, so every
-   coupling sees what it sees in the original. `$197d6` keeps its one-second timers and
-   loses its wait; `$1994e`'s fps division needs a guard then (it divides by zero without
-   the wait). Check: the demo identical to the original's at every frame counter
-   (`tools/demo_states.sh`, `statecmp.py`), with no frames in between yet.
+3. **A fixed simulation clock.** Done, in the `enhanced` build (`CUSTOM1=1` on a 68020 or
+   better; internals.md, "Patches"): while flying, the swap waits for the step's field, a
+   step every 3 fields with catch-up up to 2 steps and a restart after menus and pause;
+   the frame `$1124` runs unchanged; `$197d6` measures once instead of waiting; `$1994e`'s
+   division is guarded. The demo's simulation state is identical to the original's at
+   every compared frame counter, the remaining differences all real time (internals.md,
+   "Measurements"). The 030 and 040 hold 3 fields a step in the cockpit and take 3.2-3.9
+   outside, where the frame does not fit; the A1200 takes 4.4 on average and the A500 is
+   unchanged. So the in-between frames of step 4 only have room once step 5 makes frames
+   cheaper; until then step 4 is checked where frames fit (the cockpit on the 030/040).
 4. **Frames between ticks**: interpolation, on the two fields after each tick. Save the
    game's state (hunks 2, 71, 72, less the per-buffer bookkeeping of what each buffer shows:
    the instruments' lists `$437c8`/`$437f0` and whatever else the check below shows); write

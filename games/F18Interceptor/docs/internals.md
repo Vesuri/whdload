@@ -35,6 +35,16 @@ Each was checked against the bytes at that place in `data/F-18 Interceptor`.
 | `$3a964` | 71 + `$027c` | `PL_B` 1 | protection passed flag |
 | `$451c8` | 76 + `$0070` | `PL_P sound_delay` | a CPU-timed sound delay becomes a 5-line beam wait |
 
+`pl_enhanced` (the `enhanced` build only, `IFD ENHANCED`: CUSTOM1 on a 68020 or better,
+applied after `pl_main`; open-work.md step 3):
+
+| PatchSeg offset | Hunk + offset | Patch | What |
+|---|---|---|---|
+| `$08286` | 0 + `$8286` | `PL_PS tick_clock` | while flying, the swap waits for the step's field: a step every 3 fields (`TICK_FIELDS`) on the VBL's count; more than 2 steps late, or a deadline over a step ahead of the count (after menus, pause), restarts the clock at this field. Outside flight `speed_regulation`'s text pacing |
+| `$092e6` | 0 + `$92e6` | `PL_PS vbl_hook` | counts fields also with C3 |
+| `$19942` | 20 + `$06ce` | `PL_W rts` | `$197d6`'s `bra` back into its wait: the frame time (`$3abc2`) is measured once, no wait |
+| `$1996c` | 20 + `$06f8` | `PL_PS fps_guard` | `$1994e`'s `move.l #800000,d0` before `divu.w d1,d0`: d1 (ms for 8 frames) at least 13 |
+
 ## Speed regulation
 
 paraj's fix (2.0): the VBL hook counts fields, and at the frame's `WaitBOVP` the slave waits
@@ -262,6 +272,33 @@ instruction rate, so this shows fit, not a hardware frame rate.)
 | `$1c0`-`$200` | 3.41 | 2.56 | 3.42 | 2.61 | 1.01 |
 | `$200`-`$240` | 3.52 | 3.30 | 3.52 | 3.33 | 0.98 |
 | `$240`-`$280` | 3.38 | 2.88 | 3.35 | 2.88 | 1.00 |
+
+The `enhanced` build (`CUSTOM1=1`, a step every 3 fields; `tools/fieldrate.sh`):
+
+| Frames | a500-1.5m | a1200-fast | a1200-030 | a1200-040 |
+|---|---:|---:|---:|---:|
+| `$010`-`$040` | 14.21 | 6.06 | 3.90 | 3.90 |
+| `$040`-`$080` | 12.47 | 5.42 | 3.70 | 3.69 |
+| `$080`-`$0c0` | 13.33 | 5.89 | 3.81 | 3.81 |
+| `$0c0`-`$100` | 9.39 | 3.72 | 3.17 | 3.19 |
+| `$100`-`$140` | 7.34 | 3.08 | 3.02 | 3.02 |
+| `$140`-`$180` | 7.45 | 3.25 | 2.98 | 2.98 |
+| `$180`-`$1c0` | 7.84 | 3.12 | 3.00 | 3.00 |
+| `$1c0`-`$200` | 9.98 | 4.06 | 3.12 | 3.12 |
+| `$200`-`$240` | 12.88 | 5.03 | 3.30 | 3.30 |
+| `$240`-`$280` | 11.98 | 4.61 | 2.91 | 2.91 |
+| all | 10.60 | 4.38 | 3.28 | 3.28 (15.3 steps/s) |
+
+The 030 and 040 hold 3 fields where a frame fits (the cockpit; under 3 is catch-up after a
+late step) and are blitter-bound outside; the A1200 is renderer-bound everywhere; the A500
+keeps the original loop (10.58 before). The demo's state against the original's at 63 frame
+counters (`demo_states.sh` with `WHD='CUSTOM1=1 CACHE'`, `statecmp.py` less a second
+original run): 14-31 bytes a frame, not growing, all real time: `timer.device`'s time
+(hunk 2 + `$299e`, `$3abaa`-`$3abce`), the field counter, the fps (`$3a998`, `$3ab9e`-
+`$3aba1`), flight time (`$3a9cc`), the one-second timers (`$3a93c`, `$3a93e`) and the
+instrument state that shows them (`$3a8cf`-`$3a8d8`, `$3a8f4`, `$3aa7d`, `$3abd8`-`$3abdd`,
+`$3a93b`). The object table, the camera and the rest of the simulation are identical at
+every compared frame.
 
 Without the limiter the outside view's speed and altitude digits come out garbled (the
 ReadMe's third bug, item 2 of open-work.md).

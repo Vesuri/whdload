@@ -139,6 +139,9 @@ _assign2:
 slv_config:
 	dc.b	"BW;"
     dc.b    "C3:B:disable speed regulation;"
+	IFD	ENHANCED
+	dc.b	"C1:B:Enhanced framerate (68020+);"
+	ENDC
 
 	dc.b	0
 
@@ -299,7 +302,19 @@ _patchexe
 	move.l	_resload(pc),a2
 	lea		pl_main(pc),a0
 	jsr		resload_PatchSeg(a2)
-	
+
+	IFD	ENHANCED
+	; CUSTOM1 on a 68020 or better: the fixed tick (docs/open-work.md, step 3)
+	move.l	_custom1(pc),d0
+	beq.b	.noenh
+	move.l	_attnflags(pc),d0
+	btst	#AFB_68020,d0
+	beq.b	.noenh
+	move.l	_seglist(pc),a1
+	lea	pl_enhanced(pc),a0
+	jsr	resload_PatchSeg(a2)
+.noenh
+	ENDC
 	rts
 
 	
@@ -428,6 +443,54 @@ pl_main
 	PL_PS	$092e6,vbl_hook
 	PL_ENDIF
 	PL_END
+
+	IFD	ENHANCED
+; Enhanced framerate: a simulation step every TICK_FIELDS fields while flying.
+; The frame $1124 runs unchanged (simulation and its exact draw); the swap waits for
+; the step's field instead of the game's 15 fps timer.device wait.
+TICK_FIELDS = 3
+pl_enhanced
+	PL_START
+	PL_PS	$08286,tick_clock	; the swap's WaitBOVP
+	PL_PS	$092e6,vbl_hook		; count fields (also with CUSTOM3)
+	PL_W	$19942,$4e75		; $197d6: measure the frame time once, no wait
+	PL_PS	$1996c,fps_guard	; $1994e: 800000/ms, ms clamped (no divide by zero)
+	PL_END
+
+; at the swap ($8286): outside flight the text-screen pacing as before; while flying,
+; wait for the step's field, then WaitBOVP. More than 2 steps late, or a deadline
+; ahead of the clock (after menus, pause), restarts the clock at this field.
+tick_clock
+	move.l	_ingamevaraddr(pc),a0
+	tst.b	(a0)
+	beq.b	speed_regulation
+	lea	vbl_counter(pc),a0
+	lea	tick_next(pc),a1
+	move.w	(a0),d0
+	sub.w	(a1),d0
+	cmp.w	#2*TICK_FIELDS,d0
+	bgt.b	.rebase
+	cmp.w	#-TICK_FIELDS,d0
+	bge.b	.wait
+.rebase	move.w	(a0),(a1)
+.wait	move.w	(a0),d0
+	sub.w	(a1),d0
+	bmi.b	.wait
+	addq.w	#TICK_FIELDS,(a1)
+	bsr.b	wait_bovp
+	rts
+
+; replaces move.l #800000,d0 before divu.w d1,d0; d1 = ms for the last 8 frames
+fps_guard
+	cmp.l	#13,d1			; 800000/13 still fits a word
+	bge.b	.ok
+	moveq	#13,d1
+.ok	move.l	#800000,d0
+	rts
+
+tick_next
+	dc.w	0
+	ENDC
 
 wait_bovp
 	; wait but maybe several times (speed regulation)

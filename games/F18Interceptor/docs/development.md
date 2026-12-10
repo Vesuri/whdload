@@ -85,12 +85,22 @@ so state and timing compare between machines at equal frame counters.
 | `tools/decompile.py import`, `export START END` | Ghidra project of `tmp/image.bin` seeded with the function starts and named library stubs; decompiled C to `tmp/ghidra/` (AmigaXDev's `ExportDecompiled.java`). A reading aid: the listing and traces are the evidence |
 | `tools/globals.py who ROOTS OFF... \| coupled SIM DRAW` | readers and writers of globals in the decompiled C; the draw-to-simulation couplings |
 | `tools/callgraph.py [OFF...]` | for each call of a routine (default the frame `$1124`): its static subtree's size, whether it reaches the drawing primitives, the globals it writes. Blind to `jsr (an)` |
+| `tools/fieldrate.sh INSTANCE SETUP BUILD 'WHD_ARGS' ['EXTRA_ARGS']` | the fields-per-frame sweep below in one boot: each scene's average and the run's |
 
-The measurements in [internals.md](internals.md): the fields-per-frame sweep is
-`toframe N` then `frames 1` at N = `$10`, `$40`, `$80` ... `$280` on each machine; the
+The measurements in [internals.md](internals.md): the fields-per-frame sweep
+(`tools/fieldrate.sh`) is `toframe N` then `frames 1` at N = `$10`, `$40`, `$80` ... `$280` on each machine; the
 profiles are `toframe` then `profile` (the outside view right after `menu` plus 10 s, the
 cockpit-over-sea section at `$150`), read with `prof.py`. The instant-blitter ceiling run
 adds `EXTRA_ARGS='--uae_immediate_blits=true --uae_waiting_blits=disabled'`.
+
+`make build BUILD=enhanced` (`DEFINES_enhanced`, `-DENHANCED`) is the enhanced framerate in
+development: `CUSTOM1=1` on a 68020 or better applies `pl_enhanced` (internals.md,
+"Patches"). It stays out of the release until the 50 fps work is done.
+
+```sh
+tools/fieldrate.sh e1 a1200-040 enhanced 'CUSTOM1=1 CACHE DCACHE'   # fields per frame per scene
+WHD='CUSTOM1=1 CACHE' tools/demo_states.sh e1 enhanced                # then statecmp.py as below
+```
 
 `make build BUILD=nolimit` (game.conf `DEFINES_nolimit`, `-DNOLIMIT` in the source) is a
 measurement build: the game's 15 fps wait and its fps measurement return at once. Run it
