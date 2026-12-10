@@ -16,5 +16,5 @@ Read `docs/open-work.md` first.
 | `docs/development.md` | what differs from the shared workflow: inputs, the build against the shipped slave, traps |
 | `docs/internals.md` | how it loads, memory, every slave patch |
 
-The slave source is `src/warhead.asm`. There is no `tools/` yet: `make serve` and
-`make server` drive the game.
+The slave source is `src/warhead.asm`. `tools/warhead.py` drives the game: the built-in
+server commands plus keys, mouse and fields ([development.md](docs/development.md#running)).

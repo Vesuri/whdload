@@ -56,5 +56,25 @@ make server INSTANCE=x CMD='wait 15'; make server INSTANCE=x CMD='shot tmp/shots
 make server INSTANCE=x CMD=quit
 ```
 
+`tools/warhead.py` adds input to the built-in commands: `key NAME...` (tapped one after another),
+`mouse DX DY`, `click [right]` and `fields N`. Each stops the CPU, runs fields between the
+events and resumes. The route into space:
+
+```sh
+T() { INSTANCE=x python3 tools/warhead.py "$@"; }
+INSTANCE=x WARP=1 WINDOW=none python3 tools/warhead.py serve &
+T wait 12                     # intro: "Project Warhead Pilot's Notes"
+T key return; T key esc       # next page, leave the notes for the ship title
+T key return                  # GAME CONTROL; the pointer starts below [Proceed with game]
+T mouse -5 -13; T click
+T key m f l                   # cockpit: messages, forward view, launch (docked)
+T key m f l; T wait 10        # read the orders, launch again; out in space, no gantry
+T key m f; T mouse 40 10      # read the message, look forward, start rotating
+T profile 50 tmp/profiles/a.bin   # at most 100 fields per capture
+```
+
+Keys go out with gaps of a few fields. The screens advance at different speeds on
+different machines, so check with a `shot` before relying on a step.
+
 `SLAVE=original` boots the shipped 1.4. Saved games go to `save/game.<n>` in the game
 directory.
