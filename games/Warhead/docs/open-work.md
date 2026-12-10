@@ -1,141 +1,85 @@
 # Open work
 
-No slave changes yet. `src/warhead.asm` is Wepl's 1.4 source as the install package ships
-it, with two edits for vasm; the game directory only sets it up on the repository layout:
-it unpacks, builds (equivalent to the shipped slave, [development.md](development.md)), and
-plays in space on the a500, the a1200 and the a1200-040 (`CACHE`), driven by
-`tools/warhead.py` ([development.md](development.md#running)).
-
-Nothing is released from here. A release needs a new slave version with a
-`$VER: <name> <version> (dd.mm.yyyy)` string (the packager reads the version and date from
-it; 1.4 has none) and a ReadMe entry above Wepl's history.
+Warhead Enhanced 2.0b is in progress, not released. `src/warhead.asm` holds Wepl's 1.4 plus,
+on a 68020 or better, correct blitter waits and, with `CUSTOM1` (Enhanced framerate), a
+fixed 25 Hz game tick ([internals.md](internals.md#patches)). A release needs the ReadMe
+entry and the icon's tooltypes (below).
 
 ## Goal
 
 Run smoothly on every CPU with all caches on. Everything that need not be in Chip RAM
 runs from Fast RAM, and game time is a fixed simulation tick, separate from rendering, so
-game speed does not depend on the frame rate. The 68000 must still play exactly as the
-original does.
+game speed does not depend on the frame rate. The 68000 plays exactly as the original.
 
-## What is known
+## Measured
 
-Main-program offsets (runtime address minus `$6bbc`; disk offset is `$83800` plus the
-offset, [internals.md](internals.md)).
+Frame rates in flight after the route (`tools/bench.sh`, 250 fields, the game's own
+counters; addresses are runtime, [internals.md](internals.md#the-slave)):
 
-**The frame loop** starts at `$45502`. In order: sim and setup calls; the 3D transform
-(`$45534` calls rotate `$405b6` and project `$40648`); `$543aa` waits for the vertical
-blank (polls `$102e` until the level-3 handler at `$54206` clears it); `$3d842` starts a
-blitter clear of the back buffer (`BLTSIZE $c814`: 800 lines of 20 words, 320×200×4);
-`$45562` busy-waits on `DMACONR` bit 14 straight after that; then drawing (`$4556e`, ...)
-and the next frame. The VBL handler also accumulates the mouse (`JOY0DAT` deltas into
-`$1054`/`$1056`), so input is gathered per field, not per frame. Variables live at
-absolute-short addresses `$1000`–`$7fff`.
+| Setup | 1.4 | 2.0b | 2.0b `CUSTOM1=1` |
+|---|---|---|---|
+| a500 | 25.0 | 25.0 | 25.0 (68000: unchanged) |
+| a1200 | 33.4 | 33.4 | 25.0 |
+| a1200-030 | 33.4 | | 25.0 |
+| a1200-040 | 33.4 (42.2 with `CACHE`) | | 25.2 (25.0 with `CACHE`) |
 
-**A500 profile**: in space, rotating, 150 fields after launch (`SETUP=a500`, `WARP=1`,
-Barto trace, reductions in `tmp/profiles/a500-space.pkl.gz`). The loop ran 75 times in 150
-fields: **25 frames/s, two fields per frame**. Game time advances once per frame. Shares of
-the 21.3 M traced cycles:
+The game advances one tick per frame, so 1.4 played a third faster on every 68020 or
+better. Without caches the 68020, 68030 and 68040 all stop at 33.4: the limit is the chip
+bus (the whole program runs from Chip RAM), not the CPU.
 
-| Where | Share | What |
-|---|---|---|
-| `$45562` | 32.4% | CPU idles on the blitter clear it has just started |
-| `$405b6` | 26.2% | rotate: 9 `muls` per vertex, matrix at `$1178`, three outputs |
-| `$52154` tree | 15.1% | drawing (with `$3d9a4`, 6.7%) |
-| `$40648` | 8.9% | project: two `divs` per vertex |
-| `$543aa` | 7.2% | waiting for the vertical blank |
+**A500 profile** in flight, rotating (150 fields, `tmp/profiles/a500-space.pkl.gz`): the
+flight loop's head is `$4c0be`. Shares: 32.4% the CPU polling the blitter at `$4c11e`
+straight after starting the back buffer's clear (`$443fe`: 800 lines of 20 words); 26.2%
+rotating vertices at `$47172` (9 `muls` each, matrix at `$1178`); 15.1% drawing (`$58d10`,
+with the bob blit `$44560`); 8.9% projecting at `$47204` (two `divs`); 7.2% waiting for
+the vertical blank. Chip DMA: CPU 30%, bitplanes 23%, blitter 13%, free 32%.
 
-Chip bus DMA: CPU 30%, bitplanes 23%, blitter 13%, free 32%.
+**Frames per call site on the A500** (`waits`): the menu and the docked cockpit 2 fields,
+launch and flight 2.4 to 2.9. The pilot's notes and the ship title are boot-program code
+and do not use the scene frame wait. The message view is a separate modal loop: the game
+loop does not run while it shows.
 
-**Fast-CPU hazards seen so far**:
+**The game loop.** `$4c088` loops: the frame `$4c0be` (object handlers `$47e8c`; then,
+unless `$74d2`, the camera matrix `$4ad40`, stars `$4ad70`, target lock `$593ca`, objects
+to camera space `$47f56` and `$47ee6`, the frame wait, the clear, drawing, the HUD and
+messages, the swap `$5ad2a`), then `$5a9b8` (every 8th frame), the keyboard `$484ec` and
+its commands `$4851e`. Simulation and rendering are interleaved inside the frame, and
+counters such as `$7510` (message time), `$11c2` and `$74ec` count frames. The VBL handler
+(`$5ad9c`) accumulates the mouse into `$1054`/`$1056` every field.
 
-- `$45562` reads `DMACONR` immediately after `BLTSIZE` with no dummy read first. Agnus
-  sets BBUSY a few cycles after the write, so a fast CPU can see "not busy" and draw while
-  the clear still runs. There are 44 `BLTSIZE`/`DMACON` write sites in the main program.
-  The slave patches only two waits (`_bw1`, `_bw2`).
-- The game paces itself by "wait for VBL, then the frame". Wherever a frame fits in one
-  field (68020 and up), the game will run at up to 50 frames/s and play twice as fast. Not
-  yet measured.
-- The slave sets no cache mode (`ws_flags` has no cache flags, no `resload_SetCPU`), has no
-  `ws_ExpMem`, and declares 512 KB of Chip RAM. The whole program (about 340 KB of code
-  and data, `$1172`–`$5c...`) runs from Chip RAM.
-- The user reports audio problems on the first title screen. Not reproduced yet (the
-  harness runs without sound).
+**Audio.** On the A500, the first title screen's sounds (two channels from `$15144` and
+`$23948`) and the music after it (four channels from `$53xxx`-`$58xxx`) play the same
+samples, in the same order and at the same rate as the original disk booted without
+WHDLoad (`tools/floppy.sh`); the sample memory is byte-identical, and FS-UAE logs no
+audio DMA restarts on any setup. The difference that remains: the original plays its
+loading sound for as long as the floppy loads, which under WHDLoad is a moment. The
+problem the user hears is not identified yet; it needs their description (which screen,
+what it sounds like, which machine).
 
 ## Plan
 
-Each step finishes with the routine matrix (a500, a1200, a1200-030, a1200-040; 060 once
-the 040 works) and a commit.
+Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a commit.
 
-1. **Instruments.**
-   1. `tools/warhead.py route`: the boot-to-space route above, gated on screens (a
-      screenshot hash or a PC in the cockpit loop), not on time, under
-      `WARP=1 DETERMINISTIC=1 JOY0=none`.
-   2. A frame counter: in a probe build, the slave patches the loop head (`$45502`) to
-      increment a longword in the slave's memory; `tools/warhead.py fps` reads it with the
-      VBL count over N fields. Instruction traces work only on the 68000, 68020 and 68030
-      (no records on the 040), so this counter is the cross-CPU baseline.
-   3. A sim-tick counter and state hash (ship position, orientation, game clock) to show
-      game speed and, later, equivalence.
-   4. Baseline table: frames/s and sim ticks/s on the matrix, original slave, caches off
-      and on.
-2. **Audio on the title screen.** Record audio (`RECORD`) on a500 and a1200-040 and
-   compare. Look for writes to `AUDxLEN`/`AUDxPER`/`DMACON` that rely on 68000 timing
-   (DMA off and back on without a wait of a few lines; CPU delay loops in the replay).
-   Patch with beam waits, as 1.4 did for `_delay1`.
-3. **Correctness on fast CPUs, caches on.**
-   1. Replace every blitter wait with a correct one (dummy `DMACONR` read, then poll), via
-      the patch list. Find every `BLTSIZE` write that has CPU chip accesses after it with no
-      wait, using a write watch on the clear's target while the blitter runs.
-   2. Find the remaining CPU-timed loops (`dbf` delays, `$bfe001` polling counts, the
-      keyboard handshake already done) by static scan and patch them with beam/CIA waits.
-   3. Self-modifying code: run with the instruction cache on (`resload_SetCPU`) on the 040
-      and 060. Statically scan for writes into the code range and check them with a write
-      watch over the code. Patch any found, or flush with `resload_FlushCache` at those
-      points.
-   4. Enable the caches in the slave: `resload_SetCPU` with IC (plus DC and the copyback
-      mode where Chip RAM is uncached, as WHDLoad's MMU setup provides). Check that the
-      game plays and the screens match the 68000's in each matrix setup.
-4. **Fixed simulation tick, separate from rendering** (the playbooks
-   `fixed-time-simulation.md` and `simulation-and-presentation.md`).
-   1. Split the frame loop into the simulation (input, physics, AI, messages, game clock)
-      and the presentation (transform, clear, draw, swap), with a call graph from Ghidra
-      and the trace. List everything the sim reads from the renderer (visibility, the
-      transformed vertices in hit tests) and break those dependencies.
-   2. The tick is 25 Hz, the 68000's rate, so game speed matches the original. The VBL
-      handler counts ticks. The loop runs as many sim steps as have come due (capped, so
-      a slow scene slows down rather than spiralling), then renders once.
-   3. On the 68000 the original loop stays as it is: one step per frame, two fields. The
-      new loop runs on the 68020 and up only, under a `CUSTOM1` option, following the
-      repository's enhanced frame-rate pattern.
-   4. Optional: interpolate the orientation and position between ticks, so the view moves
-      smoothly at 50 frames/s.
-   5. Prove it with the state hash: on the 68000, the same input gives the same hash per
-      tick as the original slave. On the 68020 and up, the game clock advances 25 ticks per
-      second whatever the frame rate.
-5. **Fast RAM.**
-   1. Find what must stay in Chip RAM: every address that bitplane, copper, sprite, audio
-      and blitter DMA touches, from the DMA records of traces covering the title, cockpit,
-      space, explosions and messages. Everything else is a candidate. Keep the
-      absolute-short variables (`$1000`–`$7fff`) in place: absolute-short can only address
-      them there.
-   2. `ws_ExpMem` (WHDLoad allocates it, so no buffers in the slave), and reduce
-      `ws_BaseMemSize` if it still fits.
-   3. Stage A, hot code: copy the pure-CPU routines (rotate, project, the `$52154`
-      drawing helpers that only compute) to ExpMem on a 68020+ with Fast RAM, and redirect
-      them with entry jumps. Relocate their internal absolute-long references and fix their
-      PC-relative ones (the Damocles M1 pattern).
-   4. Stage B, the whole program: build a relocation table for the main program (absolute
-      longs into `$6bbc`–end in the code, pointer tables in the data) from Ghidra plus a
-      scan. Check it by loading the program into Fast RAM, filling the old Chip copy with
-      a trap pattern, and running the route. Leave in Chip RAM the graphics, samples, copper
-      lists and screens from 5.1.
-   5. Move the large tables the hot loops read (vertex lists at `$10fa`..., the matrix
-      buffers) to Fast RAM by redirecting their pointers.
-6. **Performance** (after 3–5, measured with step 1's counter).
-   1. Overlap the blitter clear with CPU work. Start the clear before the transform and
-      the sim steps, which touch no chip, and wait just before drawing. That reclaims most
-      of the 32% on every CPU, including the 68000 if the frame order allows it there.
-   2. Re-profile on the 68020 and 68030 and take the next item from the measurements.
-      Expect rotate and project, with 32-bit multiplies and `divs.l`, then drawing.
-7. **Release** 1.5: `$VER`, ReadMe lines, the CUSTOM1 tooltype in the icon, the full
-   matrix once.
+1. Done: instruments (`route`, `fps`, `loops`, `waits`, `bench.sh`, `floppy.sh`), blitter
+   waits on a 68020 or better, the 25 Hz pace with `CUSTOM1`.
+2. **Audio**: once the problem is described, reproduce it and compare with `floppy.sh`.
+   1.4's `_delay1` makes the sound routine's DMA wait (`$5c58a`) 211 lines long, two thirds
+   of a field: check what the original loop waited and what that costs in the frame.
+3. **Caches.** Run every setup with the instruction cache, then data caches (the icon's
+   tooltypes, no `resload_SetCPU`), and look for self-modifying code: scan for writes into
+   the code range and check them with a write watch.
+4. **Fast RAM.** Find what DMA reads (traces' DMA records over the title, cockpit, flight,
+   explosions and messages); the rest of the program can move. Its absolute-short
+   variables stay at `$1000`-`$7fff`. With no relocation table on disk, start with the hot
+   pure-CPU routines (rotate, project, the drawing helpers) copied to ExpMem with entry
+   jumps, then build a relocation table for the whole program from a scan for absolute
+   longs into `$766e`-`$5ee6e`, checked by running with the Chip copy filled with a trap
+   pattern.
+5. **Performance**: start the clear before the transform and the object handlers (no chip
+   writes) and wait just before drawing, then re-profile on the 68020 and 68030.
+6. **Interpolated frames at 50 Hz** on top of the 25 Hz tick: a render-only pass between
+   ticks with the camera matrix and object positions interpolated, which needs the frame
+   split into simulation and presentation (the list above) and every frame-counted effect
+   moved to the tick.
+7. **Release** Warhead Enhanced 2.0b: ReadMe lines, `CUSTOM1=1` and the cache tooltype in
+   the icon, the full matrix once.

@@ -6,17 +6,20 @@
     python3 tools/warhead.py click [right]              tap a mouse button
     python3 tools/warhead.py fields N                   run N fields and stay stopped
     python3 tools/warhead.py fps [N]                    frames per second over N fields (250)
-    python3 tools/warhead.py route [SHOTS_PREFIX]       from boot into space, rotating
+    python3 tools/warhead.py route [SHOT|PREFIX-]       from boot into space, rotating
+    python3 tools/warhead.py loops [N]                  game-loop passes and frames in N traced fields
+    python3 tools/warhead.py waits [N]                  per call site of the frame wait: calls, fields per call
 
 Every input command stops the CPU, sends its events with fields run between them, and
 resumes the CPU unless the server was stopped when it came (`fields` leaves it stopped).
 """
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'common/tools'))
 from game_server import game_server  # noqa: E402
-from amigaxdev.gdbserve import require_harness  # noqa: E402
+from amigaxdev.gdbserve import profile, require_harness  # noqa: E402
 
 # Raw Amiga key codes.
 KEYS = {'return': 0x44, 'enter': 0x43, 'esc': 0x45, 'space': 0x40, 'tab': 0x42,
@@ -123,6 +126,88 @@ def fps(server, g, rest):
     return f'frames {df} vblanks {dv} fields {n} fps {rate:.2f}'
 
 
+# The game loop's head (main offset $45502): one pass is one game tick in the original.
+LOOP_HEAD = 0x4c0be
+
+
+def loops(server, g, rest):
+    """Game-loop passes and frames over N traced fields (68000 to 68030 only: the trace has
+    no instructions on the 040 and 060)."""
+    n = int(rest or 50)
+    target = os.path.join(server.run_dir, 'loops.bin')
+    was = g.running
+    g.stop()
+    try:
+        f0 = read_long(g, FRAMES)
+        out, t = profile(g, n, target)
+        f1 = read_long(g, FRAMES)
+    finally:
+        if was:
+            g.cont()
+    passes = sum(1 for f in t.fields for pc, _, _ in t.instructions(f) if pc == LOOP_HEAD)
+    os.unlink(target)
+    return f'fields {n} passes {passes} frames {f1 - f0} passes/s {50.0 * passes / n:.2f}'
+
+
+# The scene frames' wait after the swap (main offset $543aa).
+FRAME_WAIT = 0x5af66
+
+
+def waits(server, g, rest):
+    """For each call site of the frame wait over N traced fields: the calls and the fields
+    between them (68000 to 68030 only)."""
+    n = int(rest or 50)
+    target = os.path.join(server.run_dir, 'waits.bin')
+    was = g.running
+    g.stop()
+    try:
+        out, t = profile(g, n, target)
+    finally:
+        if was:
+            g.cont()
+    calls = {}
+    prev = None
+    for f in t.fields:
+        for pc, _, _ in t.instructions(f):
+            if pc == FRAME_WAIT and prev is not None:
+                calls.setdefault(prev, []).append(f.index)
+            prev = pc
+    os.unlink(target)
+    rows = []
+    for site, fl in sorted(calls.items()):
+        gaps = [b - a for a, b in zip(fl, fl[1:])]
+        mean = sum(gaps) / len(gaps) if gaps else 0
+        rows.append(f'{site:#x} (main {site - 0x6bbc:#x}): {len(fl)} calls, fields per call {mean:.2f}')
+    return '\n'.join(rows) or 'no calls'
+
+
+def loads(server, g, rest):
+    """Run N fields with a breakpoint on the game's track loader ($6258, the boot program's
+    entry the slave redirects): one line per call, a0 (destination), d1 (first block), d2
+    (blocks). Ends stopped."""
+    n = int(rest or 1000)
+    g.stop()
+    _checked(g)
+    g.cmd('break *0x6258')
+    start = read_long(g, VBLANKS)
+    lines = []
+    try:
+        while True:
+            # run until the breakpoint or the field budget, a few fields at a time
+            out = g.cmd('monitor fields 5', timeout=600)
+            g.cmd('maintenance flush register-cache')
+            pc = int(g.cmd('p/x $pc').split('=')[1], 16)
+            if pc == 0x6258:
+                regs = {r: int(g.cmd(f'p/x ${r}').split('=')[1], 16) for r in ('a0', 'd1', 'd2')}
+                lines.append(f"a0={regs['a0']:#x} block={regs['d1']:#x} blocks={regs['d2']:#x}")
+                g.cmd('stepi')
+            if read_long(g, VBLANKS) - start >= n:
+                break
+    finally:
+        g.cmd('delete')
+    return '\n'.join(lines) or 'no loads'
+
+
 # The route from boot into space: (action, argument, fields to run afterwards). In fields, not
 # seconds, so it does not depend on warp or host speed.
 ROUTE = [
@@ -151,13 +236,16 @@ def route(server, g, rest):
         elif op == 'click':
             click.__wrapped__(g, [])
         _fields(g, n)
-    if rest:
+        if rest.endswith('-'):          # a prefix: a screenshot after every step
+            server.handle(g, f'shot {rest}{i:02d}.png')
+    if rest and not rest.endswith('-'):
         server.handle(g, f'shot {rest}')
     return 'stopped in space'
 
 
 server = game_server('warhead', commands={'key': key, 'mouse': mouse, 'click': click,
                                           'fields': fields, 'fps': fps,
-                                          'route': route})
+                                          'route': route, 'loops': loops,
+                                          'waits': waits, 'loads': loads})
 if __name__ == '__main__':
     server.main(sys.argv[1:])

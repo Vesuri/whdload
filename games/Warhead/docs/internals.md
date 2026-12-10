@@ -2,18 +2,26 @@
 
 ## The slave
 
-Wepl's 1.4 (`src/warhead.asm`): a direct disk slave (`WHDLF_Disk`, `WHDLF_EmulTrap`,
-`ws_Version` 10) with 512 KB of chip memory and no expansion memory, no Kickstart. Quit
-key F10. It keeps `_resload` at `$100`.
+2.0b, built on Wepl's 1.4 (`src/warhead.asm`): a direct disk slave (`WHDLF_Disk`,
+`WHDLF_EmulTrap`, `ws_Version` 17 for `ws_config`) with 512 KB of chip memory and no
+expansion memory, no Kickstart. Quit key F10. It keeps `_resload` at `$100`. `CUSTOM1`
+(Enhanced framerate, in `ws_config`) and the CPU come from `resload_Control` at start.
 
 `_start` loads the boot program ("1000.exe", `$578a8` bytes) from disk offset `$5800` to
 `$1172`, applies `.pl` with `resload_Patch` (absolute addresses) and jumps to `$175a`. The
 boot program's track loader becomes `_loader`, which reads with `resload_DiskLoad`; when a
 read lands at `$6bbc`, the main program, it applies `.plmain`.
 
-Addresses on the running machine map to `Disk.1` offsets as follows: boot program address
-A is disk offset `$5800 + A - $1172`; main program address A is disk offset `$83800 + A -
-$6bbc` (block `$41c`). Both were checked against the original instructions on the image.
+The main program is one load: block `$6df` (read to `$6ba4`) holds its block count `$2bc`
+and first block `$41c` (`$6bb0`, `$6bb2`), and the boot program reads those `$57800` bytes
+from disk offset `$83800` to `$6bbc`. The program then moves itself up by `$ab2` and runs
+at `$766e` (the header's first long). Patch lists apply at load time, so a patch for runtime
+address R goes to R-`$ab2`, which is how Wepl's `.plmain` writes them.
+
+Addresses here: boot program address A is disk offset `$5800 + A - $1172`. Main program
+addresses are **runtime** addresses unless they say "program offset", which is runtime
+minus `$766e` (equal to load address minus `$6bbc`); runtime address R is disk offset
+`$83800 + R - $766e`. All three were checked against the image and a memory snapshot.
 
 ## Patches
 
@@ -46,4 +54,18 @@ $6bbc` (block `$41c`). Both were checked against the original instructions on th
 | `$d871c` | `$54f1c` | `PL_P _delay1` | the delay |
 | `$d94a2` | `$55ca2` | `PL_P _savegame` | save and load games as `save/game.<n>` files |
 
-The source writes the `.plmain` addresses as `$xxxxx-$ab2`; the table gives the results.
+The source writes the `.plmain` addresses as `$xxxxx-$ab2` (runtime minus the move); the
+table gives the resulting program offsets.
+
+2.0b adds, on a 68020 or better:
+
+- **Blitter waits.** `_fixbw` scans the boot program's code (`$1172`-`$6bbc`) at start and
+  the main program at its load for the poll `move.w $dff002,d0 / btst #14,d0 / bne.s` (131
+  in the main program) and turns each `move.w` into `jsr _bwait`, which reads `DMACONR`
+  once before polling (Agnus sets BBUSY a little after the `BLTSIZE` write).
+- **The frame pace** (with `CUSTOM1`, `_plfast`). Every scene frame (flight, launch,
+  docking, the menu, the sequences: 30 call sites) swaps by `COP1LC` and sets `$102e`, then
+  calls `$5af66` (program offset `$538f8`), which waits for the vertical blank to clear it.
+  `PL_P` there goes to `_pace`, which also waits until two fields have passed since the
+  last frame began (at most one field of credit for a late frame). `$5af5a`, which sets the
+  flag and falls into that loop for a one-field delay, goes to `_vbl1`, unchanged in effect.

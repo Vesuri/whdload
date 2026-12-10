@@ -4,7 +4,14 @@
 ;  :Author.	Wepl
 ;  :Original.	FoamBrick <andrew@parad0x.freeserve.co.uk>
 ;  :Version.	$Id: warhead.asm 1.5 2006/09/14 21:26:27 wepl Exp wepl $
-;  :History.	22.03.97
+;		2.0b enhanced by Vesuri
+;  :History.	10.12.26 (Vesuri) Warhead Enhanced 2.0b:
+;		- on a 68020 or better every blitter wait reads DMACONR once before
+;		  polling it
+;		- with CUSTOM1 (Enhanced framerate; ws_version 17) on a 68020 or
+;		  better every scene frame takes at least two fields, as on a 68000:
+;		  game time runs at 25 ticks per second whatever the frame rate
+;		22.03.97
 ;		28.07.99 reworked
 ;		03.09.06 snoop bugs fixed
 ;		07.09.06 keyboard delay fixed
@@ -30,13 +37,19 @@
 	SUPER
 	ENDC
 
+MAIN		= $6bbc				;the main program's load address
+MAINEND		= MAIN+$57800			;... and its end ($2bc blocks)
+MAINRUN		= $766e				;where it runs: it moves itself up by $ab2
+	; patch lists apply at load time: runtime address R is patched at R-(MAINRUN-MAIN),
+	; which the source writes as R-$ab2, as Wepl's .plmain does
+
 	STRUCTURE	globals,$100
 		LONG	_resload
 
 ;======================================================================
 
 _base		SLAVE_HEADER			;ws_Security + ws_ID
-		dc.w	10			;ws_Version
+		dc.w	17			;ws_Version
 		dc.w	WHDLF_Disk|WHDLF_NoError|WHDLF_EmulTrap	;ws_flags
 		dc.l	$80000			;ws_BaseMemSize
 		dc.l	0			;ws_ExecInstall
@@ -49,29 +62,27 @@ _expmem		dc.l	0			;ws_ExpMem
 		dc.w	_name-_base		;ws_name
 		dc.w	_copy-_base		;ws_copy
 		dc.w	_info-_base		;ws_info
+		dc.w	0			;ws_kickname
+		dc.l	0			;ws_kicksize
+		dc.w	0			;ws_kickcrc
+		dc.w	_config-_base		;ws_config
 
 ;============================================================================
 
-	; vasm: DOSCMD is Barfly's; the build date comes from a datetime file (DATETIME) instead
-	IFD	BARFLY
-	IFND	.passchk
-	DOSCMD	"WDate  >T:date"
-.passchk
-	ENDC
-	ENDC
-
+_config		dc.b	"C1:B:Enhanced framerate",0
 _name		dc.b	"Warhead",0
 _copy		dc.b	"1989 Glyn Williams",0
 _info		dc.b	"install done by Wepl",10
-		dc.b	"Version 1.4 "
-	IFD	BARFLY
-		INCBIN	"T:date"
-	ENDC
-	IFD	DATETIME
-		INCBIN	"datetime"
-	ENDC
-		dc.b	0
+		dc.b	"enhanced by Vesuri",10
+		dc.b	"Version 2.0b (10.12.2026)",0
+		dc.b	"$VER: Warhead.Slave 2.0b (10.12.2026)",0
 	EVEN
+
+_tags		dc.l	WHDLTAG_ATTNFLAGS_GET
+_attn		dc.l	0
+		dc.l	WHDLTAG_CUSTOM1_GET
+_custom1	dc.l	0			;Enhanced framerate
+		dc.l	TAG_END
 
 ;============================================================================
 _start	;	A0 = resident loader
@@ -79,6 +90,9 @@ _start	;	A0 = resident loader
 
 		move.l	a0,(_resload)
 		move.l	a0,a5			;A5 = resload
+
+		lea	_tags(pc),a0
+		jsr	(resload_Control,a5)
 
 	;load 1000.exe
 		move.l	#$5800,d0		;offset
@@ -90,7 +104,15 @@ _start	;	A0 = resident loader
 		lea	.pl,a0
 		lea	0,a1
 		jsr	(resload_Patch,a5)
-		
+
+		move.l	_attn(pc),d0		;the blitter waits, on a 68020 or better
+		btst	#AFB_68020,d0
+		beq	.slow
+		lea	$1172,a0		;the boot program's code, below the main
+		lea	MAIN,a1			;program's load address
+		bsr	_fixbw
+.slow
+
 		jmp	$175a
 
 .pl		PL_START
@@ -125,7 +147,24 @@ _loader		mulu	#512,d1			;start on disk
 		lea	0,a1
 		move.l	_resload,a2
 		jsr	(resload_Patch,a2)
-		
+
+		move.l	_attn(pc),d0		;68020 or better: the blitter waits
+		btst	#AFB_68020,d0
+		beq	.2
+		lea	MAIN,a0
+		lea	MAINEND,a1
+		bsr	_fixbw
+
+		move.l	_custom1(pc),d0		;and with Enhanced framerate the pace
+		beq	.2
+		lea	_plfast,a0
+		lea	0,a1
+		move.l	_resload,a2
+		jsr	(resload_Patch,a2)
+.2
+		move.l	_resload,a2
+		jsr	(resload_FlushCache,a2)
+
 .1		moveq	#0,d0
 		rts
 
@@ -144,6 +183,12 @@ _loader		mulu	#512,d1			;start on disk
 		PL_P	$5d310-$ab2,_savegame
 		PL_END
 
+	;68020 or better, Enhanced framerate
+_plfast		PL_START
+		PL_P	$5af5a-$ab2,_vbl1	;set the swap flag, wait for the VBL
+		PL_P	$5af66-$ab2,_pace	;every scene frame's wait after its swap
+		PL_END
+
 _bw		BLITWAIT
 		rts
 _bw1		bsr	_bw
@@ -153,6 +198,74 @@ _bw2		bsr	_bw
 		move.w	d3,$dff064
 		rts
 		
+;--------------------------------
+; Blitter waits (68020 or better). The game polls "move.w $dff002,d0 / btst #14,d0 / bne.s" (131
+; times in the main program), often right after writing BLTSIZE; Agnus sets
+; BBUSY a little after the write, so a fast CPU's first read can find the
+; blitter idle. Each poll's move.w becomes a jsr to _bwait, which reads DMACONR
+; once first and returns with the blitter idle and d0 as the move.w left it.
+; a0 = start, a1 = end (both even)
+
+_fixbw		move.l	#$303900df,d0		;move.w $dff002,d0
+		move.l	#$f0020800,d1		;... btst #14,d0
+.loop		cmp.l	(a0),d0
+		bne	.next
+		cmp.l	(4,a0),d1
+		bne	.next
+		cmp.w	#$000e,(8,a0)
+		bne	.next
+		cmp.b	#$66,(10,a0)		;bne.s
+		bne	.next
+		move.w	#$4eb9,(a0)		;jsr _bwait
+		pea	_bwait(pc)
+		move.l	(a7)+,(2,a0)
+		addq.l	#8,a0
+.next		addq.l	#2,a0
+		cmp.l	a1,a0
+		blo	.loop
+		rts
+
+_bwait		tst.b	(dmaconr+_custom)
+.wait		btst	#DMAB_BLTDONE-8,(dmaconr+_custom)
+		bne	.wait
+		move.w	(dmaconr+_custom),d0
+		rts
+
+;--------------------------------
+; The frame pace (68020 or better, Enhanced framerate). Every scene frame
+; double-buffers: it swaps (COP1LC, the flag $102e set), then calls $5af66,
+; which waits for the next vertical blank to clear the flag, and clears the
+; buffer that has just gone out of view. A 68000 takes at least two fields per
+; frame, and the game advances one tick per frame; a faster CPU took one or two.
+; _pace waits for that blank and also until two fields have passed since the
+; last frame began, keeping a frame that came late from slowing the next one
+; (at most one field of credit). $101c counts vertical blanks.
+
+_pace		movem.l	d0-d1/a0,-(a7)
+.vbl		tst.w	($102e).w
+		bne	.vbl
+		move.l	_last(pc),d1
+.wait		move.l	($101c).w,d0
+		sub.l	d1,d0
+		cmp.l	#2,d0
+		blo	.wait
+		addq.l	#2,d1			;on time: the next frame two fields on
+		cmp.l	#3,d0
+		bls	.set
+		move.l	($101c).w,d1		;more than a field late: from now
+.set		lea	_last(pc),a0
+		move.l	d1,(a0)
+		movem.l	(a7)+,d0-d1/a0
+		rts
+
+_last		dc.l	0
+
+; $5af5a, as the game has it: set the flag and wait for the next vertical blank
+_vbl1		move.w	#$ff,($102e).w
+.wait		tst.w	($102e).w
+		bne	.wait
+		rts
+
 ;--------------------------------
 
 _savegame	move.l	a2,-(a7)
