@@ -397,6 +397,38 @@ def cmd_shown(server, g, rest):
             f' exact frame drawing {costs[len(costs) // 2]} lines median, {costs[-1]} max{b}\n')
 
 
+def cmd_sect(server, g, rest):
+    """sect FIELDS: the sect build's lines per section of the frame over FIELDS fields:
+    per call and per field"""
+    n = int(rest.split()[0])
+    was = g.running
+    g.stop()
+    a = peek(g, runtime(0x32a38 + 456 - 32) + 24)[0]
+    raw = b''.join(w.to_bytes(4, 'big') for w in peek(g, a, 64))
+    if b'SECT' not in raw:
+        return 'no section timers (the sect build?)\n'
+    t = a + raw.index(b'SECT') + 4
+    f0 = peek(g, a, 1)[0]
+    acc0, cnt0 = peek(g, t, 12), peek(g, t + 48, 12)
+    g.cmd(f'monitor fields {n}', timeout=6000)
+    acc = [(x - y) & 0xffffffff for x, y in zip(peek(g, t, 12), acc0)]
+    cnt = [(x - y) & 0xffffffff for x, y in zip(peek(g, t + 48, 12), cnt0)]
+    f1 = peek(g, a, 1)[0]
+    if was:
+        g.cont()
+    names = ('restore', 'in-between frame', 'save', 'background', 'polygon pass', 'panel',
+             'exact frame', 'blitter waits', 'discs', 'shadow copy',
+             'in-between panel', 'swap to hook')
+    fields = max(1, f1 - f0)
+    out = [f'{fields} fields']
+    for i, name in enumerate(names):
+        c = cnt[i]
+        v = acc[i] if acc[i] < 1 << 31 else acc[i] - (1 << 32)
+        out.append(f'  {name:18s} {c:5d} calls, {v / c if c else 0:7.1f} lines a call,'
+                   f' {v / fields:6.1f} a field')
+    return '\n'.join(out) + '\n'
+
+
 SNAP_HUNKS = (2, 71, 72)
 
 
@@ -451,7 +483,7 @@ def cmd_snap(server, g, rest):
 server = game_server('f18', commands={'hunks': cmd_hunks, 'frames': cmd_frames, 'toframe': cmd_toframe, 'key': cmd_key, 'menu': cmd_menu,
                                       'dump': cmd_dump, 'snap': cmd_snap, 'drawn': cmd_drawn, 'bdrawn': cmd_bdrawn,
                                       'swaps': cmd_swaps, 'blenddiff': cmd_blenddiff,
-                                      'shown': cmd_shown})
+                                      'shown': cmd_shown, 'sect': cmd_sect})
 
 if __name__ == '__main__':
     server.main(sys.argv[1:])
