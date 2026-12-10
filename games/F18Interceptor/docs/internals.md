@@ -224,11 +224,12 @@ exact frame is then shown a step late, so the picture lags the simulation by one
    and a key (`$3a83d`, `$3a86c`, `$3a85f`, `$3a869`, `$3a996`, `$3a97e`, the camera's
    tile `$3aa04`/`$3aa06`).
 2. No in-between frames at a key change (a cut, a view change, the camera's tile), a
-   pending terrain reload (`$3a910`), pause (`$3a866`), or when they would not fit: the
-   last measured in-between frame (else the exact frame) must be done by the swap of
-   field 1, and two of them plus the exact frame by field 3. A miss (predicted, or a step
-   whose swap came late after in-between frames) holds them off for 64 steps, doubling
-   each miss in a row up to 1024; a step on time after them resets the hold.
+   pending terrain reload (`$3a910`) or pause (`$3a866`). Otherwise as many as the time
+   allows, each for the field it is shown in (`bl_pick`): the next one goes to the first
+   field (1 or 2 after the last step's swap) whose `WaitBOVP` comes after its predicted
+   end (its last measured cost, or the exact frame's before any) and after the last one
+   shown, as long as the exact frame still makes field 3. So a step draws 0, 1 or 2 of
+   them by its own timing, with no hold-off between steps.
 3. Save hunk 71, hunk 72 from `$43300` (the instruments' per-buffer lists `$437c8`,
    `$437f0`) and hunk 73 (19 KB, `bl_save`). A blend frame writes only hunks 71-73
    (`blenddiff` over cockpit and outside scenes); hunk 73 holds the object passes' lists
@@ -236,7 +237,7 @@ exact frame is then shown a step late, so the picture lags the simulation by one
    drawing's own work buffers (`$3d43c`, `$3fe3c`, `$4043c`, `$40a3c`, `$4103c`,
    `$4163c`): only drawing code reaches them (`globals.py who`), and the demo's state,
    hunk 72 included, stays the `noblend` build's without restoring them.
-4. For k = 1, 2: write the poses k/3 of the way (objects of the same type and tiles in
+4. For each, shown at field k (1 or 2): write the poses k/3 of the way (objects of the same type and tiles in
    both snapshots that moved less than 2^20 units; angles the short way round; matrices
    element by element), run the view's matrix code and the camera on them (`$22074` in the
    cockpit, `$22188`, the matrix part of `$22092`, outside; then `$f45e`), and draw:
@@ -256,13 +257,14 @@ exact frame is then shown a step late, so the picture lags the simulation by one
    next exact frame. Each buffer's panel is then always the one its exact frames drew.
 6. Restore hunks 71-73 from `bl_save`, less what the VBL server (`$3a82c`-`$3a831`,
    `$3a958`-`$3a95d`) and the swap (`$3a724`) write meanwhile.
-7. Publish at field (last step's swap) + k, and never twice in a field: `WaitBOVP`, the
+7. Publish at field (last step's swap) + k, never twice in a field: `WaitBOVP`, the
    view's copper lists by `$3a724`, `LoadView`, flip `$3a724` (the swap `$827c` less its
    palette work).
 
-Then the exact drawing runs on the state the original's runs on, into the buffer the
-original's would (three swaps a step keep the exact frames alternating). In-between frames
-come in pairs or not at all for that reason.
+Then the exact drawing runs on the state the original's runs on. With one in-between frame
+it goes to the buffer of the last exact frame, so a buffer can miss exact frames for a
+while; its stash (5.) keeps its own panel and the instruments' lists stay the ones its
+last exact frame left, so its next exact frame draws the panel as the original would.
 
 ## Time sources
 

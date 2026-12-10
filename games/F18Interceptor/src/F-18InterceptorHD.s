@@ -485,9 +485,6 @@ tick_clock
 	lea	tick_next(pc),a1
 	move.w	(a0),d0
 	sub.w	(a1),d0
-	lea	tick_late(pc),a2	; past its field already
-	tst.w	d0
-	sgt	(a2)
 	cmp.w	#2*TICK_FIELDS,d0
 	bgt.b	.rebase
 	cmp.w	#-TICK_FIELDS,d0

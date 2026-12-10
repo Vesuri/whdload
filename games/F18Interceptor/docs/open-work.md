@@ -84,8 +84,9 @@ icon.
    camera) to this one's, drawn into the free buffer and shown on the two fields after the
    last step's swap; the exact frame follows on the third. The picture is one step behind
    the simulation. Hunks 71-73 are saved and restored around them, the panel's rows kept
-   as the exact frames drew them. They are skipped at cuts and view changes, and held off
-   (64 steps, doubling to 1024) when they would not fit. Checked: the demo's state the same
+   as the exact frames drew them. They are skipped at cuts and view changes; otherwise each
+   step draws as many as fit before the exact frame's field (0, 1 or 2), each blended for
+   the field it is shown in, with no hold-off. Checked: the demo's state the same
    as the `noblend` build's at 96 frame counters (only real-time bytes differ), and the
    frames dumped and looked at (cockpit and outside: the horizon, objects and the HUD's
    figures move each field). On the 040 with an instant blitter 44.5-47.5 pictures a
@@ -104,12 +105,13 @@ icon.
    | a1200-fast | 1642, 1696, 818 | 1483, 1560, 718 |
    | a1200 (no Fast RAM) | 2149, 2128, 1033 | the blitter kept |
 
-   On the 030 the outside scenes now try in-between frames (22.5-23.8 pictures a second);
-   an in-between frame costs about 283 lines there, more than the 313 a field leaves after
-   the simulation step, so the hold keeps them rare; the cockpit (339) not yet. Next, on
-   the 030: the HUD (`$27d78`) and the instruments; the in-between frame's own costs (the
-   panel copy, 8.8 KB Chip to Chip); the background and ground in one pass; the blitter's
-   idle interrupt. The emulated 040 is slower than the 030 here (FS-UAE's 040 is not
+   Pictures a second on the 030 with the in-between frames drawn as they fit (one or two a
+   step): 34.0 in the cockpit, 40.2 and 43.5 outside (an in-between frame 356, 259, 265
+   lines); the 040 19.2, 27.2, 29.9; `a1200-fast` none fit (11.2, 9.0, 17.0, as before).
+   Next, on the 030: the HUD (`$27d78`) and the instruments; the in-between frame's
+   own costs (the panel copy, 8.8 KB Chip to Chip); the blitter's idle interrupt. The
+   background and the ground fused into one pass measured no gain (338/213/206 lines) and
+   was dropped. The emulated 040 is slower than the 030 here (FS-UAE's 040 is not
    hardware's timing).
 6. **Validation.** The demo identical to the original at every tick (enhanced and
    plain, `demo_states.sh`); world time against wall time within 1% on every render schedule; input applied

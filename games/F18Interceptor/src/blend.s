@@ -29,8 +29,6 @@ PANEL_OFF	= PANEL_Y*40
 PANEL_LEN	= (200-PANEL_Y)*40
 FIELD_LINES	= 313
 SWAP_LINE	= 240			; about where WaitBOVP returns in a field
-HOLD_MIN	= 64			; steps without in-between frames after a miss,
-HOLD_MAX	= 1024			; doubling after each miss in a row
 
 ; snapshot record per object
 SR_TYPE		= 0			; +$62
@@ -185,57 +183,17 @@ bl_run
 	bne	.none
 	cmpm.l	(a0)+,(a1)+
 	bne	.none
-	IFD	BLFORCE
-	lea	bl_drew(pc),a0		; measurement build: always, late or not
-	sf	(a0)
-	bra	.go
-	ENDC
-	; the last step's in-between frames made its swap late: back off
-	lea	bl_drew(pc),a0
-	tst.b	(a0)
-	sf	(a0)
-	beq.b	.held
-	tst.b	tick_late-bl_drew(a0)
-	bne.b	.fail
-	lea	backoff(pc),a0		; on time: a miss later holds briefly again
-	move.w	#HOLD_MIN,(a0)
-.held	lea	hold(pc),a0		; holding off after a miss
-	tst.w	(a0)
-	beq.b	.fit
-	subq.w	#1,(a0)
-	bra	.none
-.fit	; fits? rel + cost_b <= field 1's swap, rel + 2 cost_b + cost_e <= field 3's;
-	; an in-between frame not measured yet is taken to cost the exact frame
-	move.l	cost_b(pc),d2
-	bne.b	.known
-	move.l	cost_e(pc),d2
-.known	bsr	now_rel
-	move.l	d0,d1
-	add.l	d2,d1
-	cmp.l	#FIELD_LINES+SWAP_LINE,d1
-	bgt.b	.fail
-	add.l	d2,d1
-	add.l	cost_e(pc),d1
-	cmp.l	#3*FIELD_LINES+SWAP_LINE,d1
-	ble.b	.go
-.fail	lea	backoff(pc),a0		; hold off, twice as long as the last time
-	move.w	(a0),d0
-	lea	hold(pc),a1
-	move.w	d0,(a1)
-	add.w	d0,d0
-	cmp.w	#HOLD_MAX,d0
-	bls.b	.bo
-	move.w	#HOLD_MAX,d0
-.bo	move.w	d0,(a0)
-	lea	cost_b(pc),a0		; measure afresh at the next try
-	clr.l	(a0)
-	bra	.none
-.go	lea	bl_drew(pc),a0
-	st	(a0)	move.l	a_h71(pc),a5		; the buffer on screen holds the last exact frame
-	moveq	#1,d0
-	sub.w	$3a724-H71(a5),d0
+	; the in-between frames: as many as fit before the exact frame's field, each blended
+	; for the field it is shown in (bl_pick); none fitting is no different from a fast step
+	bsr	bl_pick
+	beq	.none
+	move.l	a_h71(pc),a5		; the buffer on screen holds the last exact frame
+	moveq	#1,d1
+	sub.w	$3a724-H71(a5),d1
 	lea	ex_idx(pc),a0
-	move.w	d0,(a0)
+	move.w	d1,(a0)
+	lea	bl_k(pc),a0
+	move.l	d0,(a0)
 	; save the state once
 	move.l	a_h71(pc),a0
 	move.l	bl_save(pc),a1
@@ -247,8 +205,6 @@ bl_run
 	move.l	a_h73(pc),a0
 	move.l	h73_len(pc),d0
 	bsr	copy
-	lea	bl_k(pc),a0
-	move.l	#1,(a0)
 .frame	bsr	now_rel
 	lea	t_start(pc),a0
 	move.l	d0,(a0)
@@ -257,20 +213,16 @@ bl_run
 	bsr	now_rel
 	sub.l	t_start(pc),d0
 	lea	cost_b(pc),a0
-	cmp.l	#1,bl_k-cost_b(a0)
-	beq.b	.setc
-	cmp.l	(a0),d0			; the larger of the two
-	ble.b	.swap
-.setc	move.l	d0,(a0)
-.swap	; show it at the field after the last step's + k
-	move.w	tick_last(pc),d0
+	move.l	d0,(a0)
+	move.w	tick_last(pc),d0	; shown at its field
 	add.w	bl_k+2(pc),d0
 	bsr	bl_swap
+	bsr	bl_pick
+	beq.b	.drawn
 	lea	bl_k(pc),a0
-	addq.l	#1,(a0)
-	cmp.l	#TICK_FIELDS,(a0)
-	blo.b	.frame
-	move.l	a_24038(pc),a0		; the back buffer's plane pointers
+	move.l	d0,(a0)
+	bra.b	.frame
+.drawn	move.l	a_24038(pc),a0		; the back buffer's plane pointers
 	jsr	(a0)
 .none	bsr	panel_exact
 	; this step's poses are the next one's start
@@ -281,6 +233,52 @@ bl_run
 	bsr	now_rel
 	lea	t_hook(pc),a0
 	move.l	d0,(a0)
+	rts
+
+; the field (after the last step's) the next in-between frame can be shown in: the first
+; after its predicted end (its last measured cost, or the exact frame's before any) and
+; after the last one shown, as long as it is before the exact frame's (TICK_FIELDS) and
+; the exact frame still fits by then
+; > D0.l the field 1..TICK_FIELDS-1, 0 none (Z set)
+bl_pick
+	IFD	BLFORCE
+	move.w	pub_field(pc),d0	; measurement build: fields 1, 2 always
+	sub.w	tick_last(pc),d0
+	ext.l	d0
+	addq.l	#1,d0
+	cmp.l	#TICK_FIELDS,d0
+	bhs.b	.no
+	tst.l	d0
+	rts
+	ENDC
+	move.l	cost_b(pc),d1
+	bne.b	.known
+	move.l	cost_e(pc),d1
+.known	bsr	now_rel
+	add.l	d1,d0			; its end
+	move.l	d0,d1
+	add.l	cost_e(pc),d1
+	cmp.l	#TICK_FIELDS*FIELD_LINES+SWAP_LINE,d1
+	bgt.b	.no			; the exact frame would miss its field
+	sub.l	#SWAP_LINE-FIELD_LINES+1,d0
+	bpl.b	.pos
+	moveq	#0,d0
+.pos	divu.w	#FIELD_LINES,d0
+	ext.l	d0			; the first field whose swap comes after its end
+	bne.b	.one
+	moveq	#1,d0
+.one	move.w	pub_field(pc),d1	; and after the last one shown
+	sub.w	tick_last(pc),d1
+	addq.w	#1,d1
+	ext.l	d1
+	cmp.l	d1,d0
+	bge.b	.after
+	move.l	d1,d0
+.after	cmp.l	#TICK_FIELDS,d0
+	bhs.b	.no
+	tst.l	d0
+	rts
+.no	moveq	#0,d0
 	rts
 
 ; one in-between frame; d7 = k
@@ -846,10 +844,6 @@ tick_last	dc.w	0		; the last step's swap target field
 ex_idx		dc.w	0		; the buffer of the last exact frame
 st_active	dc.b	0,0		; per buffer: its stash holds its own panel rows
 st_off		dc.w	0,0		; per buffer: the stash's offset in a plane
-hold		dc.w	0		; steps left without in-between frames
-backoff		dc.w	HOLD_MIN	; the next hold
-bl_drew		dc.b	0		; this step drew in-between frames
-tick_late	dc.b	0		; the last exact swap came after its field
 bl_valid	dc.b	0		; bl_prev holds the last step's poses
 	even
 	machine	mc68000

@@ -17,7 +17,7 @@
   bdrawn OFF FILE       run to PatchSeg offset OFF (hex), then as drawn
   shown FIELDS          of FIELDS fields, those that showed a new picture (the enhanced
                         build counts copper list changes in the VBL); every 10 fields
-                        the slave's cost_e, cost_b (lines) and hold, read at fixed
+                        the slave's cost_e and cost_b (lines), read at fixed
                         offsets from its counters (blend.s's variable order)
   swaps N DIR           stop at LoadView ($48f0c, every swap's publication, the enhanced
                         build's in-between frames too) N times; each time save the buffer
@@ -380,14 +380,13 @@ def cmd_shown(server, g, rest):
     f0, s0, _, tag = peek(g, a, 4)
     if tag != 0x5348574e:
         return 'no counters (an enhanced build?)\n'
-    costs, bcosts, holds = [], [], []                     # shown + 48 cost_b, + 52 cost_e
+    costs, bcosts = [], []                                # shown + 48 cost_b, + 52 cost_e
     for _ in range(max(1, n // 10)):
         g.cmd('monitor fields 10', timeout=600)
         cb, ce = peek(g, a + 48, 2)
         costs.append(ce)
         if cb:
             bcosts.append(cb)
-        holds.append(peek(g, a + 80)[0] >> 16)            # hold.w, backoff.w
     f1, s1 = peek(g, a, 2)
     if was:
         g.cont()
@@ -395,8 +394,7 @@ def cmd_shown(server, g, rest):
     bcosts.sort()
     b = f', in-between {bcosts[len(bcosts) // 2]} median' if bcosts else ''
     return (f'{s1 - s0} of {f1 - f0} fields showed a new picture ({50 * (s1 - s0) / (f1 - f0):.1f} fps PAL);'
-            f' exact frame drawing {costs[len(costs) // 2]} lines median, {costs[-1]} max{b};'
-            f' hold {min(holds)}-{max(holds)}\n')
+            f' exact frame drawing {costs[len(costs) // 2]} lines median, {costs[-1]} max{b}\n')
 
 
 SNAP_HUNKS = (2, 71, 72)
