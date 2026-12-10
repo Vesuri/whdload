@@ -5,6 +5,8 @@
     python3 tools/warhead.py mouse DX DY                move the mouse in steps of at most 32
     python3 tools/warhead.py click [right]              tap a mouse button
     python3 tools/warhead.py fields N                   run N fields and stay stopped
+    python3 tools/warhead.py fps [N]                    frames per second over N fields (250)
+    python3 tools/warhead.py route [SHOTS_PREFIX]       from boot into space, rotating
 
 Every input command stops the CPU, sends its events with fields run between them, and
 resumes the CPU unless the server was stopped when it came (`fields` leaves it stopped).
@@ -52,6 +54,7 @@ def _input(fn):
         finally:
             if was:
                 g.cont()
+    command.__wrapped__ = fn
     return command
 
 
@@ -92,7 +95,69 @@ def fields(server, g, rest):
     return 'stopped'
 
 
+# The game's own counters: frames (incremented at the buffer swap, main offset $4e17e) and
+# vertical blanks (the level-3 handler, $541ec).
+FRAMES, VBLANKS = 0x74b2, 0x101c
+
+
+def read_long(g, addr):
+    out = g.cmd(f'x/1wx {addr:#x}')
+    return int(out.split(':')[1].split()[0], 16)
+
+
+def fps(server, g, rest):
+    """Frames per second over N fields, from the game's counters; leaves the CPU as it was."""
+    n = int(rest or 250)
+    was = g.running
+    g.stop()
+    _checked(g)
+    try:
+        f0, v0 = read_long(g, FRAMES), read_long(g, VBLANKS)
+        _fields(g, n)
+        f1, v1 = read_long(g, FRAMES), read_long(g, VBLANKS)
+    finally:
+        if was:
+            g.cont()
+    df, dv = f1 - f0, v1 - v0
+    rate = 50.0 * df / dv if dv else 0.0
+    return f'frames {df} vblanks {dv} fields {n} fps {rate:.2f}'
+
+
+# The route from boot into space: (action, argument, fields to run afterwards). In fields, not
+# seconds, so it does not depend on warp or host speed.
+ROUTE = [
+    ('run', None, 600),          # intro: "Project Warhead Pilot's Notes"
+    ('key', 'return', 100),      # the next page
+    ('key', 'esc', 200),         # the ship title
+    ('key', 'return', 200),      # GAME CONTROL; the pointer starts below [Proceed with game]
+    ('mouse', (-5, -13), 10),
+    ('click', None, 200),        # the cockpit, docked
+    ('key', 'm', 100), ('key', 'f', 100), ('key', 'l', 200),
+    ('key', 'm', 100), ('key', 'f', 100), ('key', 'l', 500),   # launched: out in space
+    ('key', 'm', 100), ('key', 'f', 100),
+    ('mouse', (40, 10), 100),    # rotating
+]
+
+
+def route(server, g, rest):
+    """Boot to rotating in space; with a prefix, a screenshot after each step's fields."""
+    g.stop()
+    _checked(g)
+    for i, (op, arg, n) in enumerate(ROUTE):
+        if op == 'key':
+            key.__wrapped__(g, [arg])
+        elif op == 'mouse':
+            mouse.__wrapped__(g, [str(arg[0]), str(arg[1])])
+        elif op == 'click':
+            click.__wrapped__(g, [])
+        _fields(g, n)
+    if rest:
+        server.handle(g, f'shot {rest}')
+    return 'stopped in space'
+
+
 server = game_server('warhead', commands={'key': key, 'mouse': mouse, 'click': click,
-                                          'fields': fields})
+                                          'fields': fields, 'fps': fps,
+                                          'route': route})
 if __name__ == '__main__':
     server.main(sys.argv[1:])
