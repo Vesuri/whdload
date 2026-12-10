@@ -29,7 +29,6 @@ from amigaxdev.input import Input
 import addresses as A
 import relocation
 import routes
-import translate
 from fps import prepare_route
 from route_profile import slave_code
 from route_runtime import deadline, delta, long, output_path, session, timeouts, word
@@ -79,6 +78,7 @@ def run(path):
             at = base + render_offset + 8
             render = (long(g, at), long(g, at + 4))
             if render[0] and custom1 & 1 << 20:
+                import translate                    # F5's layout
                 hot, f5render, f5data = translate.areas()
                 data = render[0] - f5render + f5data
         before, after_mark = [base + x for x in markers]
