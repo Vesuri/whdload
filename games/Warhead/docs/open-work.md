@@ -2,7 +2,7 @@
 
 Warhead Enhanced 2.0b is in progress, not released. `src/warhead.asm` holds Wepl's 1.4 plus
 the sound-start fix and, on a 68020 or better, correct blitter waits and, with `CUSTOM1` (Enhanced framerate), a
-fixed 25 Hz game tick ([internals.md](internals.md#patches)). A release needs the ReadMe
+fixed 25 Hz game tick and three screens in flight ([internals.md](internals.md#patches)). A release needs the ReadMe
 entry and the icon's tooltypes (below).
 
 ## Goal
@@ -49,9 +49,20 @@ buffer's clear, about a third of the time real work (rotate 11%, drawing 11%, pr
 After the vertical blank the frame clears (about 0.6 field of blitter time, the bitplanes
 taking their slots) and only then draws, so no CPU reaches 50 frames per second with the
 clear in that place, while the chip bus itself has room (blitter 13.5% and free 28.7% of
-slots at 25 frames per second). Drawing into a buffer cleared in the background (a third
-screen buffer, 32000 bytes of Chip RAM, which the 512 KB layout has to find) or clearing
-only what the last frame drew would take the clear off that path.
+slots at 25 frames per second).
+
+**Three screens** (10.12.26) take the clear off that path: the swap starts clearing the
+third screen (`$6e7ae`, the scenes' background buffer, unused in flight) while the next
+frame computes. With a one-field pace (a test build, `VASM_EXTRA=-DPACE=1`) the route's
+flight view ran at 50.0 frames per second on the a1200, the a1200-030 and the a1200-040
+(`DCACHE CUSTOM1=1`), against 33.4, 33.2 and 26.0 with two screens. The 25 Hz build stays
+at 25.0 on all four setups, the a500 unchanged. Checked with `tmp`-only scripts: the
+route plus the weapons overlay, tactical view from other objects, tank screen, both
+charts and messages, screenshots clean on the a1200, 030 and 040 with all caches; in
+traces (a1200, 030) no blitter register write while a background clear ran. Not yet seen:
+combat, explosions, docking, a busy scene's frame rate. Raising Chip RAM to `$88000` for
+a separate third screen was tried first and dropped: a 512 KB Chip RAM A500 can no longer
+start it (WHDLoad: "you need chipmem up to $88000").
 
 **Frames per call site on the A500** (`waits`): the menu and the docked cockpit 2 fields,
 launch and flight 2.4 to 2.9. The pilot's notes and the ship title are boot-program code
@@ -85,26 +96,23 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    original loop waited and what that costs in the frame.
 3. Done for flight: caches (above). Still to check with all caches: docking, combat,
    explosions, the extro, saving and loading.
-4. **Fast RAM.** Find what DMA reads (traces' DMA records over the title, cockpit, flight,
-   explosions and messages); the rest of the program can move. Its absolute-short
-   variables stay at `$1000`-`$7fff`. With no relocation table on disk, start with the hot
-   pure-CPU routines (rotate, project, the drawing helpers) copied to ExpMem with entry
-   jumps, then build a relocation table for the whole program from a scan for absolute
-   longs into `$766e`-`$5ee6e`, checked by running with the Chip copy filled with a trap
-   pattern.
-5. **Performance**: take the clear off the path after the vertical blank with a third
-   screen buffer (32000 bytes of Chip RAM, which step 4 frees), so that a frame draws into
-   a buffer cleared while the last one was drawn, without waiting for the blank. Tried
-   and dropped: starting the clear (or the background copy from `$6e7ae`, `$443b2`) in
-   `_pace` as soon as the first blank frees the buffer. It only helps at the 25 Hz pace,
-   where nothing is lost anyway; with a one-field pace there is no window, and the
-   a1200, a1200-030 and a1200-040 ran at the same 33.4, 33.2 and 26.0 with and without
-   it. In flight the 512 KB is full up to `$80000` (`$6e7ae` holds the backgrounds that
-   the docked scenes copy), so there is no room for a third buffer before step 4.
-   The clear's callers include `$4acaa`, which enters at `$44402` with its own `a0`.
-6. **Interpolated frames at 50 Hz** on top of the 25 Hz tick: a render-only pass between
-   ticks with the camera matrix and object positions interpolated, which needs the frame
-   split into simulation and presentation (the list above) and every frame-counted effect
-   moved to the tick.
+4. **Performance**: done for flight's forward view, three screens (above). The other
+   scene loops (the tactical scene `$4c46e`, docked scenes) still clear or copy after the
+   wait; check a busy scene (combat, the station close by) at a one-field pace on the
+   a1200 before deciding whether they need the same.
+5. **Interpolated frames at 50 Hz** on top of the 25 Hz tick, next: a render-only pass
+   between ticks with the camera matrix (`$1178`, copied from `$11d8` at `$4ad40`) and
+   object positions interpolated. The frame has to be split into simulation (object
+   handlers `$47e8c`, `$593ca`, `$47f56`, `$47ee6`, before the wait) and presentation
+   (after it), and every frame-counted effect moved to the tick. With three screens the
+   a1200, 030 and 040 have the time for 50 frames in the route's flight view.
+6. **Fast RAM.** Lower priority now that the clear is off the frame path: measure what a
+   busy scene loses on the a1200 to Chip RAM first. Find what DMA reads (traces' DMA
+   records over the title, cockpit, flight, explosions and messages); the rest of the
+   program can move. Its absolute-short variables stay at `$1000`-`$7fff`. With no
+   relocation table on disk, start with the hot pure-CPU routines (rotate `$47172`,
+   project `$47204`, the drawing helpers) copied to ExpMem with entry jumps, then a
+   relocation table for the whole program from a scan for absolute longs into
+   `$766e`-`$5ee6e`, checked by running with the Chip copy filled with a trap pattern.
 7. **Release** Warhead Enhanced 2.0b: ReadMe lines, `CUSTOM1=1` and the cache tooltype in
    the icon, the full matrix once.

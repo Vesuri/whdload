@@ -84,3 +84,24 @@ On a 68020 or better:
   `PL_P` there goes to `_pace`, which also waits until two fields have passed since the
   last frame began (at most one field of credit for a late frame). `$5af5a`, which sets the
   flag and falls into that loop for a one-field delay, goes to `_vbl1`, unchanged in effect.
+- **Three screens in flight** (with `CUSTOM1`). The flight loop (`$4c0be`, program offset
+  `$44a50`) computed, waited for the vertical blank, cleared its back buffer with the
+  blitter (`$443fe`, 800 lines of 20 words, most of a field) and waited for that, then drew
+  and swapped (`$5ad2a`). Its swap call (`$4c158`) goes to `_swap3`, which queues the frame
+  just drawn and at once starts clearing the third screen, which nothing shows; the clear
+  then runs while the next frame computes. Its wait (`$4c102`) goes to `_wait3`, which
+  keeps the pace and waits for the clear; the clear after it (`$4c118`-`$4c129`) is skipped.
+  The third screen is `$6e7ae`, where the docked scenes, messages, charts and sequences
+  build the background they copy each frame, with the game's copper list for it at
+  `$5ad06`. Flight never touches it (no access in traces), and every scene that uses it is
+  entered through the dispatcher (`$48c80`) and builds it in its set-up. When the frame did
+  not draw into the buffer `_swap3` gave it, or came more than 4 fields after the last
+  swap, the swap does as the game's (the other of the two screens, cleared after the
+  vertical blank). The flight loop's end (`$4c09a`, `_ftail`) waits for the clear and gives
+  the next scene the game's two screens again: the tactical scene unpacks into `$1014` and
+  copies to `$6e7ae` straight away, and on the 040 that raced the clear.
+  The blits that set up without waiting first (copy `$443b6`, clear `$44402`, fill
+  `$44442` and `$44476`, bob `$44662` and `$44710`) and the CPU screen copy (`$44a2e`) wait
+  for the blitter first. They also note that the frame drew while computing (`$4ced8`
+  clears and draws a panel there), and then `_wait3` clears again after the wait, as the
+  game did.

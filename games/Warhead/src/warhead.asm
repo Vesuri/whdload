@@ -11,6 +11,8 @@
 ;		- with CUSTOM1 (Enhanced framerate; ws_version 17) on a 68020 or
 ;		  better every scene frame takes at least two fields, as on a 68000:
 ;		  game time runs at 25 ticks per second whatever the frame rate
+;		- with CUSTOM1 on a 68020 or better flight draws into three screens:
+;		  the back buffer's clear runs while the next frame computes
 ;		22.03.97
 ;		28.07.99 reworked
 ;		03.09.06 snoop bugs fixed
@@ -42,6 +44,10 @@ MAINEND		= MAIN+$57800			;... and its end ($2bc blocks)
 MAINRUN		= $766e				;where it runs: it moves itself up by $ab2
 	; patch lists apply at load time: runtime address R is patched at R-(MAINRUN-MAIN),
 	; which the source writes as R-$ab2, as Wepl's .plmain does
+
+	IFND	PACE
+PACE		= 2				;fields per frame with Enhanced framerate
+	ENDC
 
 	STRUCTURE	globals,$100
 		LONG	_resload
@@ -230,6 +236,17 @@ _loader		mulu	#512,d1			;start on disk
 _plfast		PL_START
 		PL_P	$5af5a-$ab2,_vbl1	;set the swap flag, wait for the VBL
 		PL_P	$5af66-$ab2,_pace	;every scene frame's wait after its swap
+		PL_PS	$4c102-$ab2,_wait3	;flight: three screens, the clear started at the swap
+		PL_S	$4c118-$ab2,$4c12a-$4c118 ;... instead of after the wait
+		PL_PS	$4c158-$ab2,_swap3
+		PL_PS	$443b6-$ab2,_bwg1	;the blits that set up without waiting first
+		PL_PS	$44402-$ab2,_bwg1	;wait (the clear may still run), and note
+		PL_PS	$44442-$ab2,_bwg1	;that the frame drew before its wait
+		PL_PS	$44662-$ab2,_bwg2
+		PL_PS	$44710-$ab2,_bwg2
+		PL_PS	$44476-$ab2,_fillg
+		PL_PS	$44a2e-$ab2,_copyg	;the CPU's screen copy: wait for the clear too
+		PL_P	$4c09a-$ab2,_ftail	;the flight scene's loop: its end
 		PL_END
 
 _bw		BLITWAIT
@@ -284,16 +301,19 @@ _bwait		tst.b	(dmaconr+_custom)
 ; last frame began, keeping a frame that came late from slowing the next one
 ; (at most one field of credit). $101c counts vertical blanks.
 
-_pace		movem.l	d0-d1/a0,-(a7)
+_pace		move.w	d0,-(a7)
 .vbl		tst.w	($102e).w
 		bne	.vbl
+		move.w	(a7)+,d0
+
+_pacewait	movem.l	d0-d1/a0,-(a7)
 		move.l	_last(pc),d1
 .wait		move.l	($101c).w,d0
 		sub.l	d1,d0
-		cmp.l	#2,d0
+		cmp.l	#PACE,d0
 		blo	.wait
-		addq.l	#2,d1			;on time: the next frame two fields on
-		cmp.l	#3,d0
+		addq.l	#PACE,d1		;on time: the next frame PACE fields on
+		cmp.l	#PACE+1,d0
 		bls	.set
 		move.l	($101c).w,d1		;more than a field late: from now
 .set		lea	_last(pc),a0
@@ -302,6 +322,158 @@ _pace		movem.l	d0-d1/a0,-(a7)
 		rts
 
 _last		dc.l	0
+
+; Flight with three screens (68020 or better, Enhanced framerate). The flight loop
+; ($4c0be) computes, waits for the vertical blank ($5af66 at $4c102), clears its back
+; buffer with the blitter ($443fe) and waits for that clear, draws, swaps ($5ad2a) and
+; sets the swap flag ($5b110). The clear (800 lines of 20 words) holds up every frame by
+; most of a field. With a third screen the swap queues the frame just drawn and starts
+; clearing the third buffer at once, which nothing shows: the one before last left the
+; display at the vertical blank since the last swap, which _swap3 waits for. The clear
+; then runs while the next frame computes (no blits there: checked by trace); _wait3
+; keeps the pace and waits for it before the frame draws. When the frame did not draw
+; into the buffer _swap3 gave it, or came more than 4 fields after the last swap (a
+; message, a scene change in between), the screen shown is not known: that swap does as
+; the game's (the other of the two screens, cleared after the vertical blank).
+; The third screen is $6e7ae, where the docked scenes and sequences build the background
+; they copy each frame. Flight does not use it (no access in traces), and every scene that
+; does builds it in its set-up, after flight has ended.
+
+_swap3		movem.l	d0-d2/a0-a1,-(a7)
+		tst.w	($766c).w		;the game's swap, its first part
+		beq	.1
+		jsr	$5b6c4
+		clr.w	($766c).w
+.1		addq.l	#1,($74b2).w
+		move.l	($100c).w,d0		;X, the frame just drawn
+		lea	_bufs(pc),a0
+		moveq	#2,d1
+.find		move.w	d1,d2
+		lsl.w	#2,d2
+		cmp.l	(a0,d2.w),d0
+		beq	.found
+		dbf	d1,.find
+		lea	_defer(pc),a0		;not one of the three: the game's swap,
+		st	(a0)			;the clear after the vertical blank
+		movem.l	(a7)+,d0-d2/a0-a1
+		jmp	$5ad3e
+.found		lea	_q(pc),a1
+		move.l	($101c).w,d2
+		sub.l	(_qvbl-_q,a1),d2
+		cmp.l	(_next-_q,a1),d0
+		bne	.two
+		cmp.l	#4,d2
+		bhi	.two
+.vbl		move.l	($101c).w,d2		;the last frame queued is shown
+		cmp.l	(_qvbl-_q,a1),d2
+		beq	.vbl
+		moveq	#3,d2			;the third: neither X nor the one shown
+		sub.w	d1,d2
+		sub.w	(a1),d2
+		sf	(_defer-_q,a1)
+		bra	.queue
+.two		moveq	#0,d2			;the game's choice: the other of the two
+		cmp.l	(a0),d0
+		bne	.a
+		moveq	#1,d2
+.a		st	(_defer-_q,a1)
+.queue		move.w	d1,(a1)
+		lsl.w	#2,d1
+		move.l	(_cops-_bufs,a0,d1.w),(cop1lc+_custom)
+		move.l	($101c).w,(_qvbl-_q,a1)
+		move.l	d0,($1010).w
+		lsl.w	#2,d2
+		move.l	(a0,d2.w),d0
+		move.l	d0,($100c).w
+		move.l	d0,($1014).w
+		move.l	d0,(_next-_q,a1)
+		tst.b	(_defer-_q,a1)
+		bne	.done
+		move.l	d0,a0			;start the clear (the blitter is idle
+		bsr	_bwait			;after the frame's last blit)
+		jsr	$44402
+		sf	(_drawn-_q,a1)
+.done		movem.l	(a7)+,d0-d2/a0-a1
+		rts
+
+_wait3		movem.l	d0/a0,-(a7)
+		lea	_defer(pc),a0
+		tst.b	(a0)
+		beq	.pace
+.vbl		move.l	($101c).w,d0		;two screens: the vertical blank first
+		cmp.l	_qvbl(pc),d0
+		beq	.vbl
+.pace		bsr	_pacewait
+		tst.b	(a0)			;two screens, or a blit into the buffer
+		bne	.clear			;since the swap: clear after the wait, as
+		tst.b	(_drawn-_defer,a0)	;the game does (it skips the clear when
+		beq	.wait			;$1206 is set, and fills the screen)
+.clear		sf	(a0)
+		tst.w	($1206).w
+		bne	.wait
+		jsr	$443fe
+.wait		bsr	_bwait			;the clear done before the frame draws
+		movem.l	(a7)+,d0/a0
+		rts
+
+; the blit set-ups of the copy, clear, fill and bob routines: wait for the blitter
+; first and note the blit; _swap3 resets the note when it starts the clear
+_bwg1		move.l	a1,-(a7)
+		lea	_drawn(pc),a1
+		st	(a1)
+		move.l	(a7)+,a1
+		bra	_bw1
+_bwg2		move.l	a1,-(a7)
+		lea	_drawn(pc),a1
+		st	(a1)
+		move.l	(a7)+,a1
+		bra	_bw2
+_copyg		bsr	_bwait			;$44a2e: copy a screen with the CPU
+		move.l	#8000,d0
+		rts
+
+; The flight scene's loop ($4c088-$4c0bc), from its test whether to go on. When it ends,
+; the next scene sets up the screens itself, but may first use $1014 and $6e7ae: wait for
+; the clear and leave it the game's two screens.
+_ftail		tst.w	($763a).w
+		bne	.end
+		tst.w	($11ae).w
+		beq	.loop
+		move.w	($11ac).w,d0
+		bne	.end
+		move.w	($11b0).w,d0
+		cmp.b	#70,d0
+		bne	.end
+		clr.w	($11ae).w
+.loop		jmp	$4c088
+.end		movem.l	d0-d1,-(a7)
+		bsr	_bwait
+		move.l	($100c).w,d0
+		cmp.l	#$6e7ae,d0
+		bne	.ok
+		move.l	#$5edae,d0		;the other of the two
+		cmp.l	($1010).w,d0
+		bne	.set
+		move.l	#$66aae,d0
+.set		move.l	d0,($100c).w
+		move.l	d0,($1014).w
+.ok		movem.l	(a7)+,d0-d1
+		rts
+
+_fillg		lea	_drawn(pc),a0		;$44476: fill the screen in colour d0
+		st	(a0)
+		move.l	($100c).w,a0
+		move.w	d0,d5
+		rts
+
+_bufs		dc.l	$5edae,$66aae,$6e7ae	;the two screens and the scenes' background
+_cops		dc.l	$5acbe,$5ace2,$5ad06	;buffer, with the game's copper lists
+_q		dc.w	0			;the screen last queued (index)
+_qvbl		dc.l	0			;$101c when it was queued
+_next		dc.l	0			;the buffer handed to the next frame
+_defer		dc.b	0			;clear after the vertical blank (_wait3)
+_drawn		dc.b	0			;a blit since the clear started
+	EVEN
 
 ; $5af5a, as the game has it: set the flag and wait for the next vertical blank
 _vbl1		move.w	#$ff,($102e).w
