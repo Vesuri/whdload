@@ -54,3 +54,39 @@ make server INSTANCE=x CMD=quit
 
 `SLAVE=original` boots the shipped 2.0. `WHD_ARGS=BUTTONWAIT` holds the intro picture;
 `CUSTOM3=1` disables the speed regulation ([internals.md](internals.md)).
+
+## Tools
+
+`tools/f18.py` is the game server (`make serve`'s built-ins plus the game's commands); it
+takes the run options from the environment. Always give an `INSTANCE`:
+
+```sh
+INSTANCE=a SETUP=a1200-fast WARP=1 WINDOW=none WHD_ARGS='CUSTOM3=1 CACHE' \
+  python3 tools/f18.py serve > tmp/logs/serve-a.log 2>&1 &
+export INSTANCE=a
+python3 tools/f18.py wait 14       # to the credits screen
+python3 tools/f18.py menu          # any key, then 1: the rolling demo
+python3 tools/f18.py hunks         # where each hunk loaded: tmp/hunks-a.json
+python3 tools/f18.py toframe 0x100 # run to the frame counter, stopped at the swap call
+python3 tools/f18.py frames 4 3b23c:64   # per frame: field counter, frame counter, words
+python3 tools/f18.py profile 50 tmp/prof/x.bin
+python3 tools/f18.py quit
+```
+
+`key CODE [FIELDS]` presses a raw key; `dump ADDR LEN FILE` saves memory. `frames`,
+`toframe` and the offsets they take are PatchSeg offsets mapped through the instance's
+`hunks` file, so run `hunks` once per boot. The demo is frame-identical on every machine,
+so state and timing compare between machines at equal frame counters.
+
+| Tool | What |
+|---|---|
+| `tools/image.py build \| dis START END \| where OFF \| rt2off ADDR` | the executable relocated with each hunk at `$400000` + its PatchSeg offset (`tmp/image.bin`); objdump by PatchSeg offset |
+| `tools/prof.py TRACE HUNKS.json [--count OFF,...] [--sites A:B,...]` | a trace's cycles per function, per Kickstart routine (KickEmu's image), per call site of the frame routine; executions per field of given offsets (`$7efe` counts frames) |
+| `tools/decompile.py import`, `export START END` | Ghidra project of `tmp/image.bin` seeded with the function starts and named library stubs; decompiled C to `tmp/ghidra/` (AmigaXDev's `ExportDecompiled.java`). A reading aid: the listing and traces are the evidence |
+| `tools/callgraph.py [OFF...]` | for each call of a routine (default the frame `$1124`): its static subtree's size, whether it reaches the drawing primitives, the globals it writes. Blind to `jsr (an)` |
+
+The measurements in [internals.md](internals.md): the fields-per-frame sweep is
+`toframe N` then `frames 1` at N = `$10`, `$40`, `$80` ... `$280` on each machine; the
+profiles are `toframe` then `profile` (the outside view right after `menu` plus 10 s, the
+cockpit-over-sea section at `$150`), read with `prof.py`. The instant-blitter ceiling run
+adds `EXTRA_ARGS='--uae_immediate_blits=true --uae_waiting_blits=disabled'`.

@@ -14,7 +14,9 @@ Read `docs/open-work.md` first.
 |---|---|
 | `docs/open-work.md` | where the work stands and the ordered next items |
 | `docs/development.md` | what differs from the shared workflow: inputs, the build against the shipped slave, traps |
-| `docs/internals.md` | how it loads, memory, every slave patch, speed regulation |
+| `docs/internals.md` | how it loads, memory, every slave patch, the frame, time sources, measurements |
 
-The slave source is `src/` (`F-18InterceptorHD.s` with `ReadJoypad.s`). There is no `tools/`
-yet: `make serve` and `make server` drive the game.
+The slave source is `src/` (`F-18InterceptorHD.s` with `ReadJoypad.s`). `tools/f18.py` is
+the game server (the demo, hunk map, frame stepping); `tools/image.py`, `prof.py`,
+`decompile.py` and `callgraph.py` are the static and profile tools
+([development.md](docs/development.md), "Tools").
