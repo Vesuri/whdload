@@ -170,9 +170,11 @@ FRAME_WAIT = 0x5af66
 
 
 def waits(server, g, rest):
-    """For each call site of the frame wait over N traced fields: the calls and the fields
-    between them (68000 to 68030 only)."""
-    n = int(rest or 50)
+    """For each call site of the frame wait (or of PC) over N traced fields: the calls and
+    the fields between them (68000 to 68030 only)."""
+    args = rest.split()
+    n = int(args[0]) if args else 50
+    at = int(args[1], 0) if len(args) > 1 else FRAME_WAIT
     target = os.path.join(server.run_dir, 'waits.bin')
     was = g.running
     g.stop()
@@ -185,7 +187,7 @@ def waits(server, g, rest):
     prev = None
     for f in t.fields:
         for pc, _, _ in t.instructions(f):
-            if pc == FRAME_WAIT and prev is not None:
+            if pc == at and prev is not None:
                 calls.setdefault(prev, []).append(f.index)
             prev = pc
     os.unlink(target)
@@ -329,7 +331,26 @@ def station(server, g, rest):
     return f'stopped by the station: {clicks} clicks, {d:.0f} away'
 
 
-server = game_server('warhead', commands={'key': key, 'mouse': mouse, 'click': click,
+def title(server, g, rest):
+    """Boot to the ship title."""
+    route(server, g, rest, ROUTE[:3])
+    return 'at the ship title'
+
+
+def control(server, g, rest):
+    """Boot to GAME CONTROL."""
+    route(server, g, rest, ROUTE[:4])
+    return 'at GAME CONTROL'
+
+
+def docked(server, g, rest):
+    """Boot to the cockpit, docked."""
+    route(server, g, rest, ROUTE[:6])
+    return 'docked'
+
+
+server = game_server('warhead', commands={'title': title, 'control': control, 'docked': docked,
+                                          'key': key, 'mouse': mouse, 'click': click,
                                           'fields': fields, 'fps': fps,
                                           'route': route, 'station': station, 'dist': dist, 'verify': verify, 'loops': loops,
                                           'waits': waits})
