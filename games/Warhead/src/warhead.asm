@@ -424,8 +424,10 @@ _swap3		movem.l	d0-d2/a0-a1,-(a7)	;before the jsr target at $4c158)
 		beq	.1
 		jsr	$5b6c4
 		clr.w	($766c).w
-.1		addq.l	#1,($74b2).w
-		move.l	($100c).w,d0		;X, the frame just drawn
+.1		btst	#0,_nofc(pc)		;a render frame: not a tick
+		bne	.2
+		addq.l	#1,($74b2).w
+.2		move.l	($100c).w,d0		;X, the frame just drawn
 		lea	_bufs(pc),a0
 		moveq	#2,d1
 .find		move.w	d1,d2
@@ -527,8 +529,28 @@ _copyg		bsr	_bwait			;$44a2e: copy a screen with the CPU
 ; the clear and leave it the game's two screens.
 _floop		lea	_tnext(pc),a0
 		move.l	($101c).w,(a0)
+		sf	(_pvalid-_tnext,a0)
+		move.w	#64,(_iper-_tnext,a0)
+		clr.w	(_islow-_tnext,a0)
+		clr.w	(_igood-_tnext,a0)
 .pass		lea	_tnext(pc),a0
-		move.l	($101c).w,d0
+		sf	(_ifast-_tnext,a0)
+		bsr	_ifastq			;frames between the ticks?
+		beq	.classic
+.fw		move.l	($101c).w,d0		;yes: the tick when it is due, undrawn
+		sub.l	(a0),d0
+		bmi	.fw
+		cmp.l	#2,d0			;a whole tick late: back to drawn ticks
+		blt	.ft
+		bsr	_islower
+		bra	.classic
+.ft		bsr	_snap
+		addq.l	#2,(a0)
+		st	(_skipp-_tnext,a0)
+		st	(_ifast-_tnext,a0)
+		sf	(_nskip-_tnext,a0)
+		bra	.run
+.classic	move.l	($101c).w,d0
 		sub.l	(a0),d0			;fields since the coming tick was due
 		cmp.l	#8,d0
 		bgt	.drop			;far behind (a sequence in between)
@@ -556,13 +578,16 @@ _floop		lea	_tnext(pc),a0
 		tst.w	($763a).w
 		bne	.end
 		tst.w	($11ae).w
-		beq	.pass
+		beq	.cont
 		move.w	($11ac).w,d0
 		bne	.end
 		move.w	($11b0).w,d0
 		cmp.b	#70,d0
 		bne	.end
 		clr.w	($11ae).w
+.cont		move.b	_ifast(pc),d0
+		beq	.pass
+		bsr	_frames
 		bra	.pass
 .end		movem.l	d0-d1,-(a7)		;the next scene may use $1014 and $6e7ae
 		bsr	_bwait
@@ -731,8 +756,12 @@ _verify		movem.l	d0-a6,-(a7)
 		bsr	_vcopyin		;the drawn picture, the state unchanged
 		move.l	#$f0000,d0
 		bsr	_vscrin
+		lea	_rnoclr(pc),a0
+		st	(a0)
 		movem.l	2(a7),d0-a6
 		bsr	_rbody
+		lea	_rnoclr(pc),a0
+		sf	(a0)
 		bsr	_bwait
 		bsr	_vregs
 		move.l	a5,a0
@@ -967,7 +996,10 @@ _rbody		move.l	_expmem(pc),d0
 		jsr	$593ca
 		jsr	$47f56
 		jsr	$47ee6
-		tst.w	($1206).w
+		btst	#0,_rnoclr(pc)		;the back buffer cleared (not in the test
+		bne	.drw			;build's comparison)
+		bsr	_rclr
+.drw		tst.w	($1206).w
 		beq	.f1
 		jsr	$4c166
 		bra	.f2
@@ -1039,7 +1071,207 @@ SNDST		macro
 		SNDST	_snd3a,$5c574
 		SNDST	_snd3b,$5c574
 _render		dc.b	0
+_rnoclr		dc.b	0			;the test build's render pass: no clear
+_nofc		dc.b	0			;a render frame's swap: no tick counted
+_ifast		dc.b	0			;this tick draws frames between ticks
+_pvalid		dc.b	0			;the last tick's poses kept
 	EVEN
+_iper		dc.w	0			;ticks with drawn ticks after frames failed
+_islow		dc.w	0			;... still to go
+_igood		dc.w	0			;ticks with frames that fit
+
+; the back buffer for a render frame: as _wait3 (the clear started at the swap, or after
+; the vertical blank with two screens; again when the presentation drew)
+_rclr		movem.l	d0/a0,-(a7)
+		lea	_defer(pc),a0
+		tst.b	(a0)
+		beq	.nd
+.vbl		move.l	($101c).w,d0
+		cmp.l	_qvbl(pc),d0
+		beq	.vbl
+		bra	.clr
+.nd		tst.b	(_drawn-_defer,a0)
+		beq	.wait
+.clr		sf	(a0)
+		tst.w	($1206).w
+		bne	.wait
+		jsr	$443fe
+.wait		bsr	_bwait
+		movem.l	(a7)+,d0/a0
+		rts
+
+; Frames between the ticks (Enhanced framerate, with ExpMem): every tick runs undrawn and
+; is followed by two render frames, the poses halfway from the last tick's, then the
+; tick's own. When they do not fit (the next tick due after the first) the ticks draw as
+; before for _iper ticks (64, doubled after each failure in a row up to 1024).
+_ifastq		move.l	_expmem(pc),d0		;ne: frames between the ticks
+		beq	.no
+	IFD	PACEW
+		tst.w	($11d0).w
+		bne	.no
+	ENDC
+		move.l	a0,-(a7)
+		lea	_islow(pc),a0
+		tst.w	(a0)
+		beq	.yes
+		subq.w	#1,(a0)
+		move.l	(a7)+,a0
+.no		moveq	#0,d0
+		rts
+.yes		move.l	(a7)+,a0
+		moveq	#1,d0
+		rts
+
+_islower	movem.l	d0/a0,-(a7)
+		lea	_iper(pc),a0
+		move.w	(a0),d0
+		move.w	d0,(_islow-_iper,a0)
+		add.w	d0,d0
+		cmp.w	#1024,d0
+		bls	.1
+		move.w	#1024,d0
+.1		move.w	d0,(a0)
+		clr.w	(_igood-_iper,a0)
+		sf	(_pvalid-_iper,a0)
+		movem.l	(a7)+,d0/a0
+		rts
+
+_frames		movem.l	d0-a6,-(a7)
+		move.b	_pvalid(pc),d0
+		beq	.b
+		bsr	_interp
+		bsr	_rframe
+		bsr	_uninterp
+		move.l	($101c).w,d0
+		sub.l	_tnext(pc),d0
+		bmi	.b
+		bsr	_islower		;the next tick is due: too slow
+		bra	.out
+.b		bsr	_rframe
+		lea	_igood(pc),a0
+		addq.w	#1,(a0)
+		cmp.w	#256,(a0)
+		blo	.out
+		clr.w	(a0)
+		move.w	#64,(_iper-_igood,a0)
+.out		lea	_pvalid(pc),a0
+		st	(a0)
+		movem.l	(a7)+,d0-a6
+		rts
+
+_rframe		tst.w	($74d2).w		;as the frame: neither drawn nor swapped
+		bne	.none
+		bsr	_rbody
+		lea	_nofc(pc),a0
+		st	(a0)
+		bsr	_swap3
+		lea	_nofc(pc),a0
+		sf	(a0)
+		jmp	$5b110
+.none		rts
+
+; the poses: the object table ($682a), positions ($649a, $6532, $65ca) and orientations
+; ($6b6e, 9 words) of the 38 objects; the last tick's at PBUF, the tick's own at CBUF
+; while a frame draws halfway
+NOBJ		= 38
+PBUF		= RSAVE+$800
+CBUF		= RSAVE+$1000
+PLIMIT		= 2048				;further in a tick: not halfway
+
+_posecopy	lea	$682a,a0		;a1 = buffer: the poses out to it
+		move.w	#NOBJ*4-1,d0
+		bsr	.c
+		lea	$649a,a0
+		move.w	#NOBJ*4-1,d0
+		bsr	.c
+		lea	$6532,a0
+		move.w	#NOBJ*4-1,d0
+		bsr	.c
+		lea	$65ca,a0
+		move.w	#NOBJ*4-1,d0
+		bsr	.c
+		lea	$6b6e,a0
+		move.w	#NOBJ*18-1,d0
+.c		move.b	(a0)+,(a1)+
+		dbf	d0,.c
+		rts
+
+_snap		movem.l	d0/a0-a1,-(a7)
+		move.l	_expmem(pc),a1
+		add.l	#PBUF,a1
+		bsr	_posecopy
+		movem.l	(a7)+,d0/a0-a1
+		rts
+
+_interp		move.l	_expmem(pc),a1
+		add.l	#CBUF,a1
+		bsr	_posecopy		;the tick's poses kept
+		move.l	_expmem(pc),a2
+		add.l	#PBUF,a2		;a2 last tick's, a3 this tick's
+		move.l	_expmem(pc),a3
+		add.l	#CBUF,a3
+		moveq	#0,d7			;d7 = object * 4
+.obj		move.l	(a2,d7.w),d0
+		bmi	.next			;no object
+		cmp.l	(a3,d7.w),d0
+		bne	.next			;another object since
+		moveq	#2,d6			;moved further than PLIMIT: as it is
+		move.w	#NOBJ*4,d5		;(the x, y and z arrays in the buffers)
+		add.w	d7,d5
+.lim		move.l	(a3,d5.w),d3
+		sub.l	(a2,d5.w),d3
+		bpl	.abs
+		neg.l	d3
+.abs		cmp.l	#PLIMIT,d3
+		bhi	.next
+		add.w	#NOBJ*4,d5
+		dbf	d6,.lim
+		lea	$649a,a0		;halfway
+		moveq	#2,d6
+		move.w	#NOBJ*4,d5
+		add.w	d7,d5
+.ax		move.l	(a2,d5.w),d2		;last tick's
+		move.l	(a3,d5.w),d3		;this tick's
+		sub.l	d2,d3
+		asr.l	#1,d3
+		add.l	d2,d3
+		move.l	d3,(a0,d7.w)
+		lea	$98(a0),a0		;the next array ($649a, $6532, $65ca)
+		add.w	#NOBJ*4,d5
+		dbf	d6,.ax
+		move.w	d7,d0			;the orientation: 9 words at 18 per object
+		lsr.w	#2,d0
+		mulu	#18,d0
+		lea	$6b6e,a0
+		add.w	d0,a0
+		move.w	#NOBJ*16,d5
+		add.w	d0,d5			;offset in the buffers
+		moveq	#8,d6
+.m		move.w	(a2,d5.w),d1
+		ext.l	d1
+		move.w	(a3,d5.w),d2
+		ext.l	d2
+		add.l	d2,d1
+		asr.l	#1,d1
+		move.w	d1,(a0)+
+		addq.w	#2,d5
+		dbf	d6,.m
+.next		addq.w	#4,d7
+		cmp.w	#NOBJ*4,d7
+		blo	.obj
+		rts
+
+_uninterp	move.l	_expmem(pc),a1		;the tick's poses back
+		add.l	#CBUF+NOBJ*4,a1
+		lea	$649a,a0
+		move.w	#NOBJ*12-1,d0
+.p		move.b	(a1)+,(a0)+		;$649a-$6661: x, y, z
+		dbf	d0,.p
+		lea	$6b6e,a0
+		move.w	#NOBJ*18-1,d0
+.m		move.b	(a1)+,(a0)+
+		dbf	d0,.m
+		rts
 
 ; An undrawn tick after its frame wait ($4c108-$4c164 without the drawing): the stars, the
 ; objects and the weapons headup are pure drawing and left out; the rest runs with the
