@@ -169,10 +169,14 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    ticks with the camera matrix (`$1178`, copied from `$11d8` at `$4ad40`) and object
    positions interpolated, on by itself only while frames fit (the route's empty space:
    50.0 on the a1200, 030 and 040 at a one-field pace), back to the tick's frame otherwise.
-7. **Fast RAM**, begun: the renderer's code (above). Next its data (vertex arrays `$1458`,
-   lists `$1ab0`, `$2058`, edge table `$617a`: absolute addresses in the code, so the copy's
-   operands would be patched), then the rest of the code. Find what DMA reads (traces' DMA
-   records over the title, cockpit, flight, explosions and messages) before moving data.
-   The program's absolute-short variables stay at `$1000`-`$7fff`.
+7. **Fast RAM**, begun: the renderer's code (above). By the station on a1200-fast with
+   `DCACHE` (`tmp/profiles/stnf.pkl.gz`) 89% of the time is then in Fast RAM (the copy and
+   the slave), the code left in Chip RAM 11%: moving more code gains little. 30% is waiting
+   for the blitter: 17% for the background clear (the work before the frame wait is shorter
+   than it there), 12.5% for bobs (the weapons headup, on in that test, and the stars). The
+   renderer's data cannot follow: its buffers lie in the absolute-short area (`$1000`-
+   `$7fff`, reached as `$xxxx.w`), which only Chip RAM can hold. What could still gain on
+   the fast machines: the clear in parts, the CPU taking the parts the blitter has not
+   reached by the frame wait (on AGA the CPU's 32-bit writes need half the chip slots).
 8. **Release** Warhead Enhanced 2.0b: ReadMe lines, `CUSTOM1=1` and the cache tooltype in
    the icon, the full matrix once.
