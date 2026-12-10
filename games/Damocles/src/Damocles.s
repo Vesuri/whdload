@@ -34,7 +34,7 @@ DELAYLINES	= 14063				;45 PAL fields: $50A24 on the A500
 ; Custom1 bits (Mercenary 3's numbers, docs/plan.md "Bits"). FIXES are on in both
 ; settings; Custom5 (Enhanced framerate) selects ACCEPTED.
 FIXES		= 1<<15
-ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<6|1<<7|1<<8|1<<9|1<<11|1<<12|1<<14|1<<15|1<<17|1<<18|1<<19|1<<24
+ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<6|1<<7|1<<8|1<<9|1<<10|1<<11|1<<12|1<<14|1<<15|1<<17|1<<18|1<<19|1<<24
 
 ;======================================================================
 
@@ -208,6 +208,7 @@ _Start						;A0 = resident loader
 		bsr.w	_patchspans
 		bsr.w	_hotdata		;before M1's copy, so the copies inherit it
 		bsr.w	_f3data
+		bsr.w	_stageinit
 		bsr.w	_hotcode		;after every patch: the copies inherit them
 
 	;four self-written jsr targets through vectors at $c0-$cc: on the 68040 and up, and on
@@ -315,6 +316,105 @@ _f3data		btst	#2,_custom1+1(pc)
 _f3_slave	dc.w	_f3sky0+2-_base,_f3sky1+2-_base,_f3sky2+2-_base
 		dc.w	_f3sky3+2-_base,_f3sky4+2-_base,_f3sky5+2-_base,0
 		INCLUDE	data-f3.i
+
+;----------------------------------------------------------------------
+; Custom1 bit 10, 68020 and up with fast memory: the 3D view drawn in fast memory (Mercenary
+; 3's S4). The view writers' 58 loads of the back-buffer pointer $42C00 read _drawbase
+; instead, which the clear ($59DB8, its first load a call to _stageclear) points at the
+; staging bitmap while the room word $7B34 is negative (the 3D view; Mercenary 3's special
+; screens test), else at the chip buffer. The publication ($599D0) first copies the view's
+; 136 rows of four planes (5,440 bytes each, 8,000 apart) to the chip buffer. The panel,
+; the interrupts' text, the menus and full-screen copies keep the chip pointer. The drawing
+; adds row offsets to the low word, so the bitmap's low word is $8000, as the chip
+; buffers' ($68000, $78000). Before the copies are made: they inherit the patches.
+_stageinit	btst	#2,_custom1+2(pc)
+		beq.w	.done
+		bsr.w	_fastexp
+		beq.w	.done
+		addi.l	#STACKSIZE+HOTSIZE+TABLEMEM+RESTOREMEM+RENDERMEM+$7fff,d0
+		andi.l	#$ffff0000,d0
+		ori.l	#$8000,d0
+		lea	_stagebase(pc),a0
+		move.l	d0,(a0)
+		lea	_drawbase(pc),a0
+		move.l	$42c00,(a0)
+		move.l	a0,d0
+		lea	_stageoperands(pc),a1
+.next		move.l	(a1)+,d1
+		beq.b	.hooks
+		movea.l	d1,a2
+		move.l	d0,(a2)
+		bra.b	.next
+.hooks		move.w	#$4eb9,$59db8		;jsr _stageclear over movea.l $42C00,a6
+		lea	_stageclear(pc),a0
+		move.l	a0,$59dba
+		move.w	#$4ef9,$599d0		;jmp _stagepublish over movea.l $7C18.w,a0 /
+		lea	_stagepublish(pc),a0	;tst.w $7834.w
+		move.l	a0,$599d2
+		move.w	#$4e71,$599d6
+.done		rts
+
+_stageclear	move.w	sr,-(sp)
+		move.l	a0,-(sp)
+		lea	_drawbase(pc),a0
+		move.l	$42c00,(a0)
+		tst.w	$7b34.w
+		bpl.b	.chip
+		move.l	_stagebase(pc),(a0)
+		lea	_stagepending(pc),a0
+		move.w	#1,(a0)
+.chip		movea.l	_drawbase(pc),a6
+		movea.l	(sp)+,a0
+		move.w	(sp)+,ccr
+		rts
+
+_stagepublish	move.w	sr,-(sp)
+		movem.l	d0-d7/a0-a6,-(sp)
+		move.w	_stagepending(pc),d0
+		beq.b	.native
+		tst.w	$7b34.w
+		bpl.b	.native
+		movea.l	_stagebase(pc),a0
+		movea.l	$42c00,a1
+		moveq	#3,d0
+.plane		move.w	#5440/32-1,d1
+.copy		movem.l	(a0)+,d2-d7/a2-a3
+		movem.l	d2-d7/a2-a3,(a1)
+		lea	32(a1),a1
+		dbra	d1,.copy
+		lea	8000-5440(a0),a0
+		lea	8000-5440(a1),a1
+		dbra	d0,.plane
+.native		movem.l	(sp)+,d0-d7/a0-a6
+		move.w	(sp)+,ccr
+		movea.l	$7c18.w,a0
+		tst.w	$7834.w
+		jsr	$599d8
+		move.w	sr,-(sp)
+		move.l	a0,-(sp)
+		lea	_stagepending(pc),a0
+		clr.w	(a0)
+		lea	_drawbase(pc),a0
+		move.l	$42c00,(a0)
+		movea.l	(sp)+,a0
+		move.w	(sp)+,ccr
+		rts
+_stagebase	dc.l	0
+_drawbase	dc.l	0
+_stagepending	dc.w	0
+; The view writers' long operands of $42C00 (Mercenary 3's 58, mapped by tools/m3map.py).
+_stageoperands
+		dc.l	$45874,$4662e,$46700,$467d2,$468a4,$46976
+		dc.l	$46a48,$46b1a,$46bec,$46cbe,$46d90,$46e62
+		dc.l	$46f34,$47006,$470d8,$471aa,$4727c,$473b0
+		dc.l	$475c2,$477d4,$479e6,$47bf8,$47e0a,$4801c
+		dc.l	$4822e,$48440,$48652,$48864,$48a76,$48c88
+		dc.l	$48e9a,$490ac,$492be,$4f1ea,$4f964,$4f992
+		dc.l	$4f9c0,$4f9ee,$4fa1c,$4fa4a,$4fa78,$4faa6
+		dc.l	$4fad4,$4fb02,$4fb30,$4fb5e,$4fb8c,$4fbba
+		dc.l	$4fbe8,$4fc16,$51200,$57cbc,$57cf4,$57d3a
+		dc.l	$59a92,$59dc6,$59dd4,$59de2
+		dc.l	0
 
 ;----------------------------------------------------------------------
 ; Custom1 bit 5, 68020 and up with fast memory: the hot code in fast memory (Mercenary 3's

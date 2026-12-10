@@ -20,7 +20,7 @@ $9000) to $5f40. They patch the image, enable the instruction cache (`resload_Se
 and jump to $59472 at SR $2700.
 
 **Features** (performance slave). `Custom1` bits keep Mercenary 3's numbers. The release
-sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1..9, 11, 12, 14, 15, 17..19, 24) with
+sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1..12, 14, 15, 17..19, 24) with
 `Custom5=1`; VERIFY builds take `Custom1` as given. The delay replacement is always on.
 
 Addresses here are the game's runtime addresses: disk image offset = address - $5f40 +
@@ -56,6 +56,7 @@ The performance slave adds (B1..B4, L1, P1):
 | $52ce4; $53190 | `jmp _objectdraw` (entered through the view wrapper); `jmp _objectmodel` over `adda.l (a4,d0.w),a4` / `move.w (a4),d7` | bits 4, 11 and 14, ExpMem in fast memory, 68020+ |
 | $4b134, $4b1c6, $4b1d8, $564a6, $564ae, $564c6, $56a3a | `jmp` to the copies of $4B134..$4B2E1 and $564A6..$56D8D in ExpMem | bit 5, ExpMem in fast memory, 68020+ |
 | `_render_operands`/`_f2_operands`, `_branches`, `_entries` (renderer-relocs.i, renderer-f2.i) | the blocks copied to ExpMem; long words holding block addresses take the copies'; JMP islands for branches leaving a block; chip `jmp` entries | bits 9 and 17, ExpMem in fast memory, 68020+ |
+| 58 `_stageoperands`; $59db8; $599d0 | the view writers' $42C00 loads read `_drawbase`; `jsr _stageclear` over the clear's first load; `jmp _stagepublish; nop` over `movea.l $7C18.w,a0` / `tst.w $7834.w` | bit 10, ExpMem in fast memory, 68020+ |
 | `_f3_operands` (data-f3.i), `_f3_slave` | long operands of the projection state, the mask base $498B0 and the row offsets take their copies' addresses | bit 18, ExpMem in fast memory, 68020+ |
 | $458cc, $458d6, $4f1d6, $4f1dc; $459b8, $459c4, $4f31a, $4f362 | the vector calls through $c0..$cc, as on the 68040 | bit 9 on a 68020/030 |
 | M1's copy of $4b1d8..$4b2e1; its $4b1d3 | `log-f4.i` (`bfffo`); the `bra.s` byte to `_f4word` | bit 19, with bit 5 |
@@ -513,6 +514,36 @@ every 5 fields, the 030 walks 296 and the `a1200-fast` 304 units a second with t
 1.00 game seconds a second, with bit 18 off and on (sampled at each publication, 3-second
 segments show 2 or 3 whole clock seconds). Release `Custom5=0`: 45 frames on the A500's
 walk.
+
+## The view staged in fast memory (plan S4)
+
+With bit 10 (68020 and up, ExpMem in fast memory) the 3D view is drawn into a bitmap in
+fast memory and copied to the chip back buffer before it is published (Mercenary 3's S4):
+the view writers' 58 loads of the back-buffer pointer $42C00 (Mercenary 3's, mapped by
+`tools/m3map.py`) read `_drawbase` instead, which the clear ($59DB8, `_stageclear`) points
+at the staging bitmap while the room word $7B34 is negative, else at the chip buffer. The
+publication ($599D0, `_stagepublish`) first copies the view's 136 rows of four planes
+(5,440 bytes each, 8,000 apart) with `movem`. The panel, the interrupts' text, the menus
+and full-screen copies keep the chip pointer, as do the intro's loads ($50BD6, $50FD0) and
+three menu loads only Damocles has. The drawing adds row offsets to the pointer's low word,
+so the bitmap's low word is $8000 like the chip buffers' ($68000, $78000): a 96 KB slot
+holds it at any ExpMem alignment. Space ($7B34 is 0 there) and enclosed rooms draw in chip,
+as Mercenary 3's special screens and rooms do.
+
+VERIFY, `Custom1` $10EDFF8 (F3) then $10EE3F8 (with bit 10), CACHE, in frames:
+
+| Machine | F3 | S4 |
+|---|---|---|
+| `a1200-fast`, walk | 125 | 125 |
+| `a1200-fast`, opening (7,400 fields) | 3,181 | 3,193 |
+| `a1200-030`, opening | 4,832 | 5,454 |
+| `a1200-040`, walk | 198 | 248 |
+| `a1200-040`, opening | 4,358 | 5,169 |
+
+The landing scene is pixel-identical with bit 10 off and on (`a1200-030`), and the opening
+replay (release `Custom5=1`) the same pass for pass. The `a1200-040`'s 124 restores on the
+walk and the `a1200-060`'s 374 pass; the 030 walks 296 and turns 101 units a second with the
+clock at 1.00. Release `Custom5=0`: 45 frames on the A500's walk.
 
 ## Limitations
 

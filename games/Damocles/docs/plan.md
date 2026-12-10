@@ -282,8 +282,10 @@ operand list (`data-f3.i`). Measured ([internals](internals.md#the-renderers-dat
 194 operands; the `a1200-030`'s opening 4,664 → 4,832 frames, the `a1200-040`'s walk
 184 → 198.
 
-**S4. Staging bitmap** (bit 10). Draw the 3D view into fast memory and copy its 136 rows
+**S4. Staging bitmap** ✓ (bit 10, `_stageinit`, `_stageclear`, `_stagepublish`). Draw the 3D view into fast memory and copy its 136 rows
 to the chip back buffer before publishing: back-buffer pointer `$42C00`, clear `$59DB8`.
+Measured ([internals](internals.md#the-view-staged-in-fast-memory-plan-s4)): the
+`a1200-030`'s opening 4,832 → 5,454 frames, the `a1200-040`'s walk 198 → 248.
 
 **F5. Render scratch in fast memory** (bit 20). Port `translate.py` and regenerate
 `translate-f5.i` for Damocles' layout. The scratch is up to `$5F3F` with 256-entry
@@ -313,5 +315,5 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 - [x] B1 [x] B2 [x] B3 [x] B4
 - [x] L1
 - [x] P1 [ ] P2 [x] P3 [x] P4 [ ] P5
-- [x] M1 [x] M2 [x] R1 [x] F4 [x] S3/F2 [x] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
+- [x] M1 [x] M2 [x] R1 [x] F4 [x] S3/F2 [x] F3 [x] S4 [ ] F5 [ ] R4 [ ] F6
 - [ ] X1
