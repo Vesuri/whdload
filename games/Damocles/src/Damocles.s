@@ -19,16 +19,18 @@
 SAVESIZE	= $1cd8				;one saved game
 STACKSIZE	= $1000				;bit 2: the supervisor stack
 HOTSIZE		= $1000				;bit 5: the hot code, 2,710 bytes
+TABLESIZE	= $6104				;bit 6: the lookup tables $60000..$66103
+TABLEMEM	= $7000				;page rounded
 RESTOREMEM	= $6000				;bits 4/14: _restore_ranges, 24,488 bytes
 OBJECTMEM	= $3000				;bit 11: 256 pose histories (40 bytes each), page rounded
 OBJECTSAVE	= 256*40			;then live positions replaced for the depth sort
 OBJECTSAVES	= (OBJECTMEM-OBJECTSAVE)/14
-EXPSIZE		= STACKSIZE+HOTSIZE+RESTOREMEM+OBJECTMEM ;ws_ExpMem, whole 4 KB pages
+EXPSIZE		= STACKSIZE+HOTSIZE+TABLEMEM+RESTOREMEM+OBJECTMEM ;ws_ExpMem, whole 4 KB pages
 DELAYLINES	= 14063				;45 PAL fields: $50A24 on the A500
 ; Custom1 bits (Mercenary 3's numbers, docs/plan.md "Bits"). FIXES are on in both
 ; settings; Custom5 (Enhanced framerate) selects ACCEPTED.
 FIXES		= 1<<15
-ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<8|1<<11|1<<12|1<<14|1<<15|1<<24
+ACCEPTED	= 1<<1|1<<2|1<<3|1<<4|1<<5|1<<6|1<<8|1<<11|1<<12|1<<14|1<<15|1<<24
 
 ;======================================================================
 
@@ -199,6 +201,7 @@ _Start						;A0 = resident loader
 		bsr.w	_Stack
 		bsr.w	_Gate
 		bsr.w	_presentinit
+		bsr.w	_hotdata		;before M1's copy, so the copies inherit it
 		bsr.w	_hotcode		;after every patch: the copies inherit them
 
 	;68040 and up: four jsr targets through vectors at $c0-$cc
@@ -245,7 +248,7 @@ _Start						;A0 = resident loader
 
 _hotcode	btst	#5,_custom1+3(pc)
 		beq.b	.done
-		bsr.b	_fastexp
+		bsr.w	_fastexp
 		beq.b	.done
 		addi.l	#STACKSIZE,d0
 		movea.l	d0,a1
@@ -269,6 +272,54 @@ _hotcode	btst	#5,_custom1+3(pc)
 		move.l	d0,(a1)
 		bra.b	.next
 .done		rts
+
+; Custom1 bit 6, 68020 and up with fast memory: the lookup tables in fast memory (Mercenary
+; 3's M2). The read-only region $60000..$66103 (the numeric and trigonometric tables, and
+; the angle lookup from $66002 that indexing from $64000 reaches) is copied whole, and the
+; explicit table-base loads (movea.l/lea of $60000 and $64000) take the copy's address.
+; Other readers keep the chip original, which nothing writes.
+_hotdata	btst	#6,_custom1+3(pc)
+		beq.b	.done
+		bsr.w	_fastexp
+		beq.b	.done
+		addi.l	#STACKSIZE+HOTSIZE,d0
+		movea.l	d0,a1
+		move.l	d0,d1
+		lea	$60000,a0
+		move.w	#TABLESIZE/4-1,d0
+.copy		move.l	(a0)+,(a1)+
+		dbra	d0,.copy
+		lea	_table60000(pc),a0
+		bsr.b	.patch
+		addi.l	#$4000,d1
+		lea	_table64000(pc),a0
+.patch		move.l	(a0)+,d0
+		beq.b	.done
+		movea.l	d0,a1
+		move.l	d1,(a1)
+		bra.b	.patch
+.done		rts
+
+; The operands of the table-base loads, from a sweep of the code $44000..$5EFFF (none in
+; M1's blocks; Mercenary 3 has 77, Damocles 82).
+_table60000
+		dc.l	$45194,$45608,$45814,$458ae,$4bcc0,$4c1b4
+		dc.l	$4c48c,$4de06,$4ded2,$4f120,$4f4d8,$4f54a
+		dc.l	$5019c,$505e8,$50cd6,$50dca,$5273c,$52bce
+		dc.l	$52cb6,$52cf6,$5321c,$53510,$538ce,$53c8a
+		dc.l	$5460a,$55616,$55650,$55da4,$561c8,$56250
+		dc.l	$562d8,$563a2,$5643e,$5750c,$57d6e,$58556
+		dc.l	$5883e,$59b14,$5a996,$5b33a
+		dc.l	0
+_table64000
+		dc.l	$4518e,$4519a,$45602,$4580e,$458a8,$4bcba
+		dc.l	$4c1ae,$4c1ba,$4c486,$4de00,$4decc,$4f11a
+		dc.l	$4f4d2,$4f544,$50196,$505e2,$50cd0,$50dc4
+		dc.l	$52736,$52bc8,$52cb0,$52cf0,$53216,$5350a
+		dc.l	$538c8,$53c84,$54604,$5564a,$55d9e,$55daa
+		dc.l	$561c2,$5624a,$562d2,$5639c,$56438,$57506
+		dc.l	$57d68,$58550,$58838,$59b0e,$5a990,$5b334
+		dc.l	0
 
 ; The ExpMem block in fast memory, on a 68020 or better: d0 its base and Z clear, else
 ; d0 0 and Z set. Zorro II fast memory ($200000..$9FFFFF) or 32-bit memory; not chip
@@ -537,7 +588,7 @@ _presentinit	btst	#4,_custom1+3(pc)
 		beq.w	.done
 		move.l	_expmem(pc),d0
 		beq.w	.done
-		add.l	#STACKSIZE+HOTSIZE,d0
+		add.l	#STACKSIZE+HOTSIZE+TABLEMEM,d0
 		lea	_restore_buffer(pc),a0
 		move.l	d0,(a0)
 		lea	_cliplimit(pc),a1
@@ -637,7 +688,7 @@ _objectinit	btst	#3,_custom1+2(pc)
 		move.w	_attnflags+2(pc),d1
 		btst	#AFB_68020,d1
 		beq.w	.done
-		addi.l	#STACKSIZE+HOTSIZE+RESTOREMEM,d0
+		addi.l	#STACKSIZE+HOTSIZE+TABLEMEM+RESTOREMEM,d0
 		lea	_object_buffer(pc),a0
 		move.l	d0,(a0)
 		movea.l	d0,a0

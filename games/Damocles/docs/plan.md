@@ -246,9 +246,11 @@ with entries mapped from Mercenary 3's `$4B134`, `$4B1C6`, `$4B1D8`, `$57380`, `
 `a1200-fast` walks at 100 frames (84 without), the `a1200-030` reaches the gate's 125
 (106), and nothing loses.
 
-**M2. Lookup tables** (bit 6). `$60000..$66104` is identical at the same address. Make a
+**M2. Lookup tables** ✓ (bit 6, `_hotdata`, `_table60000`, `_table64000`). `$60000..$66104` is identical at the same address. Make a
 new list of the table-base loads by scanning Damocles' code. Six of Mercenary 3's 77
-loads are in Mercenary 3-only code.
+loads are in Mercenary 3-only code. Measured ([internals](internals.md#lookup-tables-plan-m2)): 82 loads; the
+`a1200-fast` walks at 105 frames (100 without), the `a1200-040` at 136 (125, its first
+presentation frames on foot), and nothing loses.
 
 **R1. Span interiors** (bit 7). The fill variants at `$45ADC` + colour × `$B6` are
 byte-identical, so Mercenary 3's code applies as it is, on the 68000 too. This is the one
@@ -301,5 +303,5 @@ Real-hardware cache behaviour and 040/060 speed remain unverified without hardwa
 - [x] B1 [x] B2 [x] B3 [x] B4
 - [x] L1
 - [x] P1 [ ] P2 [x] P3 [x] P4 [ ] P5
-- [x] M1 [ ] M2 [ ] R1 [ ] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
+- [x] M1 [x] M2 [ ] R1 [ ] F4 [ ] S3/F2 [ ] F3 [ ] S4 [ ] F5 [ ] R4 [ ] F6
 - [ ] X1

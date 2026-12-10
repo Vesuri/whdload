@@ -6,8 +6,9 @@ A direct slave, no Kickstart, quit key Backspace. The shipped v1.3 (`src/origina
 variant `Damocles-original`) has a WHDLoad 10 header (`WHDLF_Disk|WHDLF_NoError`,
 `ws_BaseMemSize` $80000, no ExpMem); the performance slave (`src/Damocles.s`) has a
 WHDLoad 17 header with `ws_config` `C5:B:Enhanced framerate` and an optional ExpMem block
-of $B000 bytes (fast memory when fitted): the stack ($1000), the hot code ($1000), the
-presentations' restore buffer ($6000) and the object histories ($3000). Both set the stack to $1800, ask for the attention
+of $12000 bytes (fast memory when fitted): the stack ($1000), the hot code ($1000), the
+lookup tables ($7000), the presentations' restore buffer ($6000) and the object histories
+($3000). Both set the stack to $1800, ask for the attention
 flags (and Custom1, Custom5), and load the title picture ($7d80 bytes from disk offset 0) to
 $4000. They install their own level 2 handler (`_Int68`, the keyboard), copy four planes
 (interleaved by word from $4080) to $48000 and 16 colours from $4004, show them through
@@ -17,7 +18,7 @@ $9000) to $5f40. They patch the image, enable the instruction cache (`resload_Se
 and jump to $59472 at SR $2700.
 
 **Features** (performance slave). `Custom1` bits keep Mercenary 3's numbers. The release
-sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1..5, 8, 11, 12, 14, 15, 24) with
+sets bit 15 (the fixes) with `Custom5=0` and every accepted bit (1..6, 8, 11, 12, 14, 15, 24) with
 `Custom5=1`; VERIFY builds take `Custom1` as given. The delay replacement is always on.
 
 Addresses here are the game's runtime addresses: disk image offset = address - $5f40 +
@@ -52,6 +53,7 @@ The performance slave adds (B1..B4, L1, P1):
 | $59670, $5973c, $59774, $59798, $56358; $52ce4, $52b84 | the walking path's view hooks (`_nativewalk` with `bra.s $59692`, `_nativecollision`, `_rollbackcamera`, `_endwalk`, `_collisiontail`); `jmp` to the `_VIEWDRAW` wrappers at the object pass and the scene setup | bits 4 and 14, ExpMem |
 | $52ce4; $53190 | `jmp _objectdraw` (entered through the view wrapper); `jmp _objectmodel` over `adda.l (a4,d0.w),a4` / `move.w (a4),d7` | bits 4, 11 and 14, ExpMem in fast memory, 68020+ |
 | $4b134, $4b1c6, $4b1d8, $564a6, $564ae, $564c6, $56a3a | `jmp` to the copies of $4B134..$4B2E1 and $564A6..$56D8D in ExpMem | bit 5, ExpMem in fast memory, 68020+ |
+| 82 operands, `_table60000`, `_table64000` | `movea.l`/`lea` of $60000 and $64000 take the ExpMem copy's address | bit 6, ExpMem in fast memory, 68020+ |
 | $59824, $5994e, $59900, $5991e, $599a4; $5987c; $599a0 | the vehicle and space paths' view hooks (`_nativevehicle` with `bra.s $59864`, `_nativespace` with `bra.s $5995C`, `_nativecollision`, `_endvehicle` twice); `nop; nop` over the vehicle's `bsr.w $55D9C`; the space scene's `jsr` operand to `_spacescene` | bits 4, 12 and 14, ExpMem |
 
 `<n>` is `'0' + $55027/2 - 1`, the game's save slot. `_Keyboard` reads the CIA-A serial
@@ -331,7 +333,39 @@ logic walks 300 and turns 100 units a second (6 and 2 a tick). On the `a1200-060
 374 presentations on the walk restore exactly. Release `Custom5=0`: 45 frames on the
 A500's walk.
 
+## Lookup tables (plan M2)
+
+With bit 6 (68020 and up, ExpMem in fast memory) the slave copies $60000..$66103 at boot
+into ExpMem after the hot code: the numeric and trigonometric tables, byte-identical to
+Mercenary 3's, with the angle lookup from $66002 that indexing from $64000 reaches. The 82
+explicit table-base loads (`movea.l #$60000`/`#$64000`, `lea $64000`, from a sweep of the
+code; Mercenary 3 has 77) take the copy's address; none is in M1's blocks, and the copy
+comes first anyway. Other readers (the slave's `_spacenearest`, `lea $66100` at $58F6E,
+indexed absolute reads) keep the chip original. Nothing writes the region: after the
+opening and the walk it still equals the image, except the slave's `rts` at $63B00. The
+constants `#$61100` and `#$610C0` ($56962, $59B3E, ...) are numbers, not table addresses.
+
+VERIFY, `Custom1` $100D938 (M1) then $100D978 (with bit 6), CACHE, in frames:
+
+| Machine | M1 | M2 |
+|---|---|---|
+| `a500`, walk | 45 | 45 |
+| `a1200`, walk | 84 | 84 |
+| `a1200-fast`, walk | 100 | 105 |
+| `a1200-030`, walk | 125 | 125 |
+| `a1200-040`, walk | 125 | 136 |
+| `a1200-030`, opening (7,400 fields) | 3,270 | 3,324 |
+| `a1200-040`, opening | 3,421 | 3,580 |
+
+The 68040's walking passes now leave room for presentation frames: 16 on the walk, each
+restoring exactly (`presentation_check.py`), as do the `a1200-060`'s 374; it walks 300 and
+turns 98 units a second (`sim_speed.py`). The opening replay (release `Custom5=1`,
+`a1200-fast`) is the same pass for pass, and VERIFY's landing scene on the `a1200-fast` draws the same
+with bit 6 off and on. Release `Custom5=0`: 45 frames on the
+A500's walk.
+
 ## Limitations
 
-The game runs from chip memory as the original, except M1's hot code in fast memory;
+The game runs from chip memory as the original, except M1's hot code and M2's tables in
+fast memory;
 only the instruction cache is enabled.
