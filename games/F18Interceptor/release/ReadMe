@@ -1,3 +1,4 @@
+F/A-18 Interceptor Enhanced 3.0b (11.12.2026)
 
  THIS PACKAGE COMES WITH ABSOLUTELY NO WARRANTY OF ANY KIND, EITHER EXPRESS OR
  IMPLIED, STATUTORY OR OTHERWISE. THE ENTIRE RISK AS TO USE, RESULTS AND
@@ -13,8 +14,14 @@
  This install requires WHDLoad to be in the path. It can be found in the
  WHDLoad package.
 
- The installed program requires 0.5 MB ChipMem and 0.5 MB OtherMem.
+ The installed program requires 0.5 MB ChipMem and 0.75 MB OtherMem. For
+ Enhanced framerate use a 68020 or later.
  It can be quit by pressing num '*' (key can be changed with Tooltype "QuitKey=").
+
+ CUSTOM1=1: Enhanced framerate, set with DCACHE in the installed icon. 0 or
+ unset keeps the original timing. The game keeps its speed at any frame rate,
+ and the 3D view is drawn up to 50 times a second. On a 68000 the option is
+ ignored.
 
  The game requires an installed A500 Kickstart 1.3 image.
  The kickstart image must be located in the directory "Devs:Kickstarts" and
@@ -41,6 +48,12 @@
 - All text disappears extremely quickly (no time to read mission description for example).
 - In the demo mode when the plane is viewed from the outside on the carrier it pops in and out of existence (doesn't seem to happen very often in normal mode)
 - 3rd person view the heading/speed/height indicators have graphical glitches (like they're being drawn to the active display or maybe missing blitter waits elsewhere) 
+
+ version 3.0b (11.12.2026) done by Vesuri
+ - Enhanced framerate (CUSTOM1, on in the installed icon) on 68020 and
+   later: smooth flight and outside views at up to 50 frames a second
+ - the speed regulation is always on (the option to turn it off is gone)
+ - faster 3D drawing on 68020 and later, using fast memory
 
  version 2.0 (11.06.2022) done by JOTD
  - added speed regulation (thanks to paraj for a proper fix)

@@ -29,7 +29,7 @@ Each was checked against the bytes at that place in `data/F-18 Interceptor`.
 | `$01590` | 0 + `$1590` | `PL_PSS keyboard_test` | the key store `move.b d0,-1(a6)`: CD32 pad buttons inject key codes |
 | `$01a78` | 0 + `$1a78` | `PL_NOP` 6 bytes | protection |
 | `$08286` | 0 + `$8286` | `PL_PS speed_regulation` (not with C3) | the per-frame `WaitBOVP` call |
-| `$092e6` | 0 + `$92e6` | `PL_PS vbl_hook` (C3, release build only: `vbl_hook_no_regulation`) | the `JOY0DAT` read in the interrupt: counts fields, reads the pad |
+| `$092e6` | 0 + `$92e6` | `PL_PS vbl_hook` (C3, `shipped` build only: `vbl_hook_no_regulation`) | the `JOY0DAT` read in the interrupt: counts fields, reads the pad |
 | `$0fd7c` | 8 + `$0ba4` | `PL_L` `JSR $100.W` (`_fix_af_1`) | access fault #1: a pointer read from a table with data in its top byte (a 24-bit address habit) gets the fast memory's top nibble or-ed in |
 | `$11468` | 9 + `$097c` | `PL_PSS _fix_af_2` | access fault #2, the same fix for another pointer |
 | `$19737` | 20 + `$04c3` | `PL_B` 1 | protection passed flag |
@@ -97,7 +97,7 @@ paraj's fix (2.0): the VBL hook counts fields, and at the frame's `WaitBOVP` the
 until at least 4 fields have passed since the last frame while flying (at most 12.5 fps),
 then makes the original `WaitBOVP` call. Outside flight (the in-game flag clear, text
 screens) it waits for one field every fifth frame and not at all otherwise. `CUSTOM3=1`
-leaves the game unregulated (the release build; the `enhanced` build always regulates
+leaves the game unregulated (JOTD's 2.0, `BUILD=shipped`; the 3.0b release always regulates
 unless `CUSTOM1=1` replaces it with the fixed tick). The game has its own limiter as well (15 fps, "Time sources"
 below), so the slave's cap only changes anything below the game's own.
 
@@ -533,9 +533,9 @@ idles (no `STOP`).
 The `enhanced` build after step 5 (step 6 of open-work.md).
 
 - **The demo's state.** `demo_states.sh` (the 040 with an instant blitter, where
-  in-between frames are drawn) of the release twice, of `enhanced` with `CUSTOM1=1 CACHE`
+  in-between frames are drawn) of JOTD's 2.0 (then the release build, now `shipped`) twice, of `enhanced` with `CUSTOM1=1 CACHE`
   and with `CACHE` (the original loop, regulated), compared by `statecmp.py` against the
-  release less what its second run differs in. At all 96 frame counters the object
+  original less what its second run differs in. At all 96 frame counters the object
   table, the camera, the passes' lists and the rest of the simulation are the original's.
   Both differ in the allocation pointers (hunk 2 around `$0a6b9`-`$0d0b3`, the plane
   lists `$3a712`-`$3a79d`, `$3aa18` the drawing's plane, `$42849`), real time
@@ -566,4 +566,4 @@ The `enhanced` build after step 5 (step 6 of open-work.md).
   exact frames; the panel's instruments keep the exact frame's values. The stock A1200
   draws none there (4-6 fields a frame). After the cut to the outside view the strip's text
   is in colour 13 (plane 3 not cleared) at `$1de`-`$1e0` and right from `$1e1`; the
-  release on the 030 shows the same frames the same (the ReadMe's third bug).
+  2.0 on the 030 shows the same frames the same (the ReadMe's third bug).

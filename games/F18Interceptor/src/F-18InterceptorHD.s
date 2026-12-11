@@ -6,6 +6,11 @@
 ;  :Version.	$Id: battleisle.asm 0.5 2000/11/26 21:13:41 jah Exp $
 ;  :History.	23.05.01 started
 ;		23.05.01 finished
+;		11.12.26 (Vesuri) F/A-18 Interceptor Enhanced 3.0b (IFD ENHANCED,
+;		the release build): with CUSTOM1 on a 68020 or better a fixed
+;		16.7 Hz game tick with interpolated frames between ticks, the 3D
+;		view drawn by the CPU in fast memory; the speed regulation always
+;		on (no CUSTOM3). With SHIPPED: JOTD's 2.0 (BUILD=shipped)
 ;  :Requires.	-
 ;  :Copyright.	Public Domain
 ;  :Language.	68000 Assembler
@@ -17,6 +22,14 @@
 	INCLUDE	whdload.i
 	INCLUDE	whdmacros.i
 	INCLUDE	lvo/dos.i
+
+; F/A-18 Interceptor Enhanced 3.0b unless SHIPPED (JOTD's 2.0): this source and its
+; makefiles build the release as they are
+	IFND	SHIPPED
+	IFND	ENHANCED
+ENHANCED	= 1
+	ENDC
+	ENDC
 
 	IFD BARFLY
 	OUTPUT	"F-18Interceptor.slave"
@@ -106,6 +119,9 @@ IGNORE_JOY_PORT0
 	ENDC
 
 DECL_VERSION:MACRO
+	IFD	ENHANCED
+	dc.b	"3.0b (11.12.2026)"
+	ELSE
 	dc.b	"2.0"
 	IFD BARFLY
 		dc.b	" "
@@ -115,9 +131,14 @@ DECL_VERSION:MACRO
 		dc.b	" "
 		incbin	datetime
 	ENDC
+	ENDC
 	ENDM
 
+	IFD	ENHANCED
+	dc.b	"$","VER: FA18Interceptor.slave "
+	ELSE
 	dc.b	"$","VER: slave "
+	ENDC
 	DECL_VERSION
 	dc.b	$A,0
 
@@ -131,6 +152,9 @@ slv_name		dc.b	"F/A-18 Interceptor"
 slv_copy		dc.b	"1988 Intellisoft/Electronic Arts",0
 slv_info		dc.b	"Adapted by JOTD",10,10
 			dc.b	"Thanks to paraj for speed regulation fix",10,10
+	IFD	ENHANCED
+			dc.b	"Enhanced by Vesuri",10,10
+	ENDC
 		dc.b	"Version "
 		DECL_VERSION
 		dc.b	0

@@ -9,6 +9,24 @@
       },
       "add": {},
       "remove": [],
+      "tooltypes": {
+        "F-18InterceptorInstall/F-18Interceptor.newicon": [
+          "CUSTOM1=1",
+          "DCACHE"
+        ],
+        "F-18InterceptorInstall/F-18Interceptor.glowicon": [
+          "CUSTOM1=1",
+          "DCACHE"
+        ],
+        "F-18InterceptorInstall/F-18Interceptor.exoticon": [
+          "CUSTOM1=1",
+          "DCACHE"
+        ],
+        "F-18InterceptorInstall/F-18Interceptor.newexot": [
+          "CUSTOM1=1",
+          "DCACHE"
+        ]
+      },
       "source": {
         "dir": "F-18InterceptorInstall/source",
         "variants": [

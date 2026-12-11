@@ -1,16 +1,18 @@
 # Open work
 
-No changes to the released slave yet. `src/` is JOTD's 2.0 source plus the enhanced
-framerate in development (`enhanced`) and measurement-only builds (`nolimit`, `render2a`,
-`render2b`), all in builds of their own (development.md) that leave the release bytes
-unchanged; the game directory
-sets it up on the repository layout: it unpacks, builds (equivalent to the shipped slave,
-[development.md](development.md)), and boots on the a500-1.5m and the a1200. `tools/`
-drives the demo, maps the hunks, reads profiles and decompiles.
+The release is F/A-18 Interceptor Enhanced 3.0b (11.12.2026, `make dist`): JOTD's 2.0
+source with the Enhanced framerate (`IFD ENHANCED`, on unless `SHIPPED`; CUSTOM1=1 and
+DCACHE in the four shipped icons). `BUILD=shipped` is JOTD's 2.0 (equivalent to the
+shipped slave, [development.md](development.md)), and `nolimit`, `render2a` and
+`render2b` are measurement builds on it. `tools/` drives the demo, maps the hunks, reads
+profiles and decompiles.
 
-Nothing is released from here. A release needs a new slave version with a
-`$VER: <name> <version> (dd.mm.yyyy)` string (the packager reads the version and date from
-it; 2.0's has no name and, in our build, no date) and a ReadMe entry above JOTD's history.
+Checked for 3.0b with the icon's tooltypes (`CUSTOM1=1 DCACHE`): the demo's simulation the
+original's at its 96 frame counters on the 040 (apart from the known differences, step 6);
+pictures a second at frames `$120`, `$1e0`, `$260`: 48.5, 43.5, 47.0 on the a1200-030,
+42.5, 28.8, 40.8 on the a1200-040, 11.8 and 8.2 (`$120`, `$1e0`) on the stock a1200, every
+one with a tick every 3 fields where the machine keeps up; the a500-1.5m runs the
+original loop at 10.62 fields a frame. Not tested on a 68060.
 
 ## 1. 50 fps at the intended game speed
 
@@ -178,17 +180,16 @@ icon.
      between the exact frames, the panel stays the exact frame's. The stock A1200 draws
      none in these scenes; the A500 runs the original loop. The outside strip's text in
      colour 13 for three frames after a cut to the outside view (`$1de`-`$1e0`) is the
-     original's (the release on the 030 shows the same): the ReadMe's third bug, below.
+     original's (JOTD's 2.0 on the 030 shows the same): the ReadMe's third bug, below.
    - Those dumps missed two faults a player's recording showed (11.12.2026): they were of
      two scenes, after the demo's cuts, and of memory rather than the display. The panel
      came out garbled after every view change to the cockpit (the dashboard's top changed
      the blitter's modulos while the panel's redraw still ran; `rs_ckhead`), and after a
      camera cut in-between frames showed the aircraft between exact frames without it.
      Since then the check is also display shots (`f18.py shot`) every 40 fields through
-     the demo and every frame across its first cuts, against the release.
+     the demo and every frame across its first cuts, against JOTD's 2.0.
 
-   What is left before a release: the slave version and ReadMe entry (above), and the
-   060 (deferred until now; the 040 works).
+   Released as 3.0b; the 060 is still untested.
 
 ### Decisions (10.12.2026, the tick rate revised after the split)
 

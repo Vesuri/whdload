@@ -31,8 +31,11 @@ printf '(11-jun-2022  21:50:54)' > tmp/datetime
 make build BUILD=shipped VASM_EXTRA="-DDATETIME -Itmp"
 ```
 
-Without it, `$VER` and the info text say `2.0` with no date (`release/slaves.sha256` records
-that build).
+Without it, `$VER` and the info text say `2.0` with no date. `-DSHIPPED` (`DEFINES_shipped`)
+selects JOTD's 2.0: without it the source builds F/A-18 Interceptor Enhanced 3.0b, so the
+release build and the makefiles shipped in the archive's `source` drawer (which pass no
+defines) build 3.0b. `release/slaves.sha256` records the 3.0b release build; `BUILD=shipped`
+gives `4dd1f29c...`, JOTD's 2.0 without the date.
 
 Traps:
 
@@ -53,9 +56,9 @@ make server INSTANCE=x CMD=quit
 ```
 
 `SLAVE=original` boots the shipped 2.0. `WHD_ARGS=BUTTONWAIT` holds the intro picture;
-`CUSTOM3=1` disables the speed regulation in the release build only; the `enhanced` build
-has no such option and always regulates, with `CUSTOM1=1` replacing the regulation by the
-fixed tick on a 68020 or better ([internals.md](internals.md)).
+`CUSTOM3=1` disables the speed regulation in the `shipped` build only; the release (and
+`enhanced`) has no such option and always regulates, with `CUSTOM1=1` replacing the
+regulation by the fixed tick on a 68020 or better ([internals.md](internals.md)).
 
 ## Tools
 
@@ -98,9 +101,9 @@ profiles are `toframe` then `profile` (the outside view right after `menu` plus 
 cockpit-over-sea section at `$150`), read with `prof.py`. The instant-blitter ceiling run
 adds `EXTRA_ARGS='--uae_immediate_blits=true --uae_waiting_blits=disabled'`.
 
-`make build BUILD=enhanced` (`DEFINES_enhanced`, `-DENHANCED`) is the enhanced framerate in
-development: `CUSTOM1=1` on a 68020 or better applies `pl_enhanced` (internals.md,
-"Patches"). It stays out of the release until the 50 fps work is done.
+`make build BUILD=enhanced` (`DEFINES_enhanced`, `-DENHANCED`) is the release under the name
+the tools and docs use: `CUSTOM1=1` on a 68020 or better applies `pl_enhanced` (internals.md,
+"Patches"). Its variants (`noblend`, `norast`, ...) add their defines to it.
 
 ```sh
 tools/fieldrate.sh e1 a1200-040 enhanced 'CUSTOM1=1 CACHE DCACHE'   # fields per frame per scene
@@ -142,8 +145,8 @@ tools/shown.sh e1 a1200-040 enhanced 'CUSTOM1=1 CACHE DCACHE' \
 
 `make build BUILD=nolimit` (game.conf `DEFINES_nolimit`, `-DNOLIMIT` in the source) is a
 measurement build: the game's 15 fps wait and its fps measurement return at once. Run it
-with `BUILD=nolimit NOBUILD=1` and `CUSTOM3=1`. The release bytes are unchanged
-(`make check`).
+with `BUILD=nolimit NOBUILD=1` and `CUSTOM3=1`. It is JOTD's 2.0 with the define
+(`-DSHIPPED`), as are `render2a` and `render2b`.
 
 `render2a` and `render2b` (`DEFINES_render2a`/`_render2b`, `-DRENDER2 -DR2A`/`-DR2B`) are
 experiment builds: the listed `jsr` sites of the frame `$1124` go to `dbl`, which calls
@@ -152,8 +155,8 @@ and instrument call, `R2B` the tick calls that might draw. The split check
 (internals.md, "The split"), two emulators at a time:
 
 ```sh
-make build BUILD=release; make build BUILD=render2a
-tools/demo_states.sh s1 release & tools/demo_states.sh s2 release release2 & wait
+make build BUILD=shipped; make build BUILD=render2a
+tools/demo_states.sh s1 shipped release & tools/demo_states.sh s2 shipped release2 & wait
 tools/demo_states.sh s1 render2a
 python3 tools/statecmp.py tmp/states/release tmp/states/render2a tmp/states/release2 --tally
 ```
