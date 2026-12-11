@@ -8,6 +8,7 @@
     python3 tools/warhead.py fps [N]                    frames per second over N fields (250)
     python3 tools/warhead.py route [SHOT|PREFIX-]       from boot into space, rotating
     python3 tools/warhead.py station [SHOT|PREFIX-]     from boot to the station close up
+    python3 tools/warhead.py facing [SHOT|PREFIX-]      from boot to space, stopped facing the station
     python3 tools/warhead.py verify                     the VERIFY build's drawn/undrawn comparisons
     python3 tools/warhead.py loops [N]                  game-loop passes and frames in N traced fields
     python3 tools/warhead.py waits [N]                  per call site of the frame wait: calls, fields per call
@@ -359,13 +360,20 @@ def control(server, g, rest):
     return 'at GAME CONTROL'
 
 
+def facing(server, g, rest):
+    """Boot to space, stopped facing the station (5, then M and F): the start of the rotation
+    profile."""
+    route(server, g, rest, STATION)
+    return 'facing the station'
+
+
 def docked(server, g, rest):
     """Boot to the cockpit, docked."""
     route(server, g, rest, ROUTE[:6])
     return 'docked'
 
 
-server = game_server('warhead', commands={'lfps': lfps, 'title': title, 'control': control, 'docked': docked,
+server = game_server('warhead', commands={'lfps': lfps, 'title': title, 'control': control, 'docked': docked, 'facing': facing,
                                           'key': key, 'mouse': mouse, 'click': click,
                                           'fields': fields, 'fps': fps,
                                           'route': route, 'station': station, 'dist': dist, 'verify': verify, 'loops': loops,

@@ -171,8 +171,22 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    a1200-030 50.0 frames a second at 25.0 ticks. By the station: 040 `DCACHE` 35.6,
    a1200 `DCACHE` 23.0, stock a1200 10.0 (ticks 24.8-25.2). Against drawn ticks the
    station loses about 10% on the a1200 (22.6 and 11.2 there): the undrawn tick still
-   runs the presentation it no longer uses, and the render pass runs it again. Still to
-   do: leave it out of the tick; the tactical loop draws at 25. Docked 50 on the a1200,
+   runs the presentation it no longer uses, and the render pass runs it again. The stars
+   to camera space (`$4ad70`, 10% of the a1200's time) are now left out of undrawn ticks;
+   the target lock and the objects to camera space still run there. The tactical loop
+   draws at 25.
+   **The turn by the station** (`tmp/rotprof.sh`: after the launch 5, M, F, the mouse 80
+   up, one full turn in 300 fields; frames a second, `CUSTOM1=1 CACHE`): a1200 44.2 (42.5
+   before the stars left the tick and the poses and render-pass saves moved in longs),
+   a1200-fast 45.2 (44.3), 030 47.0 (47.0), 040 46.2 (46.0); the poses at the same tick
+   are identical to before. On a1200-fast 35% of the time is waiting for the blitter: the
+   back buffer's clear (32 KB), which every frame's drawing waits for, and the star bobs
+   behind it; the star rotation (`$47172`, about 100 stars a frame, 9 `muls` each) 16.5%.
+   With no clear at all (a test build) a1200-fast draws 48.0 and the a1200 46.7, the CPU
+   then idle 40% (frames carrying a tick overrun their field). Next: clear only what the
+   frame drew into that buffer last time (stars, objects' screen boxes; anything else the
+   whole buffer), checked by a test build that scans the buffer after the partial clear;
+   then the stars to camera space once a tick (a halfway frame averages two ticks'). Docked 50 on the a1200,
    030 and 040; the ship title and GAME CONTROL 50. The launch's falling gantry draws
    50 on a1200-fast, 030 and 040 with `CACHE` (about 19 before, bound by the platform's
    blit); on the stock a1200 25 while the gantry fills the screen, then 50: its frame

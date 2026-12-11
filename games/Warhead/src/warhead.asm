@@ -276,6 +276,7 @@ _plfast		PL_START
 		PL_PS	$4c102-$ab2,_wait3	;flight: three screens, the clear started at the swap
 		PL_S	$4c118-$ab2,$4c12a-$4c118 ;... instead of after the wait
 		PL_PS	$4c158-$ab2,_swap3
+		PL_PSS	$4c0ec-$ab2,_t4ad70,2	;an undrawn tick: no stars to camera space
 		PL_PS	$443b6-$ab2,_bwg1	;the blits that set up without waiting first
 		PL_PS	$44402-$ab2,_bwg1	;wait (the clear may still run), and note
 		PL_PS	$44442-$ab2,_bwg1	;that the frame drew before its wait
@@ -1583,11 +1584,16 @@ _rsave		lea	_rranges(pc),a2
 		beq	.d
 		move.l	d0,a0
 		move.l	(a2)+,d1
-		sub.l	a0,d1
-		lsr.l	#1,d1
-		subq.l	#1,d1
-.c		move.w	(a0)+,(a1)+
+		sub.l	a0,d1			;bytes: longs, then a word if left
+		move.w	d1,d4
+		lsr.w	#2,d1
+		beq	.w
+		subq.w	#1,d1
+.c		move.l	(a0)+,(a1)+
 		dbf	d1,.c
+.w		btst	#1,d4
+		beq	.r
+		move.w	(a0)+,(a1)+
 		bra	.r
 .d		rts
 _rrest		lea	_rranges(pc),a2
@@ -1595,11 +1601,16 @@ _rrest		lea	_rranges(pc),a2
 		beq	.d
 		move.l	d0,a0
 		move.l	(a2)+,d1
-		sub.l	a0,d1
-		lsr.l	#1,d1
-		subq.l	#1,d1
-.c		move.w	(a1)+,(a0)+
+		sub.l	a0,d1			;bytes: longs, then a word if left
+		move.w	d1,d4
+		lsr.w	#2,d1
+		beq	.w
+		subq.w	#1,d1
+.c		move.l	(a1)+,(a0)+
 		dbf	d1,.c
+.w		btst	#1,d4
+		beq	.r
+		move.w	(a1)+,(a0)+
 		bra	.r
 .d		rts
 
@@ -1698,26 +1709,25 @@ _rframe		tst.w	($74d2).w		;as the frame: neither drawn nor swapped
 ; ($6b6e, 9 words) of the 38 objects; the last tick's at PBUF, the tick's own at CBUF
 ; while a frame draws halfway
 NOBJ		= 38
-PBUF		= RSAVE+$800
-CBUF		= RSAVE+$1000
+PBUF		= RSAVE+$802			;2 above a long: the poses' arrays are, so
+CBUF		= RSAVE+$1002			;their copies move longs on both sides
 PLIMIT		= 2048				;further in a tick: not halfway
 
 _posecopy	lea	$682a,a0		;a1 = buffer: the poses out to it
-		move.w	#NOBJ*4-1,d0
-		bsr	.c
-		lea	$649a,a0
-		move.w	#NOBJ*4-1,d0
-		bsr	.c
-		lea	$6532,a0
-		move.w	#NOBJ*4-1,d0
-		bsr	.c
-		lea	$65ca,a0
-		move.w	#NOBJ*4-1,d0
-		bsr	.c
+		move.w	#NOBJ*4,d0
+		bsr	_lcopy
+		lea	$649a,a0		;x, y, z ($649a, $6532, $65ca) in a row
+		move.w	#NOBJ*12,d0
+		bsr	_lcopy
 		lea	$6b6e,a0
-		move.w	#NOBJ*18-1,d0
-.c		move.b	(a0)+,(a1)+
-		dbf	d0,.c
+		move.w	#NOBJ*18,d0
+;a0 to a1, both 2 above a long, d0 bytes (a multiple of 4, 8 or more): a word, longs, a word
+_lcopy		move.w	(a0)+,(a1)+
+		lsr.w	#2,d0
+		subq.w	#2,d0
+.l		move.l	(a0)+,(a1)+
+		dbf	d0,.l
+		move.w	(a0)+,(a1)+
 		rts
 
 _snap		movem.l	d0/a0-a1,-(a7)
@@ -1764,8 +1774,10 @@ _interp		move.l	_expmem(pc),a1
 		add.w	#NOBJ*4,d5
 		dbf	d6,.ax
 		move.w	d7,d0			;the orientation: 9 words at 18 per object
-		lsr.w	#2,d0
-		mulu	#18,d0
+		lsr.w	#1,d0			;(object * 2) * 9
+		move.w	d0,d1
+		lsl.w	#3,d0
+		add.w	d1,d0
 		lea	$6b6e,a0
 		add.w	d0,a0
 		move.w	#NOBJ*16,d5
@@ -1787,15 +1799,13 @@ _interp		move.l	_expmem(pc),a1
 
 _uninterp	move.l	_expmem(pc),a1		;the tick's poses back
 		add.l	#CBUF+NOBJ*4,a1
-		lea	$649a,a0
-		move.w	#NOBJ*12-1,d0
-.p		move.b	(a1)+,(a0)+		;$649a-$6661: x, y, z
-		dbf	d0,.p
-		lea	$6b6e,a0
-		move.w	#NOBJ*18-1,d0
-.m		move.b	(a1)+,(a0)+
-		dbf	d0,.m
-		rts
+		exg	a0,a1
+		move.l	#$649a,a1		;$649a-$6661: x, y, z
+		move.w	#NOBJ*12,d0
+		bsr	_lcopy
+		move.l	#$6b6e,a1
+		move.w	#NOBJ*18,d0
+		bra	_lcopy
 
 ; An undrawn tick after its frame wait ($4c108-$4c164 without the drawing): the stars, the
 ; objects and the weapons headup are pure drawing and left out; the rest runs with the
@@ -1813,6 +1823,14 @@ _sktail		tst.w	($1206).w
 		jsr	$5a9d2
 		addq.l	#1,($74b2).w
 		rts
+
+; the tick's stars to camera space ($4ad70: the stars and the second point set, read only
+; by their drawing, $4ad5c and $4cec2): not in an undrawn tick (a render pass does it)
+_t4ad70		move.w	d0,($1170).w
+		btst	#0,_skipp(pc)
+		bne	.no
+		jmp	$4ad70
+.no		rts
 
 _sk44560	btst	#0,_skip(pc)		;bob
 		bne	_skret

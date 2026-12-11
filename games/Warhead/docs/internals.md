@@ -155,7 +155,11 @@ On a 68020 or better:
   for the field it will be shown in: the next field, or the one after the last frame's
   (one frame queued ahead at most). The ticks due before that field run first; after 3
   ticks without a frame a frame comes first. A tick due at field D is shown halfway at
-  D+1 and with its own poses at D+2 (`_frame`). A render frame (`_rframe`) is the render
+  D+1 and with its own poses at D+2 (`_frame`). An undrawn tick leaves out the stars to camera space
+  (`$4ad70` at `$4c0f0`, `_t4ad70`: read only by the stars' and second point set's drawing,
+  which the render pass redoes). The poses (`_posecopy`, `_uninterp`) and the render pass's
+  saves (`_rsave`, `_rrest`) move longs; the pose buffers lie 2 above a long, as the arrays
+  do. A render frame (`_rframe`) is the render
   pass `_rbody` (the frame's presentation and drawing, the variables they write saved and
   restored, sound starts outside interrupts skipped), then `_swap3` without counting a
   tick (`_nofc`). The poses are the object table `$682a`, the positions `$649a`, `$6532`,
