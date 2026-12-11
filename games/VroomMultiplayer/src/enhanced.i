@@ -851,11 +851,11 @@ enh_Frame	movem.l	d0-a6,-(a7)
 		divu.w	#$106,d1		; the camera's lateral position: the
 		lea	_enh_lat(pc),a6		; race loop's steering moves it before
 		move.w	(a6,d1.w*2),d1		; the landscape, once a tick
-		move.w	d0,-(a7)
-		move.w	8(a5),d0
+		move.l	d0,-(a7)		; (alpha: enh_Mix extends d0, and the
+		move.w	8(a5),d0		; next player's step takes d0 whole)
 		bsr	enh_Mix
 		move.w	d1,8(a5)
-		move.w	(a7)+,d0
+		move.l	(a7)+,d0
 		addq.l	#8,a3
 		dbf	d4,.player
 		sf	ENH_SKIP.w		; the drawing: from the map markers

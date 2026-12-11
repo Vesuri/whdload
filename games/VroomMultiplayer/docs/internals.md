@@ -245,6 +245,15 @@ the walk at a fixed 4 lines diverged at $9E at once (a band spans many lines). W
 clock, real time) in every frame.
 
 Checks (`tools/vmp.py`; the tools skip a frame's stops at $D38C):
+- The demo races have one human player in the frame's player loop (`$E562` 0), so they never
+  run its second pass. A two-player race (mouse and joystick, a1200-040 `CACHE`) crashed in
+  a frame: alpha's numerator d0 was saved only as a word around `enh_Mix`, which extends the
+  first player's lateral position into d0, so with that position negative the second player's
+  step became huge and its camera went to the line ($E518 - 1); the first player's mirrors
+  ($DD18, $134D8) then indexed past their table with a car a lap ahead (Access Fault in
+  $13506). From the WHDLoad dump: the second player's snapshots 33497 and 33805, its frame
+  position 435899, its stored step 9186 (the low word of 435899 - 33497). Fixed (d0 saved
+  whole); not rerun in a two-player race: the harness has no way to select one yet.
 - `statelog 300 FILE tick`, the a500 against the a1200-040 with `CUSTOM3=2` (two frames before
   each tick): all 299 passes agree (`statecmp --align 3`, leaving out $E51C-$E52B).
 - `bench 300`, a player race (one view, `race`, then `bench 300 now` where the lights are out
