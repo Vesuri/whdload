@@ -129,6 +129,7 @@ bl_init
 pl_blend
 	PL_START
 	PL_PS	$01192,bl_hook		; jsr $f770, the drawing's first call
+	PL_PS	$082c6,bl_swapview	; the swap's LoadView: the palette first (bl_pal)
 	PL_END
 
 ; < d0 = PatchSeg offset  > d0 = address, 0 past the end
@@ -894,6 +895,7 @@ bl_swap
 	move.l	a_a772(pc),a0
 	move.l	a_a6e2(pc),a1
 	move.l	(a0,d0.l),(a1)
+	bsr.b	bl_pal
 	move.l	a_a6c8(pc),-(a7)	; LoadView(view)
 	move.l	a_48f0c(pc),a0
 	jsr	(a0)
@@ -904,6 +906,43 @@ bl_swap
 	moveq	#1,d0
 	sub.w	$3a724-H71(a5),d0
 	move.w	d0,$3a724-H71(a5)
+	rts
+
+; the palette into the list about to be shown (vp->DspIns): the VBL server fades only
+; the list on screen ($9440), and the game's swap reloads the palette ($3a95c) only on
+; exact frames, so with a new buffer every field a fade's steps all landed on one buffer
+; and the other stayed unfaded. While fading ($3a958 the level, $3a959 the target): the
+; level's colours from $19fa4 as the VBL takes them; with a reload pending, *$3a718.
+bl_pal
+	move.l	a_h71(pc),a5
+	move.b	$3a958-H71(a5),d0
+	cmp.b	$3a959-H71(a5),d0
+	beq.b	.steady
+	ext.w	d0
+	moveq	#15,d1
+	sub.w	d0,d1
+	lsl.w	#5,d1			; 16 colours a level
+	move.l	a_19fa4(pc),a0
+	add.w	d1,a0
+	bra.b	.load
+.steady	tst.b	$3a95c-H71(a5)
+	beq.b	.none
+	move.l	$3a718-H71(a5),a0
+.load	pea	16.w			; LoadRGB4(viewport, colours, 16)
+	move.l	a0,-(a7)
+	move.l	a_a6da(pc),-(a7)
+	move.l	a_48e9c(pc),a0
+	jsr	(a0)
+	lea	12(a7),a7
+.none	rts
+
+; the game's swap ($827c) at its LoadView(view), the view's lists set: the palette into
+; them first, as bl_swap does, so every list shown carries the fade's level
+bl_swapview
+	movem.l	d0-d1/a0-a1/a5,-(a7)
+	bsr.b	bl_pal
+	movem.l	(a7)+,d0-d1/a0-a1/a5
+	move.l	a_48f0c(pc),-(a7)
 	rts
 
 ; in the VBL: count the fields and those that show a new copper list (GfxBase->LOFlist
@@ -957,6 +996,8 @@ a_f45e	dc.l	$0f45e
 a_24038	dc.l	$24038
 a_48f64	dc.l	$48f64		; graphics.WaitBOVP stub
 a_48f0c	dc.l	$48f0c		; graphics.LoadView stub
+a_48e9c	dc.l	$48e9c		; graphics.LoadRGB4 stub
+a_19fa4	dc.l	$19fa4		; the fade's palettes, level 15 first
 a_a6c8	dc.l	$0a6c8		; the View
 a_a6cc	dc.l	$0a6cc
 a_a6da	dc.l	$0a6da		; the ViewPort

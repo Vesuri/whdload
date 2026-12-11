@@ -489,20 +489,27 @@ def cmd_ftrace(server, g, rest):
     the last publication's field less the last step's (0 the exact frame, 1 and 2 the
     in-between frames), the in-between frame drawn (bl_k), the last in-between and exact
     frame costs in lines (cost_b, cost_e), and when the last in-between frame started and
-    the hook ended, lines since the step's field (t_start, t_hook). A step without
-    in-between frames shows as a hook near line 250 and two fields without a picture"""
+    the hook ended, lines since the step's field (t_start, t_hook), the buffer to draw next
+    ($3a724) and the palette fade's level, target and reload count ($3a958, $3a959,
+    $3a95c). A step without in-between frames shows as a hook near line 250 and two fields
+    without a picture"""
     n = int(rest.split()[0])
     was = g.running
     g.stop()
     a = peek(g, runtime(0x32a38 + 456 - 32) + 24)[0]   # shown; + 48 cost_b ... + 68 pub_field, tick_last
     out = []
     f0, s0 = peek(g, a, 2)
+    fade = runtime(0x3a958)
+    buf = runtime(0x3a724)
     for _ in range(n):
         g.cmd('monitor fields 1', timeout=600)
         f, sh = peek(g, a, 2)
         cb, ce, ts, th, k, pt = peek(g, a + 48, 6)
+        fd, rl = peek(g, fade, 2)
+        bf = peek(g, buf)[0] >> 16
         out.append(f'{f - f0:4d} {"S" if sh != s0 else "-"} pub {((pt >> 16) - (pt & 0xffff)) & 0xffff:5d}'
-                   f' k {k} cost_b {cb:5d} cost_e {ce:5d} t_start {ts:5d} t_hook {th:5d}')
+                   f' k {k} cost_b {cb:5d} cost_e {ce:5d} t_start {ts:5d} t_hook {th:5d}'
+                   f' buf {bf} fade {fd >> 24} {(fd >> 16) & 0xff} {(rl >> 24) & 0xff}')
         s0 = sh
     if was:
         g.cont()

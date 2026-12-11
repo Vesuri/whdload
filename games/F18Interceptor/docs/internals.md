@@ -54,6 +54,7 @@ saved, the panel stashes, two pose snapshots; the build asks 176 KB more fast me
 | PatchSeg offset | Hunk + offset | Patch | What |
 |---|---|---|---|
 | `$01192` | 0 + `$1192` | `PL_PS bl_hook` | the frame's `jsr $f770`, between the step's simulation and its drawing: up to two in-between frames ("The frames between steps"), then on to `$f770` |
+| `$082c6` | 0 + `$82c6` | `PL_PS bl_swapview` | the swap's `LoadView`, the view's lists set: first the palette into them (`bl_pal`, step 7 below) |
 
 The `enhanced` build's `vbl_hook` also counts the fields that show a new picture (the
 copper list in `GfxBase->LOFlist` changed), for `tools/f18.py shown`. Development only:
@@ -284,8 +285,15 @@ exact frame is then shown a step late, so the picture lags the simulation by one
 6. Restore hunks 71-73 from `bl_save`, less what the VBL server (`$3a82c`-`$3a831`,
    `$3a958`-`$3a95d`) and the swap (`$3a724`) write meanwhile.
 7. Publish at field (last step's swap) + k, never twice in a field: `WaitBOVP`, the
-   view's copper lists by `$3a724`, `LoadView`, flip `$3a724` (the swap `$827c` less its
-   palette work).
+   view's copper lists by `$3a724`, the palette into them (`bl_pal`), `LoadView`, flip
+   `$3a724` (the swap `$827c` less its palette work). Each buffer has its own copper
+   lists, and the VBL server's fade (`$9440`: level `$3a958` toward `$3a959`, a step every
+   2 fields out, 3 in) loads each step only into the list on screen; the swap reloads the
+   final palette after a fade (`$3a95c`). With a new buffer every field, every step of a
+   fade-out landed on one buffer and the other stayed unfaded: the picture flickered
+   between faded and not (Esc in flight). So `bl_pal` loads, into each list as it is
+   published, the fade's level from `$19fa4` while fading, or `*$3a718` while a reload is
+   pending, and the game's own swap does the same at its `LoadView` (`bl_swapview`).
 
 Then the exact drawing runs on the state the original's runs on. With one in-between frame
 it goes to the buffer of the last exact frame, so a buffer can miss exact frames for a
