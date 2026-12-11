@@ -151,8 +151,13 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    each holding a frame two thirds of a field. A recording from boot through the title on
    the a1200 sounds as before (the same pieces, the envelope correlated 0.72 with the
    earlier one, boot timing apart).
-3. Done for flight: caches (above). Still to check with all caches: docking, combat,
-   explosions, the extro, saving and loading.
+3. Done: caches. With `CUSTOM1=1 CACHE` on the a1200-040: the flight, a crash into the
+   station (explosion, GAME OVER, a key back to the ship title, as 1.4 on the a500), saving
+   and loading at GAME CONTROL (also on the a1200; both come back to GAME CONTROL as 1.4
+   does). WHDLoad holds a saved position in its write cache until the game quits where
+   there is memory for it (the 040 setup): `save/game.n` appears then, at once with
+   `NOWRITECACHE`. Not reached by the routes, so untested with caches: docking, combat
+   and the extro.
 4. Done: **the 25 Hz tick held when frames are slow**, in flight (above), docked, the
    launch and the tactical (`T`) and long-range (`T` again) views. Those two ran a tick a
    frame at the 25 Hz pace and slower on the stock a1200 (20 ticks a second); now as the
@@ -165,18 +170,17 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    tactical view; in the long-range view without input tick for tick (an input can land a
    tick later, read right after the undrawn tick, as in flight). With two screens only
    (the picture is in the third) a frame of just over a field waits for the next.
-5. **Renderer speed**, under way. Done: polygons with every corner on the screen skip the
+5. **Renderer speed**, done. Done: polygons with every corner on the screen skip the
    clipper's four passes (`_clip`): by the station at one field per frame (`PACEW` builds,
    `KEYS=w`, the same route to 493 units) the a1200 with `DCACHE` draws 22.6 frames a second
    against 20.4, and the `VERIFY` build's pictures (21 frames by the station, HUD and weapons
    headup on) are identical to the game's clipping. The renderer's code runs from Fast RAM
    (`_reloc`): by the station at one field per frame, `DCACHE CUSTOM1=1`, the a1200-030 draws
    34.6 frames a second against 28.8, a1200-fast 27.6 against 26.0, the a1200-040 33.4
-   against 33.0, the a1200 (no Fast RAM) 22.6 as before. Next: the span fill (`$46458`) writes all four planes of every span word
-   with the CPU; the clipper and edge set-up divide per edge. Measure first whether filling
-   with the blitter (or skipping planes a colour leaves zero after the clear) gains on the
-   a1200 and 030, then move work that does not touch the screen before the frame wait so it
-   overlaps the background clear. Docked view: the background copy holds it at 25.
+   against 33.0, the a1200 (no Fast RAM) 22.6 as before. Closed after
+   the profile facing the station (below): the span fill (`$46458`) is 6.6% of the time
+   spread over its spans (no address above 0.33%), the clipper and edge set-up 1.4%, the
+   work an undrawn tick does only for frames about 3%; none worth a rewrite.
 6. **Interpolated frames at 50 Hz**, done for flight: ticks undrawn when due, frames as
    fast as they draw, each halfway or the tick's own by the field it is shown in
    ([internals.md](internals.md#patches)). Route's empty space, `DCACHE`: a1200 and
@@ -245,8 +249,9 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    for the blitter: 17% for the background clear (the work before the frame wait is shorter
    than it there), 12.5% for bobs (the weapons headup, on in that test, and the stars). The
    renderer's data cannot follow: its buffers lie in the absolute-short area (`$1000`-
-   `$7fff`, reached as `$xxxx.w`), which only Chip RAM can hold. What could still gain on
-   the fast machines: the clear in parts, the CPU taking the parts the blitter has not
-   reached by the frame wait (on AGA the CPU's 32-bit writes need half the chip slots).
+   `$7fff`, reached as `$xxxx.w`), which only Chip RAM can hold. The clear in parts
+   (the CPU taking what the blitter has not reached by the frame wait) is closed: with the
+   partial clear (step 5) the frame wait is no longer in the profile's top (its hottest
+   address 1.7% against 7.3%).
 8. **Release** Warhead Enhanced 2.0b: ReadMe lines, `CUSTOM1=1` and the cache tooltype in
    the icon, the full matrix once.
