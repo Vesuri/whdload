@@ -336,6 +336,7 @@ _plfast		PL_START
 		PL_PSS	$4bef6-$ab2,_chput,10
 		PL_PS	$4bf3c-$ab2,_chswap
 		PL_PSS	$49df2-$ab2,_chent,2	;the solar system chart (S): only what
+		PL_PS	$4a7b6-$ab2,_planets	;the planets' tables: d7 cleared first
 		PL_PSS	$4a406-$ab2,_chput,10	;its last frame drew into a buffer put
 		PL_PS	$4a542-$ab2,_chswap	;back from its picture, not the whole
 		PL_PSS	$4a550-$ab2,_chsel,2	;picture (again when it writes there)
@@ -4198,6 +4199,16 @@ _chput		EXPT		;$4a406: the back buffer from the picture
 		bra	_bwait
 _chswap		bsr	_rstop			;$4a542: the frame drawn
 		jmp	$5ad2a
+; The planets' tables ($4a7b6, program offset $49d04; from the chart's end, $49e3a, and two
+; more) walk a system's records by their child counts, read with move.b 15(a0),d7 and
+; tested with tst.w d7: the game leaves d7's upper byte 0 there. Drawn by the CPU (_cbob),
+; the chart's pointer no longer sets d7 as the game's blit did, and an upper byte left by
+; earlier code made the walk run past the records (a divide by zero at $4a6ee, on S in
+; the chart)
+_planets	moveq	#0,d7
+		move.w	#6,($74aa).w
+		rts
+
 _chsel		move.l	a0,-(a7)		;$4a550: text into the picture
 		bsr	_rinval
 		move.l	(a7)+,a0
