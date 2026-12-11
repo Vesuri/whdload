@@ -336,7 +336,7 @@ _plfast		PL_START
 		PL_PSS	$4bef6-$ab2,_chput,10
 		PL_PS	$4bf3c-$ab2,_chswap
 		PL_PSS	$49df2-$ab2,_chent,2	;the solar system chart (S): only what
-		PL_PSS	$4a406-$ab2,_chput,8	;its last frame drew into a buffer put
+		PL_PSS	$4a406-$ab2,_chput,10	;its last frame drew into a buffer put
 		PL_PS	$4a542-$ab2,_chswap	;back from its picture, not the whole
 		PL_PSS	$4a550-$ab2,_chsel,2	;picture (again when it writes there)
 		PL_NOP	$4c5dc-$ab2,4		;... its tick: the grid's points not rotated
