@@ -480,10 +480,35 @@ def cmd_snap(server, g, rest):
     return f'{sum(map(len, parts))} bytes\n'
 
 
+def cmd_ftrace(server, g, rest):
+    """ftrace FIELDS: one line per field: S when it showed a new picture (the VBL's count),
+    the last publication's field less the last step's (0 the exact frame, 1 and 2 the
+    in-between frames), the in-between frame drawn (bl_k), the last in-between and exact
+    frame costs in lines (cost_b, cost_e), and when the last in-between frame started and
+    the hook ended, lines since the step's field (t_start, t_hook). A step without
+    in-between frames shows as a hook near line 250 and two fields without a picture"""
+    n = int(rest.split()[0])
+    was = g.running
+    g.stop()
+    a = peek(g, runtime(0x32a38 + 456 - 32) + 24)[0]   # shown; + 48 cost_b ... + 68 pub_field, tick_last
+    out = []
+    f0, s0 = peek(g, a, 2)
+    for _ in range(n):
+        g.cmd('monitor fields 1', timeout=600)
+        f, sh = peek(g, a, 2)
+        cb, ce, ts, th, k, pt = peek(g, a + 48, 6)
+        out.append(f'{f - f0:4d} {"S" if sh != s0 else "-"} pub {((pt >> 16) - (pt & 0xffff)) & 0xffff:5d}'
+                   f' k {k} cost_b {cb:5d} cost_e {ce:5d} t_start {ts:5d} t_hook {th:5d}')
+        s0 = sh
+    if was:
+        g.cont()
+    return '\n'.join(out) + '\n'
+
+
 server = game_server('f18', commands={'hunks': cmd_hunks, 'frames': cmd_frames, 'toframe': cmd_toframe, 'key': cmd_key, 'menu': cmd_menu,
                                       'dump': cmd_dump, 'snap': cmd_snap, 'drawn': cmd_drawn, 'bdrawn': cmd_bdrawn,
                                       'swaps': cmd_swaps, 'blenddiff': cmd_blenddiff,
-                                      'shown': cmd_shown, 'sect': cmd_sect})
+                                      'shown': cmd_shown, 'sect': cmd_sect, 'ftrace': cmd_ftrace})
 
 if __name__ == '__main__':
     server.main(sys.argv[1:])
