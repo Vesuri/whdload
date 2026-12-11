@@ -182,11 +182,27 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    are identical to before. On a1200-fast 35% of the time is waiting for the blitter: the
    back buffer's clear (32 KB), which every frame's drawing waits for, and the star bobs
    behind it; the star rotation (`$47172`, about 100 stars a frame, 9 `muls` each) 16.5%.
-   With no clear at all (a test build) a1200-fast draws 48.0 and the a1200 46.7, the CPU
-   then idle 40% (frames carrying a tick overrun their field). Next: clear only what the
-   frame drew into that buffer last time (stars, objects' screen boxes; anything else the
-   whole buffer), checked by a test build that scans the buffer after the partial clear;
-   then the stars to camera space once a tick (a halfway frame averages two ticks'). Docked 50 on the a1200,
+   With no clear at all (a test build) a1200-fast draws 48.0 and the a1200 46.7.
+   **Now** each flight frame records what it draws into its buffer and the CPU clears only
+   that next time (the whole buffer by the blitter when anything else was drawn or it
+   covers more than a quarter of the screen), and the faces' bubble sort is a stable merge
+   sort. Facing the station (still, after 5, M, F; `tmp/faceprof.sh`, 200 fields), frames a
+   second against the commit before: 030 50.0 (37.5), 040 46.5 (34.5), a1200-fast 34.8
+   (30.8), a1200 29.3 (28.8). The turn: 030 49.8, 040 48.8, a1200-fast 46.2, a1200 44.8;
+   a500 25.0. Checked: no word left set after any partial clear (the `FSCAN` build, scanning
+   the buffer after each: 0 in 223 clears over the turn, 179 by the station, 183 with the
+   weapons headup, 448 through the HUD, tactical views, tank and charts); the merge sort's
+   order equal to the bubble sort's on every list (the `SORTCHK` build: 148 sorts by the
+   station, 55 over the turn); the poses at the same tick as before. The frame log (`FLOG`
+   build: per frame its field, start and end) shows the turn's misses are all in the views
+   with the station: there a frame takes over a field, half of it the station's objects
+   (`$481da`): rotating its vertices (`$47172`, 9 `muls` each), culling its faces (`$47494`,
+   9 `muls` a face, its temporaries in Chip RAM), and on a1200-fast the stars' bobs (four
+   blits each, the CPU waiting on every one). Tried without gain: the stars to camera space
+   once a tick (a halfway frame averaging two ticks'; about 2%), running the next tick
+   while a finished frame waits for its queue slot (none: the waits are in the light
+   views, where the frames already make 50). Next: the face culling with its temporaries
+   in registers, the rotation reading its matrix from Fast RAM. Docked 50 on the a1200,
    030 and 040; the ship title and GAME CONTROL 50. The launch's falling gantry draws
    50 on a1200-fast, 030 and 040 with `CACHE` (about 19 before, bound by the platform's
    blit); on the stock a1200 25 while the gantry fills the screen, then 50: its frame

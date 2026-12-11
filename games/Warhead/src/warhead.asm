@@ -277,6 +277,9 @@ _plfast		PL_START
 		PL_S	$4c118-$ab2,$4c12a-$4c118 ;... instead of after the wait
 		PL_PS	$4c158-$ab2,_swap3
 		PL_PSS	$4c0ec-$ab2,_t4ad70,2	;an undrawn tick: no stars to camera space
+		PL_P	$47628-$ab2,_fsort	;the faces sorted by a merge sort
+		PL_PS	$46458-$ab2,_rpoly	;the boxes of what a flight frame draws
+		PL_PSS	$46d62-$ab2,_rdisc,2
 		PL_PS	$443b6-$ab2,_bwg1	;the blits that set up without waiting first
 		PL_PS	$44402-$ab2,_bwg1	;wait (the clear may still run), and note
 		PL_PS	$44442-$ab2,_bwg1	;that the frame drew before its wait
@@ -961,23 +964,23 @@ _swap3		movem.l	d0-d2/a0-a1,-(a7)	;before the jsr target at $4c158)
 		move.l	($101c).w,d2
 		sub.l	(_qvbl-_q,a1),d2
 		cmp.l	(_next-_q,a1),d0
-		bne	.two
+		bne	_sw3two
 		cmp.l	#8,d2
-		bhi	.two
-.vbl		move.l	($101c).w,d2		;the last frame queued is shown
+		bhi	_sw3two
+_sw3vbl		move.l	($101c).w,d2		;the last frame queued is shown
 		cmp.l	(_qvbl-_q,a1),d2
-		beq	.vbl
+		beq	_sw3vbl
 		moveq	#3,d2			;the third: neither X nor the one shown
 		sub.w	d1,d2
 		sub.w	(a1),d2
 		sf	(_defer-_q,a1)
-		bra	.queue
-.two		moveq	#0,d2			;the game's choice: the other of the two
+		bra	_sw3q
+_sw3two		moveq	#0,d2			;the game's choice: the other of the two
 		cmp.l	(a0),d0
 		bne	.a
 		moveq	#1,d2
 .a		st	(_defer-_q,a1)
-.queue		move.w	d1,(a1)
+_sw3q		move.w	d1,(a1)
 		lsl.w	#2,d1
 		move.l	(_cops-_bufs,a0,d1.w),(cop1lc+_custom)
 		move.l	($101c).w,(_qvbl-_q,a1)
@@ -989,12 +992,22 @@ _swap3		movem.l	d0-d2/a0-a1,-(a7)	;before the jsr target at $4c158)
 		move.l	d0,(_next-_q,a1)
 		tst.b	(_defer-_q,a1)
 		bne	.done
-		move.l	d0,a0			;start the clear (the blitter is idle
+		lsr.w	#2,d2			;what it holds listed and little: the CPU
+		lea	_fok(pc),a0		;clears that at its frame (_rclr, _fclr)
+		tst.b	(a0,d2.w)
+		beq	.fullc
+		st	(_drawn-_q,a1)
+		bra	.done
+.fullc		move.l	d0,a0			;start the clear (the blitter is idle
 		bsr	_bwait			;after the frame's last blit)
 		jsr	$44402
 		sf	(_drawn-_q,a1)
 .done		movem.l	(a7)+,d0-d2/a0-a1
 		rts
+
+	IFD	FLOG
+_flogp		dc.l	0
+	ENDC
 
 _wait3		movem.l	d0/a0,-(a7)
 		lea	_skipp(pc),a0
@@ -1045,7 +1058,11 @@ _copyg		bsr	_bwait			;$44a2e: copy a screen with the CPU
 ; The flight scene's loop ($4c088-$4c0bc), from its test whether to go on. When it ends,
 ; the next scene sets up the screens itself, but may first use $1014 and $6e7ae: wait for
 ; the clear and leave it the game's two screens.
-_floop		lea	_tnext(pc),a0
+_floop		lea	_fok(pc),a0		;no buffer's list known
+		clr.w	(a0)
+		sf	(2,a0)
+
+		lea	_tnext(pc),a0
 		move.l	($101c).w,(a0)
 		sf	(_pvalid-_tnext,a0)
 		sf	(_tdone-_tnext,a0)
@@ -1087,10 +1104,40 @@ _floop		lea	_tnext(pc),a0
 		st	(_skipp-_tnext,a0)
 		bra	.run
 .draw		move.l	d0,(_lastf-_tnext,a0)
+	IFD	FLOG
+		movem.l	d1/a1,-(a7)		;test build: per frame its field, the field
+		move.l	_expmem(pc),a1		;it starts and ends in, the ticks before it
+		add.l	#FLOGV,a1
+		move.w	(a1),d1
+		addq.w	#1,(a1)
+		and.w	#1023,d1
+		lsl.w	#3,d1
+		lea	(8,a1,d1.w),a1
+		move.w	d0,(a1)+
+		move.w	($101e).w,(a1)+
+		move.b	(_nskip-_tnext,a0),(4,a1)
+		move.l	a1,-(a7)
+		lea	_flogp(pc),a1
+		move.l	(a7)+,(a1)
+		movem.l	(a7)+,d1/a1
+	ENDC
 		sf	(_nskip-_tnext,a0)
 		bsr	_frame
+	IFD	FLOG
+		move.l	a1,-(a7)
+		move.l	_flogp(pc),a1
+		move.w	($101e).w,(a1)
+		move.l	(a7)+,a1
+		lea	_tnext(pc),a0
+	ENDC
 		bra	.pass
-.classic	move.l	($101c).w,d0
+.classic
+		move.l	a0,-(a7)		;the game draws: no list known
+		lea	_fok(pc),a0
+		clr.w	(a0)
+		sf	(2,a0)
+		move.l	(a7)+,a0
+		move.l	($101c).w,d0
 		sub.l	(a0),d0			;fields since the coming tick was due
 		cmp.l	#8,d0
 		bgt	.drop			;far behind (a sequence in between)
@@ -1543,6 +1590,7 @@ _rbody		move.l	_expmem(pc),d0
 		jsr	$4c7e6
 		jsr	$5939e
 		jsr	$4fe80
+		bsr	_frecend
 .out		bsr	_rend
 .none		rts
 
@@ -1660,10 +1708,417 @@ _rclr		movem.l	d0/a0,-(a7)
 .clr		sf	(a0)
 		tst.w	($1206).w
 		bne	.wait
-		jsr	$443fe
+		bsr	_fclr
 .wait		bsr	_bwait
+		bsr	_frecst
 		movem.l	(a7)+,d0/a0
 		rts
+
+; A flight render frame records what it draws into its buffer (_frecst to _frecend): the
+; stars' bobs and points, the polygons' and discs' boxes (_rpoly, _rdisc); anything else
+; drawn (text, HUD lines, fills) marks it whole. A buffer whose list is whole and covers
+; at most FAREA words of a plane is cleared next time by the CPU from its list (_fclr)
+; instead of whole by the blitter (32 KB, about half a field, which the frame's drawing
+; waits for).
+FLIST		= CODEOFF+$4000			;in the launch's NOSE (built again at each launch)
+FSTRIDE		= $400				;per buffer
+FMAX		= (FSTRIDE-2)/6
+FAREA		= 1000				;a quarter of the screen
+FSCANV		= FLIST+3*FSTRIDE		;the FSCAN test build's counts
+FLOGV		= CODEOFF+$5000			;the FLOG test build's frames: count, 1024 x 8
+
+; d1 a buffer's address: d1 its index (0-2), mi none of the three
+_bix		movem.l	d0/a0,-(a7)
+		lea	_bufs(pc),a0
+		moveq	#2,d0
+.f		cmp.l	(a0)+,d1
+		beq	.y
+		dbf	d0,.f
+		moveq	#-1,d1
+		bra	.x
+.y		moveq	#2,d1
+		sub.w	d0,d1
+.x		movem.l	(a7)+,d0/a0
+		tst.w	d1
+		rts
+
+; d1 index: a1 its list
+_flist		move.l	_expmem(pc),a1
+		add.l	#FLIST,a1
+		move.w	d1,-(a7)
+		lsl.w	#8,d1			;FSTRIDE
+		lsl.w	#2,d1
+		add.w	d1,a1
+		move.w	(a7)+,d1
+		rts
+
+_fclr		movem.l	d0-d7/a0-a4,-(a7)	;the back buffer ($100c) cleared
+		move.l	($100c).w,d1
+		bsr	_bix
+		bmi	.full
+		lea	_fok(pc),a0
+		tst.b	(a0,d1.w)
+		beq	.full
+		sf	(a0,d1.w)
+		bsr	_flist
+		move.l	a1,a0
+		move.l	($100c).w,a1
+		moveq	#0,d0
+		move.w	(a0)+,d7
+		subq.w	#1,d7
+		bmi	.done
+.e		move.w	(a0)+,d2		;offset
+		move.w	(a0)+,d3		;words
+		move.w	(a0)+,d4		;rows
+		subq.w	#1,d3
+		subq.w	#1,d4
+.r		move.w	d3,d5
+		lea	(a1,d2.w),a4
+.w		move.w	d0,(a4)
+		move.w	d0,(8000,a4)
+		move.w	d0,(16000,a4)
+		move.w	d0,(24000,a4)
+		addq.l	#2,a4
+		dbf	d5,.w
+		add.w	#40,d2
+		dbf	d4,.r
+		dbf	d7,.e
+.done
+	IFD	FSCAN
+; test build: after a partial clear, the buffer's non-zero words counted (FSCANV: the
+; partial clears, the frames with words left, the words, the last such word's offset)
+		move.l	_expmem(pc),a0
+		add.l	#FSCANV,a0
+		addq.l	#1,(a0)
+		move.l	($100c).w,a1
+		move.w	#16000-1,d0
+		moveq	#0,d1
+.s		tst.w	(a1)+
+		beq	.s1
+		addq.l	#1,d1
+		move.l	a1,d2
+		sub.l	($100c).w,d2
+		subq.l	#2,d2
+		move.l	d2,(12,a0)
+.s1		dbf	d0,.s
+		tst.l	d1
+		beq	.s2
+		addq.l	#1,(4,a0)
+		add.l	d1,(8,a0)
+.s2
+	ENDC
+		movem.l	(a7)+,d0-d7/a0-a4
+		rts
+.full		jsr	$443fe			;the whole buffer by the blitter
+		movem.l	(a7)+,d0-d7/a0-a4
+		rts
+
+_frecst		movem.l	d1/a0-a1,-(a7)		;recording into the back buffer's list
+		move.l	($100c).w,d1
+		bsr	_bix
+		bmi	.x
+		lea	_fok(pc),a0
+		sf	(a0,d1.w)
+		move.w	d1,(_frecb-_fok,a0)
+		bsr	_flist
+		clr.w	(a1)
+		move.l	a1,(_rlist-_fok,a0)
+		move.w	#FMAX,(_rmax-_fok,a0)
+		sf	(_rfull-_fok,a0)
+		st	(_rec-_fok,a0)
+.x		movem.l	(a7)+,d1/a0-a1
+		rts
+
+_frecend	movem.l	d0-d2/a0-a1,-(a7)	;the frame drawn: its list kept if short
+		lea	_rec(pc),a0
+		tst.b	(a0)
+		beq	.x
+		sf	(a0)
+		tst.b	(_rfull-_rec,a0)
+		bne	.x
+		move.l	_rlist(pc),a1
+		move.w	(a1)+,d0
+		moveq	#0,d1			;the words of a plane it covers
+		subq.w	#1,d0
+		bmi	.ok
+.a		move.w	(2,a1),d2
+		mulu	(4,a1),d2
+		add.l	d2,d1
+		addq.l	#6,a1
+		dbf	d0,.a
+		cmp.l	#FAREA,d1
+		bhi	.x
+.ok		move.w	_frecb(pc),d0
+		lea	_fok(pc),a0
+		st	(a0,d0.w)
+.x		movem.l	(a7)+,d0-d2/a0-a1
+		rts
+
+; the span fill ($46458: a0 the polygon's x, a1 its y, d0 corners, on the screen): its box
+_rpoly		move.l	#$617a,a2
+		btst	#0,_rec(pc)
+		beq	.x
+		movem.l	d0-d6/a0-a1,-(a7)
+		subq.w	#1,d0
+		bmi	.n
+		move.w	#319,d3			;x min, max; y min, max
+		moveq	#0,d4
+		move.w	#199,d5
+		moveq	#0,d6
+.v		move.w	(a0)+,d1
+		cmp.w	d3,d1
+		bge	.1
+		move.w	d1,d3
+.1		cmp.w	d4,d1
+		ble	.2
+		move.w	d1,d4
+.2		move.w	(a1)+,d1
+		cmp.w	d5,d1
+		bge	.3
+		move.w	d1,d5
+.3		cmp.w	d6,d1
+		ble	.4
+		move.w	d1,d6
+.4		dbf	d0,.v
+		bsr	_rbox
+.n		movem.l	(a7)+,d0-d6/a0-a1
+.x		rts
+
+; a disc ($46d62: d0 x, d1 y, d7 radius; none if 1 or less): its box
+_rdisc		cmp.w	#1,d7
+		bgt	.go
+		addq.l	#4,a7			;$46ed4: rts
+		rts
+.go		btst	#0,_rec(pc)
+		beq	.x
+		movem.l	d0-d6/a0-a1,-(a7)
+		move.w	d0,d3
+		sub.w	d7,d3
+		subq.w	#1,d3
+		move.w	d0,d4
+		add.w	d7,d4
+		addq.w	#1,d4
+		move.w	d1,d5
+		sub.w	d7,d5
+		subq.w	#1,d5
+		move.w	d1,d6
+		add.w	d7,d6
+		addq.w	#1,d6
+		bsr	_rbox
+		movem.l	(a7)+,d0-d6/a0-a1
+.x		rts
+
+; d3-d4 x, d5-d6 y (inclusive, clipped to the screen here): an entry
+_rbox		tst.w	d3
+		bpl	.1
+		moveq	#0,d3
+.1		cmp.w	#319,d4
+		ble	.2
+		move.w	#319,d4
+.2		tst.w	d5
+		bpl	.3
+		moveq	#0,d5
+.3		cmp.w	#199,d6
+		ble	.4
+		move.w	#199,d6
+.4		cmp.w	d3,d4
+		blt	.x
+		cmp.w	d5,d6
+		blt	.x
+		lsr.w	#4,d3			;words
+		lsr.w	#4,d4
+		sub.w	d3,d4
+		addq.w	#1,d4
+		sub.w	d5,d6			;rows
+		addq.w	#1,d6
+		move.w	d5,d2			;offset: y * 40 + word * 2
+		lsl.w	#5,d2
+		lsl.w	#3,d5
+		add.w	d5,d2
+		add.w	d3,d2
+		add.w	d3,d2
+		move.w	d4,d3
+		move.w	d6,d4
+		bsr	_recadd
+.x		rts
+
+; The faces' sort ($47628, from $47af4): the visible faces ($10ae of them at $2058, 8
+; bytes each: depth, face) far to near. The game's bubble sort swaps only a smaller depth
+; before a larger, so equal depths keep their order: the same as a stable merge sort,
+; done here in ExpMem (the launch's picture, PIC, free in flight) and copied back.
+SORTA		= PIC
+SORTN		= 512				;faces at most (more: an insertion sort in place)
+SORTB		= PIC+SORTN*8
+_fsort
+	IFD	SORTCHK
+		movem.l	d0-d7/a0-a6,-(a7)	;test build: the list kept for the game's sort
+		move.w	($10ae).w,d0
+		ext.l	d0
+		cmp.l	#SORTN,d0
+		bhi	.k0
+		lea	$2058,a0
+		move.l	_expmem(pc),a1
+		add.l	#SORTC,a1
+		subq.w	#1,d0
+		bmi	.k0
+.k		move.l	(a0)+,(a1)+
+		move.l	(a0)+,(a1)+
+		dbf	d0,.k
+.k0		movem.l	(a7)+,d0-d7/a0-a6
+		bsr	.go
+		bra	_fsortc
+.go
+	ENDC
+		movem.l	d0-d7/a0-a6,-(a7)
+		move.w	($10ae).w,d7
+		ext.l	d7			;d7 n
+		cmp.l	#1,d7
+		ble	.x
+		lea	$2058,a6
+		cmp.l	#SORTN,d7
+		bhi	.ins
+		move.l	_expmem(pc),a0		;the list to A
+		add.l	#SORTA,a0
+		move.l	a0,a4			;a4 source
+		lea	(SORTN*8,a0),a5		;a5 destination
+		move.l	a6,a1
+		move.w	d7,d0
+		subq.w	#1,d0
+.in		move.l	(a1)+,(a0)+
+		move.l	(a1)+,(a0)+
+		dbf	d0,.in
+		moveq	#1,d6			;d6 the runs' width
+.pass		moveq	#0,d5			;d5 i
+		move.l	a5,a3			;a3 out
+.pair		move.l	d5,d0			;left [i, i+w), right [i+w, i+2w), cut at n
+		add.l	d6,d0
+		cmp.l	d7,d0
+		ble	.p1
+		move.l	d7,d0
+.p1		move.l	d0,d1
+		add.l	d6,d1
+		cmp.l	d7,d1
+		ble	.p2
+		move.l	d7,d1
+.p2		move.l	d5,d2
+		lsl.l	#3,d2
+		lea	(a4,d2.l),a0		;a0 left
+		move.l	d0,d2
+		lsl.l	#3,d2
+		lea	(a4,d2.l),a1		;a1 left's end, right
+		move.l	a1,a2
+		move.l	d1,d2
+		lsl.l	#3,d2
+		lea	(a4,d2.l),a6		;a6 right's end
+.m		cmp.l	a1,a0
+		bhs	.rt
+		cmp.l	a6,a2
+		bhs	.lt
+		move.l	(a0),d3
+		cmp.l	(a2),d3
+		blt	.r			;the right's deeper: it first
+		move.l	(a0)+,(a3)+
+		move.l	(a0)+,(a3)+
+		bra	.m
+.r		move.l	(a2)+,(a3)+
+		move.l	(a2)+,(a3)+
+		bra	.m
+.lt		cmp.l	a1,a0			;the rest of the left
+		bhs	.nx
+		move.l	(a0)+,(a3)+
+		move.l	(a0)+,(a3)+
+		bra	.lt
+.rt		cmp.l	a6,a2			;the rest of the right
+		bhs	.nx
+		move.l	(a2)+,(a3)+
+		move.l	(a2)+,(a3)+
+		bra	.rt
+.nx		move.l	d1,d5
+		cmp.l	d7,d5
+		blt	.pair
+		exg	a4,a5
+		add.l	d6,d6
+		cmp.l	d7,d6
+		blt	.pass
+		lea	$2058,a1		;back
+		move.w	d7,d0
+		subq.w	#1,d0
+.out		move.l	(a4)+,(a1)+
+		move.l	(a4)+,(a1)+
+		dbf	d0,.out
+.x		movem.l	(a7)+,d0-d7/a0-a6
+		rts
+.ins		moveq	#1,d0			;stable insertion sort in place
+.i1		move.l	d0,d1
+		lsl.l	#3,d1
+		move.l	(a6,d1.l),d2		;the entry
+		move.l	(4,a6,d1.l),d3
+.i2		tst.l	d1
+		beq	.i3
+		cmp.l	(-8,a6,d1.l),d2		;moves before shallower ones only
+		ble	.i3
+		move.l	(-8,a6,d1.l),(a6,d1.l)
+		move.l	(-4,a6,d1.l),(4,a6,d1.l)
+		subq.l	#8,d1
+		bra	.i2
+.i3		move.l	d2,(a6,d1.l)
+		move.l	d3,(4,a6,d1.l)
+		addq.l	#1,d0
+		cmp.l	d7,d0
+		blt	.i1
+		bra	.x
+
+	IFD	SORTCHK
+SORTC		= PIC+2*SORTN*8			;the list before, then the counts
+; the game's bubble sort ($47628) on the kept list, compared with the merge sort's
+_fsortc		movem.l	d0-d7/a0-a6,-(a7)
+		move.w	($10ae).w,d0
+		ext.l	d0
+		cmp.l	#SORTN,d0
+		bhi	.x
+		move.l	_expmem(pc),a0
+		add.l	#SORTC,a0
+		move.l	a0,a6
+		subq.l	#1,d0
+		bmi	.x
+		beq	.x
+.o		moveq	#0,d1			;as $4763a-$47672
+.i		move.l	d1,d2
+		move.l	d1,d3
+		addq.l	#1,d3
+		asl.l	#3,d2
+		asl.l	#3,d3
+		move.l	(0,a0,d2.l),d5
+		move.l	(4,a0,d2.l),d6
+		cmp.l	(0,a0,d3.l),d5
+		bge	.n
+		move.l	(0,a0,d3.l),(0,a0,d2.l)
+		move.l	(4,a0,d3.l),(4,a0,d2.l)
+		move.l	d5,(0,a0,d3.l)
+		move.l	d6,(4,a0,d3.l)
+.n		addq.l	#1,d1
+		cmp.l	d0,d1
+		blt	.i
+		dbf	d0,.o
+		lea	(SORTN*8,a6),a1		;counts: sorts, lists that differ
+		addq.l	#1,(a1)
+		move.w	($10ae).w,d0
+		subq.w	#1,d0
+		lea	$2058,a2
+.c		cmp.l	(a2)+,(a6)+
+		bne	.bad
+		cmp.l	(a2)+,(a6)+
+		bne	.bad
+		dbf	d0,.c
+		bra	.x
+.bad		addq.l	#1,(4,a1)
+.x		movem.l	(a7)+,d0-d7/a0-a6
+		rts
+	ENDC
+
+_fok		dc.b	0,0,0			;per buffer: its list whole and short
+	EVEN
+_frecb		dc.w	0			;the buffer recorded
 
 ; Frames from the ticks' poses (Enhanced framerate, with ExpMem): every tick runs undrawn
 ; when it is due, and frames draw as fast as they can in between, each for the field it
@@ -1921,17 +2376,15 @@ _recall		btst	#0,_rec(pc)		;drawn, not kept: all of it next time
 
 ; a0 the list's next entry for d2 offset, d3 words, d4 rows (saved and restored around)
 _recadd		movem.l	d0/a0-a1,-(a7)
-		move.l	_expmem(pc),a0
-		add.l	#RLIST,a0
-		move.w	_recb(pc),d0
-		beq	.b0
-		lea	(RMAX*6+2,a0),a0
-.b0		move.w	(a0),d0
-		cmp.w	#RMAX,d0
+		move.l	_rlist(pc),a0		;the list being recorded: its count, entries
+		move.w	(a0),d0
+		cmp.w	_rmax(pc),d0
 		bhs	.full
 		addq.w	#1,(a0)
 		lea	(2,a0),a1
-		mulu	#6,d0
+		add.w	d0,d0			;6 bytes an entry
+		add.w	d0,a1
+		add.w	d0,d0
 		add.w	d0,a1
 		move.w	d2,(a1)+
 		move.w	d3,(a1)+
@@ -2064,6 +2517,10 @@ _recst		movem.l	d0/a0,-(a7)
 		beq	.c0
 		lea	(RMAX*6+2,a0),a0
 .c0		clr.w	(a0)
+		move.l	a0,-(a7)
+		lea	_rlist(pc),a0
+		move.l	(a7)+,(a0)
+		move.w	#RMAX,(_rmax-_rlist,a0)
 		lea	_rfull(pc),a0
 		sf	(a0)
 		lea	_rec(pc),a0
@@ -2372,6 +2829,8 @@ _rinval		lea	_rvalid(pc),a0
 		clr.w	(a0)
 		rts
 
+_rlist		dc.l	0			;the list recorded into
+_rmax		dc.w	0			;... its entries at most
 _rec		dc.b	0			;recording what is drawn
 _rfull		dc.b	0			;... something not kept
 _rfulls		dc.b	0,0			;per buffer

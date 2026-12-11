@@ -159,7 +159,22 @@ On a 68020 or better:
   (`$4ad70` at `$4c0f0`, `_t4ad70`: read only by the stars' and second point set's drawing,
   which the render pass redoes). The poses (`_posecopy`, `_uninterp`) and the render pass's
   saves (`_rsave`, `_rrest`) move longs; the pose buffers lie 2 above a long, as the arrays
-  do. A render frame (`_rframe`) is the render
+  do.
+- **The flight back buffer cleared from what was drawn** (with `CUSTOM1` and ExpMem). A
+  render frame records into its buffer's list (`FLIST` in ExpMem, in the launch's `NOSE`:
+  three lists, one per buffer, `_frecst` to `_frecend`) the stars' bobs and points, each
+  polygon's box (`_rpoly` at the span fill `$46458`: its clipped corners) and each disc's
+  (`_rdisc` at `$46d62`: centre and radius); anything else drawn (text, HUD lines, fills)
+  marks the list whole. A list not whole and covering at most `FAREA` words of a plane
+  (a quarter of the screen) is cleared by the CPU at that buffer's next frame (`_fclr`
+  from `_rclr`), and `_swap3` does not start the blitter's clear for it. The lists are
+  dropped when the flight loop starts and when a pass is the game's own (`.classic`).
+  Test builds: `FSCAN` counts the words left set after each partial clear (`tmp/fscan.sh`),
+  `FLOG` logs each frame's field, start and end fields.
+- **The faces' sort** (`$47628`, from `$47af4`): a stable merge sort in ExpMem (`_fsort`,
+  in the launch's `PIC`, free in flight), the same order as the game's bubble sort, which
+  never swaps equal depths (more than 512 faces: an insertion sort in place). The
+  `SORTCHK` build runs the bubble sort on a copy and compares. A render frame (`_rframe`) is the render
   pass `_rbody` (the frame's presentation and drawing, the variables they write saved and
   restored, sound starts outside interrupts skipped), then `_swap3` without counting a
   tick (`_nofc`). The poses are the object table `$682a`, the positions `$649a`, `$6532`,
