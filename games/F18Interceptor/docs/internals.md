@@ -48,7 +48,7 @@ applied after `pl_main`; open-work.md step 3):
 Then `bl_init` (`src/blend.s`, step 4) resolves the PatchSeg offsets it calls and writes,
 allocates its buffers (38 KB, `MEMF_PUBLIC`: hunks 71 and 73 and hunk 72 from `$43300`
 saved, the panel stashes, two pose snapshots; the build asks 176 KB more fast memory,
-`FASTMEMSIZE` `$7c000`, with `raster.s`'s 109 KB) and, if that worked, applies `pl_blend`:
+`FASTMEMSIZE` `$7c000`, with `raster.s`'s 113 KB) and, if that worked, applies `pl_blend`:
 
 | PatchSeg offset | Hunk + offset | Patch | What |
 |---|---|---|---|
@@ -61,7 +61,7 @@ hunk 62's last 32 bytes (`$32a38` + 424; the hunk is not used) hold pointers the
 
 Then `rs_init` (`src/raster.s`, step 5) resolves its offsets, allocates the mask plane, the
 fill table, a line buffer, the 3D view's shadow planes and a mirror of each buffer's
-view rows (109 KB, `MEMF_PUBLIC`) and, if
+view rows (113 KB, `MEMF_PUBLIC`) and, if
 that memory is Fast RAM (not
 below 2 MB: on a stock A1200 the game runs in Chip RAM and the blitter is faster), applies
 `pl_raster` ("Rendering and the blitter"):
@@ -85,7 +85,8 @@ below 2 MB: on a stock A1200 the game runs in Chip RAM and the blitter is faster
 | `$01440` | 0 + `$1440` | `PL_PS rs_c1fc58` | `$1fc58`, into the shadow |
 | `$014d0` | 0 + `$14d0` | `PL_PS rs_c1fab6` | the fixed ground objects, into the shadow |
 | `$0150a` | 0 + `$150a` | `PL_PS rs_c277b2` | the message text, into the shadow; then the frame's changed longs to the real planes (`rs_flush`) |
-| `$25a2a` | 37 + `$0896` | `PL_P rs_ckblit` | `$2597e`'s blit per plane (only the dashboard's top uses it): into the shadow by the CPU |
+| `$25a2a` | 37 + `$0896` | `PL_P rs_ckblit` | `$2597e`'s blit per plane (only the dashboard's top uses it): into the shadow by the CPU, its image and mask read from copies in Fast RAM (made once a flight) |
+| `$259dc`, `$25a24` | 37 + `$0848`, `$0890` | `PL_PS rs_ckwait` | `$2597e`'s `WaitBlit` before a plane: none when the plane is the shadow's |
 
 ## Speed regulation
 
@@ -234,13 +235,19 @@ exact frame is then shown a step late, so the picture lags the simulation by one
    camera from `$3acea`-`$3acf2` and the viewed object) and its angles (`$3ab4c`, `$3ab4e`);
    and a key (`$3a83d`, `$3a86c`, `$3a85f`, `$3a869`, `$3a996`, `$3a97e`, the camera's
    tile `$3aa04`/`$3aa06`).
-2. No in-between frames at a key change (a cut, a view change, the camera's tile), a
-   pending terrain reload (`$3a910`) or pause (`$3a866`). Otherwise as many as the time
-   allows, each for the field it is shown in (`bl_pick`): the next one goes to the first
-   field (1 or 2 after the last step's swap) whose `WaitBOVP` comes after its predicted
-   end (its last measured cost, or the exact frame's before any) and after the last one
-   shown, as long as the exact frame still makes field 3. So a step draws 0, 1 or 2 of
-   them by its own timing, with no hold-off between steps.
+2. No in-between frames at a key change (a cut, a view change, the camera's tile) or
+   pause (`$3a866`). Otherwise as many as the time allows, each for the field it is shown
+   in (`bl_pick`): the next one goes to the first field (1 or 2 after the last step's
+   swap) whose `WaitBOVP` comes after its predicted end (its last measured cost, or the
+   exact frame's before any) and after the last one shown, as long as the exact frame
+   still makes field 3. So a step draws 0, 1 or 2 of them by its own timing, with no
+   hold-off between steps. A step whose exact frame will reload terrain tiles (`$3a910`
+   set at the hook, about one step in ten in the demo's cockpit) has in-between frames
+   too: they call `$f770` with `$3a910` cleared (`bl_restore` puts it back), so the
+   reload, which marks every object and loads tiles, stays the exact frame's, and they
+   draw with the tiles already loaded. That exact frame costs 20-120 lines more; its
+   prediction is the last such frame's cost (`cost_r`, `cost_e` the others'). Before,
+   these steps drew none: two fields without a new picture each time (`f18.py ftrace`).
 3. Save hunk 71, hunk 72 from `$43300` (the instruments' per-buffer lists `$437c8`,
    `$437f0`) and hunk 73 (19 KB, `bl_save`). A blend frame writes only hunks 71-73
    (`blenddiff` over cockpit and outside scenes); hunk 73 holds the object passes' lists

@@ -483,11 +483,17 @@ tick_clock
 	clr.w	(a0)
 	lea	ex_last(pc),a0
 	move.w	#-1,(a0)
+	IFND	NORASTER
+	bsr	rs_cinval		; the planes and the dashboard's image may change
+	ENDC
 	bra	speed_regulation
 .flying	bsr	now_rel			; the exact frame's drawing time, from the hook
 	sub.l	t_hook(pc),d0
 	lea	cost_e(pc),a0
-	move.l	d0,(a0)
+	tst.b	bl_reload-cost_e(a0)
+	beq.b	.cost
+	lea	cost_r(pc),a0		; one that reloaded terrain tiles
+.cost	move.l	d0,(a0)
 	IFD	SECT
 	lea	sec_acc+4*6(pc),a0
 	add.l	d0,(a0)

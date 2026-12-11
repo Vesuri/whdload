@@ -198,6 +198,9 @@ bl_run
 	move.l	a_h71(pc),a5
 	move.l	bl_cur(pc),a1
 	bsr	bl_snap
+	lea	bl_reload(pc),a0	; the exact frame reloads terrain tiles ($f770)
+	tst.b	$3a910-H71(a5)
+	sne	(a0)
 	lea	bl_valid(pc),a0
 	tst.b	(a0)
 	st	(a0)
@@ -206,8 +209,6 @@ bl_run
 	bra	.none			; check build: the allocations, no blending
 	ENDC
 	tst.b	$3a866-H71(a5)		; paused
-	bne	.none
-	tst.b	$3a910-H71(a5)		; terrain reload pending
 	bne	.none
 	cmp.w	#PANEL_Y-1,$3aa3c-H71(a5)	; a taller panel than the stash holds
 	blo	.none
@@ -302,9 +303,17 @@ bl_pick
 	move.l	cost_e(pc),d1
 .known	bsr	now_rel
 	add.l	d1,d0			; its end
-	move.l	d0,d1
-	add.l	cost_e(pc),d1
-	cmp.l	#TICK_FIELDS*FIELD_LINES+SWAP_LINE,d1
+	move.l	d0,d1			; and the exact frame's: the last reloading one's
+	lea	bl_reload(pc),a0	; when it reloads terrain
+	tst.b	(a0)
+	beq.b	.ce
+	tst.l	cost_r-bl_reload(a0)
+	beq.b	.cr
+	add.l	cost_r-bl_reload(a0),d1
+	bra.b	.cx
+.cr	add.l	#128,d1			; none yet
+.ce	add.l	cost_e(pc),d1
+.cx	cmp.l	#TICK_FIELDS*FIELD_LINES+SWAP_LINE,d1
 	bgt.b	.no			; the exact frame would miss its field
 	sub.l	#SWAP_LINE-FIELD_LINES+1,d0
 	bpl.b	.pos
@@ -346,6 +355,8 @@ bl_frame
 	move.l	a_h71(pc),a5
 	bsr	panel_save
 	; $1192-$1274 less the simulation's $19a5e
+	move.l	a_h71(pc),a5
+	clr.b	$3a910-H71(a5)		; no terrain reload: the exact frame's (bl_restore)
 	move.l	a_f770(pc),a0
 	jsr	(a0)
 	move.l	a_19d28(pc),a0
@@ -948,6 +959,9 @@ st_off		dc.w	0,0		; per buffer: the stash's offset in a plane
 st_stale	dc.b	0,0		; per buffer: missed exact frames (panel_exact)
 ex_last		dc.w	-1		; the buffer of the last exact frame
 bl_valid	dc.b	0		; bl_prev holds the last step's poses
+bl_reload	dc.b	0		; the step's exact frame reloads terrain tiles
+	even
+cost_r		dc.l	0		; lines an exact frame that reloaded terrain took
 	even
 	IFD	SECT
 	cnop	0,4

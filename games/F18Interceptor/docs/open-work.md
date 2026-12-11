@@ -103,20 +103,21 @@ icon.
 
    | Setup | blitter (`norast`) | CPU |
    |---|---|---|
-   | a1200-030 | 1010, 1001, 539 | 188, 110, 98 |
-   | a1200-040 | 1104, 973, 572 | 415, 235, 223 |
-   | a1200-fast | 1642, 1696, 818 | 1501, 1597, 706 |
+   | a1200-030 | 1010, 1001, 539 | 188, 105, 94 |
+   | a1200-040 | 1104, 973, 572 | 413, 231, 220 |
+   | a1200-fast | 1642, 1696, 818 | 1445, 1590, 691 |
    | a1200 (no Fast RAM) | 2418, 2395 | the blitter kept |
 
-   Pictures a second on the 030 with the in-between frames drawn as they fit: 46.5 in
-   the cockpit, 47.0 and 46.0 outside (an in-between frame 221, 166, 155 lines median;
-   the exact frame's maximum 311, 304, 173); the 040 26.8, 37.8, 43.0; `a1200-fast` none
-   fit (11.2, 8.8, 17.0); the A500 (`a500-1.5m`) 10.61 fields a frame, unchanged. Where
-   the 030's cockpit frame goes (`sect` build, lines): the polygon passes about 70 (3.5
-   each, about 20 a frame), the shadow copy 17, the background 16; an in-between frame
-   also restores the state (12) and copies the exact frame's panel (16, Chip to Chip).
-   The simulation before the hook is 7. Three frames a step need each under a field
-   (313); the medians fit, the slowest frames do not.
+   Pictures a second on the 030 with the in-between frames drawn as they fit: 48.5 in
+   the cockpit, 48.5 and 49.5 outside (an in-between frame 217, 151, 152 lines median);
+   the 040 27.5, 39.0, 46.2; `a1200-fast` none fit (11.0, 9.0, 17.0); the stock A1200
+   8.2, 6.8; the A500 (`a500-1.5m`) 10.62 fields a frame, unchanged. The 030's last
+   step from 46-47: the steps whose exact frame reloads terrain tiles drew no in-between
+   frames (internals.md, "The frames between steps"); now they do. Where the 030's
+   cockpit frame goes (`sect` build, lines): the polygon passes about 70 (3.5 each, about
+   20 a frame), the shadow copy 17, the background 16; an in-between frame also restores
+   the state (12) and copies the exact frame's panel (16, Chip to Chip). The simulation
+   before the hook is 7. Three frames a step need each under a field (313).
 
    Tried and measured, no gain: the background and the ground fused into one pass; the
    combines limited to each row's filled words; the polygon pass as a scan of the mask into
@@ -128,7 +129,8 @@ icon.
    copy needed to know every spot the HUD touched; drawing the HUD into the shadow as well
    (above) made that unnecessary.
 
-   Next, on the 030, for the slowest frames: the CPU side of the object passes (the
+   Next, on the 030, for the remaining misses (6 of 200 fields in the cockpit, `f18.py
+   ftrace` shows which): the CPU side of the object passes (the
    largest part of an in-between frame that is not drawing: projection, sorting, the
    per-object routines), the polygons (about 70 lines a frame), the panel copies (an
    in-between frame copies the exact frame's panel, 16-31 lines; with two a step also a

@@ -15,7 +15,9 @@ MASK_BYTES	= ROW*200
 TL_BYTES	= 1025*4		; a thin line's words: offset, pixels
 PLANE		= ROW*200		; a display plane, the planes one after another
 SH_BYTES	= 4*PLANE		; the 3D view's shadow planes, and each buffer's mirror
-RS_BYTES	= MASK_BYTES+512*2+TL_BYTES+3*SH_BYTES+16
+CK_BYTES	= 4096			; rs_ckblit's sources in Fast RAM
+CK_KEYS		= 8
+RS_BYTES	= MASK_BYTES+512*2+TL_BYTES+3*SH_BYTES+CK_BYTES+16
 
 ; --- set up (from _patchexe, after bl_init) ---
 rs_init
@@ -59,7 +61,10 @@ rs_init
 	add.l	#SH_BYTES,d0
 	lea	rs_mirror(pc),a0
 	move.l	d0,(a0)
-	sub.l	#SH_BYTES+TL_BYTES+512*2,d0
+	add.l	#2*SH_BYTES,d0
+	lea	rs_cache(pc),a0
+	move.l	d0,(a0)
+	sub.l	#3*SH_BYTES+TL_BYTES+512*2,d0
 	; the inclusive fill a byte at a time, bit 0 first: [carry*256+byte] = carry' << 8 | byte'
 	move.l	d0,a0
 	moveq	#0,d2			; carry in, byte
@@ -109,6 +114,8 @@ pl_raster
 	PL_PS	$014d0,rs_c1fab6
 	PL_PS	$0150a,rs_c277b2
 	PL_P	$25a2a,rs_ckblit	; the dashboard's top: into the shadow by the CPU
+	PL_PS	$259dc,rs_ckwait	; and no blitter waits for it
+	PL_PS	$25a24,rs_ckwait
 	PL_END
 
 ; at $8a2, the mask's pointer stored: ours instead of the game's Chip block
@@ -1179,6 +1186,17 @@ rs_ckblit
 	and.w	#63,d6
 	subq.w	#1,d6			; words - 1
 	bmi.b	.x
+	move.w	d6,d1			; the sources' bytes: rows * (words * 2 + modulo)
+	addq.w	#1,d1
+	add.w	d1,d1
+	add.w	d5,d1
+	move.w	d7,d0
+	addq.w	#1,d0
+	mulu.w	d0,d1
+	bsr	rs_cached		; A
+	exg	a0,a1
+	bsr	rs_cached		; B
+	exg	a0,a1
 .row	move.w	d6,d4
 .w	move.w	(a0)+,d0
 	not.w	d0
@@ -1191,6 +1209,70 @@ rs_ckblit
 	add.l	d3,a2
 	dbf	d7,.row
 .x	movem.l	(a7)+,d0-d7/a0-a3
+	rts
+
+; $259dc, $25a24: $2597e's jsr WaitBlit before a plane's blit; none when the plane is
+; the shadow's (the panel's blits before it may still run)
+rs_ckwait
+	move.l	d1,-(a7)
+	move.l	d4,d1
+	sub.l	rs_shadow(pc),d1
+	cmp.l	#SH_BYTES,d1
+	movem.l	(a7)+,d1
+	blo.b	.no
+	move.l	ra_48f20(pc),-(a7)
+.no	rts
+
+; > A0 a source in Chip RAM, D1.l its bytes; < A0 the same bytes in Fast RAM (rs_ckblit's
+; sources, the dashboard's image and mask: read once a flight, rs_cinval when it ends),
+; or A0 unchanged when the cache is full
+rs_cached
+	movem.l	d0/d2/a1-a2,-(a7)
+	lea	rs_ckeys(pc),a1
+	move.w	rs_ccount(pc),d2
+	bra.b	.next
+.find	cmp.l	(a1),a0
+	bne.b	.skip
+	cmp.l	4(a1),d1
+	bne.b	.skip
+	move.l	8(a1),a0
+	bra.b	.out
+.skip	lea	12(a1),a1
+.next	dbf	d2,.find
+	lea	rs_ccount(pc),a2	; A1: the next free key
+	cmp.w	#CK_KEYS,(a2)
+	bhs.b	.out
+	moveq	#0,d0
+	move.w	rs_cnext(pc),d0
+	move.l	d0,d2
+	add.l	d1,d2
+	cmp.l	#CK_BYTES,d2
+	bhi.b	.out
+	addq.w	#1,(a2)
+	addq.l	#1,d2
+	and.w	#-2,d2
+	move.w	d2,rs_cnext-rs_ccount(a2)
+	move.l	rs_cache(pc),a2
+	add.l	d0,a2
+	move.l	a0,(a1)+
+	move.l	d1,(a1)+
+	move.l	a2,(a1)
+	move.l	d1,d0
+.copy	move.b	(a0)+,(a2)+
+	subq.l	#1,d0
+	bne.b	.copy
+	move.l	(a1),a0
+.out	movem.l	(a7)+,d0/d2/a1-a2
+	rts
+
+; leaving flight: the cached sources are read again
+rs_cinval
+	move.l	a0,-(a7)
+	lea	rs_ccount(pc),a0
+	clr.w	(a0)
+	clr.w	rs_cnext-rs_ccount(a0)
+	clr.w	rs_mvalid-rs_ccount(a0)
+	move.l	(a7)+,a0
 	rts
 
 ; at the swap (tick_clock) and an in-between frame's publication: the frame drawn into the
@@ -1418,6 +1500,10 @@ rs_shreal	dc.l	0		; the real list while the shadow is on
 rs_shlist	dc.l	0,0,0,0		; the shadow's list
 rs_shon		dc.b	0,0		; set: the frame is drawn into the shadow (rs_shbegin to rs_flush)
 rs_mirror	dc.l	0		; the buffers' mirrors, SH_BYTES each
+rs_cache	dc.l	0		; rs_cached's copies, CK_BYTES
+rs_ckeys	ds.b	CK_KEYS*12	; per copy: the source, its bytes, the copy
+rs_ccount	dc.w	0		; the copies
+rs_cnext	dc.w	0		; the next copy's offset
 rs_mplane	dc.l	0,0		; a mirror's buffer: its first plane
 rs_mrows	dc.w	0,0		; its rows
 rs_mvalid	dc.b	0,0		; set: the mirror holds its buffer's rows
@@ -1449,6 +1535,7 @@ ra_23e76	dc.l	$23e76		; its last word's masks by pixels - 1
 ra_23f6a	dc.l	$23f6a		; its end (unlk, rts)
 ra_ab8c		dc.l	$3ab8c		; the frame's stage marker
 ra_2548a	dc.l	$2548a		; the dashboard's top over the view
+ra_48f20	dc.l	$48f20		; graphics.WaitBlit's stub
 ra_27d78	dc.l	$27d78		; the HUD
 ra_1fc58	dc.l	$1fc58
 ra_1fab6	dc.l	$1fab6		; the fixed ground objects
