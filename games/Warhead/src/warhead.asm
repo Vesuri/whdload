@@ -343,7 +343,15 @@ _plfast		PL_START
 		PL_PSS	$4a46e-$ab2,_chmk,2	;the blinking mark, as the tick decides
 		PL_PSS	$4a4f0-$ab2,_chrot,6	;the dots turned and projected only when
 		PL_PSS	$4a504-$ab2,_chproj,2	;the view or the planets changed
-		PL_PSS	$49e28-$ab2,_chorb,6	;back from its picture, not the whole
+		PL_PSS	$49e28-$ab2,_chorb,6
+		PL_PSS	$4959e-$ab2,_gment,4	;the galaxy map (N): as the chart
+		PL_PSS	$4987e-$ab2,_chsel,2
+		PL_PS	$49aa6-$ab2,_gmfr
+		PL_PSS	$49aac-$ab2,_chput,10
+		PL_PSS	$49b3a-$ab2,_chmk,2
+		PL_PSS	$49bbc-$ab2,_chrot,6
+		PL_PSS	$49bd0-$ab2,_gmproj,2
+		PL_PS	$49bdc-$ab2,_chswap	;back from its picture, not the whole
 		PL_PSS	$4a550-$ab2,_chsel,2	;picture (again when it writes there)
 		PL_NOP	$4c5dc-$ab2,4		;... its tick: the grid's points not rotated
 		PL_NOP	$4c5f0-$ab2,4		;and projected (only its frames draw them)
@@ -4218,7 +4226,12 @@ _chswap		bsr	_rstop			;$4a542: the frame drawn
 ; ($4a400). Before the tick's frame, when the last frame's time says it is shown before
 ; the tick is due, a frame of the same scene ($4a4a8 on, nothing of the tick's): the
 ; pointer where the mouse is now, the move half a step on.
-_chfr		EXPT				;$4a400: jsr $5af66
+_chfr		move.l	a0,-(a7)		;$4a400: jsr $5af66
+		lea	_nfrd(pc),a0
+		move.l	#$4a4a8,(a0)+		;its drawing
+		move.l	#$31d0e,(a0)		;its mark
+		move.l	(a7)+,a0
+_nfr		EXPT
 		beq	.pace
 		movem.l	d0-a6,-(a7)
 		bsr	_tnow
@@ -4272,7 +4285,7 @@ _chfr		EXPT				;$4a400: jsr $5af66
 		bra	.draw
 .still		move.b	_chmkv(pc),d0		;the mark, as the tick's frame drew it
 		beq	.nm
-		lea	$31d0e,a0
+		move.l	_nfrm(pc),a0
 		move.w	#160,d0
 		move.w	#100,d1
 		jsr	$44560
@@ -4287,7 +4300,8 @@ _chfr		EXPT				;$4a400: jsr $5af66
 		move.w	d0,($116a).w
 .draw		lea	_chmid(pc),a0
 		st	(a0)
-		jsr	$4a4a8
+		move.l	_nfrd(pc),a0
+		jsr	(a0)
 		lea	_chmid(pc),a0
 		sf	(a0)
 		tst.w	($1226).w
@@ -4314,6 +4328,27 @@ _chlast		dc.l	-100			;the last tick's field
 _chf0		dc.l	0			;... its frame's start: field, line
 _chl0		dc.w	0
 _chmid		dc.b	0,0
+_nfrd		dc.l	0			;the screen's drawing ($116c on)
+_nfrm		dc.l	0			;... and its blinking mark's bob
+
+; The galaxy map (N; its loop $495bc, its frame $49958, program offset $48ea6) is the solar
+; system chart's twin: the same patches, its drawing at $49b74, its mark $31cd6
+_gment		bsr	_chinv			;$4959e: the map's loop begins
+		move.l	a0,-(a7)
+		bsr	_rinval
+		move.l	(a7)+,a0
+		move.l	#371902,(cop1lc+_custom)
+		rts
+_gmfr		move.l	a0,-(a7)		;$49aa6: jsr $5af66
+		lea	_nfrd(pc),a0
+		move.l	#$49b74,(a0)+
+		move.l	#$31cd6,(a0)
+		move.l	(a7)+,a0
+		bra	_nfr
+_gmproj		btst	#0,_chskip(pc)		;$49bd0: bsr $47204, bsr $476c2
+		bne	.s
+		jsr	$47204
+.s		jmp	$476c2
 
 ; $4a4f0: the dots turned ($47172) and, at $4a504, projected ($47204) unless their inputs are
 ; those of the last time: the camera ($1166-$1170), the matrix ($1178, 9 words) and the
