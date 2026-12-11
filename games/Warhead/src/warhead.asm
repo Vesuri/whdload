@@ -322,6 +322,8 @@ _plfast		PL_START
 		PL_PS	$4c4b2-$ab2,_wait3t	;... its frame wait
 		PL_P	$4c340-$ab2,_mloop	;the long-range view's loop, the same
 		PL_PS	$4c5fa-$ab2,_wait3m
+		PL_NOP	$4c5dc-$ab2,4		;... its tick: the grid's points not rotated
+		PL_NOP	$4c5f0-$ab2,4		;and projected (only its frames draw them)
 		PL_END
 
 ; The ship title ($4eb88, program offset $47fcc) and GAME CONTROL ($49108) copy their whole
@@ -907,16 +909,16 @@ _mrframe	tst.w	($74d2).w
 		move.l	#$44da,($10fa).w
 		move.l	#$4732,($10fe).w
 		move.l	#$498a,($1102).w
-		move.l	#$4c22,($10e6).w
-		move.l	#$4e7a,($10ea).w
-		move.l	#$50d2,($10ee).w
+		move.l	#$4be2,($10e6).w
+		move.l	#$4e3a,($10ea).w
+		move.l	#$5092,($10ee).w
 		move.w	($11aa).w,($10e4).w
 		move.l	a5,a0
 		lea	$1178,a1
 		jsr	$4ad40
 		jsr	$47172
-		move.l	#$532a,($10f2).w
-		move.l	#$5582,($10f6).w
+		move.l	#$52ea,($10f2).w
+		move.l	#$5542,($10f6).w
 		jsr	$47204
 		jsr	$593ca
 		bsr	_vwait
