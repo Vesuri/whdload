@@ -322,6 +322,10 @@ _plfast		PL_START
 		PL_PS	$4c4b2-$ab2,_wait3t	;... its frame wait
 		PL_P	$4c340-$ab2,_mloop	;the long-range view's loop, the same
 		PL_PS	$4c5fa-$ab2,_wait3m
+		PL_PSS	$49df2-$ab2,_chent,2	;the solar system chart (S): only what
+		PL_PSS	$4a406-$ab2,_chput,8	;its last frame drew into a buffer put
+		PL_PS	$4a542-$ab2,_chswap	;back from its picture, not the whole
+		PL_PSS	$4a550-$ab2,_chsel,2	;picture (again when it writes there)
 		PL_NOP	$4c5dc-$ab2,4		;... its tick: the grid's points not rotated
 		PL_NOP	$4c5f0-$ab2,4		;and projected (only its frames draw them)
 		PL_END
@@ -3860,6 +3864,29 @@ _rstop		movem.l	d0/a0,-(a7)
 		lea	_rfulls(pc),a0
 		move.b	_rfull(pc),(a0,d0.w)
 .x		movem.l	(a7)+,d0/a0
+		rts
+
+; The solar system chart ($4a290, program offset $497de) copies its whole picture ($6e7ae)
+; into the back buffer every frame ($443b2, about a field on the a1200's blitter) and draws
+; its points, planets, labels and the pointer on it. With ExpMem it puts back only what
+; its last frame drew into that buffer (_rput); the picture's own text (a planet chosen,
+; $4a550) makes the next frames copy it all.
+_chent		move.l	a0,-(a7)		;$49df2: the chart's loop begins
+		bsr	_rinval
+		move.l	(a7)+,a0
+		move.w	#0,$49f26
+		rts
+_chput		move.l	_expmem(pc),d0		;$4a406: the back buffer from the picture
+		beq	.all
+		bra	_rput
+.all		jsr	$443b2
+		bra	_bwait
+_chswap		bsr	_rstop			;$4a542: the frame drawn
+		jmp	$5ad2a
+_chsel		move.l	a0,-(a7)		;$4a550: text into the picture
+		bsr	_rinval
+		move.l	(a7)+,a0
+		move.l	#$6e7ae,($100c).w
 		rts
 
 ; both buffers' lists given up (the launch's gantry scrolls)
