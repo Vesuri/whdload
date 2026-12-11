@@ -201,8 +201,11 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    blits each, the CPU waiting on every one). Tried without gain: the stars to camera space
    once a tick (a halfway frame averaging two ticks'; about 2%), running the next tick
    while a finished frame waits for its queue slot (none: the waits are in the light
-   views, where the frames already make 50). Next: the face culling with its temporaries
-   in registers, the rotation reading its matrix from Fast RAM. Docked 50 on the a1200,
+   views, where the frames already make 50). The face culling (`$47494`) now keeps its
+   temporaries in registers and no longer copies each visible face to `$1ab0` (read
+   nowhere): facing the station a1200 30.3 (29.3), a1200-fast 37.0 (34.8); the `CULLCHK`
+   build, running the game's culling beside it, found its list equal on all 181 calls of
+   the turn. Next: the rotation reading its matrix from Fast RAM. Docked 50 on the a1200,
    030 and 040; the ship title and GAME CONTROL 50. The launch's falling gantry draws
    50 on a1200-fast, 030 and 040 with `CACHE` (about 19 before, bound by the platform's
    blit); on the stock a1200 25 while the gantry fills the screen, then 50: its frame

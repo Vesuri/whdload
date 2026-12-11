@@ -278,6 +278,7 @@ _plfast		PL_START
 		PL_PS	$4c158-$ab2,_swap3
 		PL_PSS	$4c0ec-$ab2,_t4ad70,2	;an undrawn tick: no stars to camera space
 		PL_P	$47628-$ab2,_fsort	;the faces sorted by a merge sort
+		PL_P	$47494-$ab2,_cull	;the faces culled in registers
 		PL_PS	$46458-$ab2,_rpoly	;the boxes of what a flight frame draws
 		PL_PSS	$46d62-$ab2,_rdisc,2
 		PL_PS	$443b6-$ab2,_bwg1	;the blits that set up without waiting first
@@ -1941,6 +1942,279 @@ _rbox		tst.w	d3
 		move.w	d6,d4
 		bsr	_recadd
 .x		rts
+
+; The faces' culling ($47494, from $47838): for each of an object's $10b0 faces at
+; ($1aac) (a count n, then n edges of two vertex numbers) the normal of its first two
+; edges (the first scaled down by 8) against the vector to the second corner, the game's
+; word and long arithmetic exactly; a face turned to the camera gets its depth (the
+; first three edges' starts' z summed, /4) and address at $2058, $10ae counting them.
+; The game kept its temporaries in Chip RAM ($10b6-$10d0, read nowhere else) and copied
+; each visible face to $1ab0, which nothing reads; here they are registers: the u and v
+; of each axis packed in d5-d7 (high: u, low: v), the second corner's coordinates in the
+; high words of the vertex numbers' registers d2-d4, the count in d0's high word.
+_cull
+	IFD	CULLCHK
+		bsr	_cullo			;test build: the game's culling, kept
+		move.l	_expmem(pc),a0
+		add.l	#CULLC,a0
+		addq.l	#1,(a0)
+		lea	16(a0),a1
+		move.w	($10ae).w,d0
+		move.w	d0,(a1)+
+		cmp.w	#512,d0
+		bhi	.k1
+		lea	$2058,a2
+		bra	.k0
+.kc		move.l	(a2)+,(a1)+
+		move.l	(a2)+,(a1)+
+.k0		dbf	d0,.kc
+.k1		bsr	_culln
+		move.l	_expmem(pc),a0
+		add.l	#CULLC,a0
+		lea	16(a0),a1
+		move.w	($10ae).w,d0
+		cmp.w	(a1)+,d0
+		bne	.bad
+		cmp.w	#512,d0
+		bhi	.ok
+		lea	$2058,a2
+		bra	.k3
+.k2		cmpm.l	(a1)+,(a2)+
+		bne	.bad
+		cmpm.l	(a1)+,(a2)+
+		bne	.bad
+.k3		dbf	d0,.k2
+.ok		rts
+.bad		addq.l	#1,4(a0)
+		rts
+CULLC		= PIC+3*512*8+8
+_cullo		move.w	($10b0).w,d0		;the game's $47494, verbatim
+		ext.l	d0
+		subq.l	#1,d0
+		move.l	#5208,a1
+		move.l	#5388,a2
+		move.l	#5568,a3
+		move.l	($1aac).w,a0
+		move.l	#6832,a5
+		move.w	#0,($10ae).w
+		move.l	#8280,a6
+.o1		move.w	(a0),d1
+		ext.l	d1
+		move.w	2(a0),d2
+		move.w	4(a0),d3
+		move.w	8(a0),d4
+		subq.w	#1,d2
+		subq.w	#1,d3
+		subq.w	#1,d4
+		add.w	d2,d2
+		add.w	d3,d3
+		add.w	d4,d4
+		move.w	(0,a1,d3.w),d6
+		move.w	(0,a1,d3.w),d5
+		move.w	d5,($10cc).w
+		sub.w	(0,a1,d2.w),d5
+		asr.w	#3,d5
+		move.w	d5,($10ba).w
+		move.w	(0,a2,d3.w),d5
+		move.w	d5,($10ce).w
+		sub.w	(0,a2,d2.w),d5
+		asr.w	#3,d5
+		move.w	d5,($10bc).w
+		move.w	(0,a3,d3.w),d5
+		move.w	d5,($10d0).w
+		sub.w	(0,a3,d2.w),d5
+		asr.w	#3,d5
+		move.w	d5,($10be).w
+		move.w	(0,a1,d4.w),d5
+		sub.w	(0,a1,d2.w),d5
+		move.w	(0,a2,d4.w),d6
+		sub.w	(0,a2,d2.w),d6
+		move.w	(0,a3,d4.w),d7
+		sub.w	(0,a3,d2.w),d7
+		move.w	d5,d1
+		move.w	d6,d2
+		move.w	d7,d3
+		muls.w	($10bc).w,d3
+		muls.w	($10be).w,d2
+		sub.w	d2,d3
+		move.w	d3,($10c0).w
+		muls.w	($10be).w,d1
+		muls.w	($10ba).w,d7
+		sub.w	d7,d1
+		move.w	d1,($10c2).w
+		muls.w	($10ba).w,d6
+		muls.w	($10bc).w,d5
+		sub.w	d5,d6
+		move.w	d6,($10c4).w
+		moveq	#0,d1
+		sub.w	($10cc).w,d1
+		moveq	#0,d2
+		sub.w	($10ce).w,d2
+		moveq	#0,d3
+		sub.w	($10d0).w,d3
+		muls.w	($10c0).w,d1
+		muls.w	($10c2).w,d2
+		muls.w	($10c4).w,d3
+		add.l	d1,d2
+		add.l	d2,d3
+		bpl.s	.o3
+		move.w	(a0),d1
+		ext.l	d1
+		lsl.l	#2,d1
+		addq.l	#2,d1
+		add.l	d1,a0
+.o2		dbf	d0,.o1
+		rts
+.o3		move.w	(a0),d1
+		ext.l	d1
+		move.l	d1,d2
+		add.l	d1,d1
+		move.l	a0,a4
+		addq.l	#2,a4
+		moveq	#2,d2
+		move.l	#0,($10b6).w
+.o4		move.l	(a4)+,d6
+		swap	d6
+		subq.w	#1,d6
+		add.w	d6,d6
+		move.w	(0,a3,d6.w),d6
+		ext.l	d6
+		add.l	d6,($10b6).w
+		dbf	d2,.o4
+		move.l	($10b6).w,d6
+		asr.l	#2,d6
+		move.l	d6,(a6)+
+		move.l	a0,(a6)+
+.o5		move.w	(a0)+,(a5)+
+		dbf	d1,.o5
+		addq.w	#1,($10ae).w
+		bra	.o2
+_culln
+	ENDC
+		moveq	#0,d0
+		move.w	($10b0).w,d0
+		subq.w	#1,d0
+		lea	$1458,a1		;x, y, z of the vertices
+		lea	$150c,a2
+		lea	$15c0,a3
+		move.l	($1aac).w,a0
+		lea	$2058,a6
+.face		move.w	2(a0),d2		;corner A
+		move.w	4(a0),d3		;B
+		move.w	8(a0),d4		;C
+		subq.w	#1,d2
+		subq.w	#1,d3
+		subq.w	#1,d4
+		add.w	d2,d2
+		add.w	d3,d3
+		add.w	d4,d4
+		move.w	(a1,d2.w),d1		;x: Ax
+		move.w	(a1,d3.w),d5		;Bx
+		swap	d2
+		move.w	d5,d2			;Bx in d2's high word
+		swap	d2
+		sub.w	d1,d5
+		asr.w	#3,d5			;ux = (Bx-Ax)/8
+		swap	d5
+		move.w	(a1,d4.w),d5
+		sub.w	d1,d5			;vx = Cx-Ax
+		move.w	(a2,d2.w),d1		;y
+		move.w	(a2,d3.w),d6
+		swap	d3
+		move.w	d6,d3
+		swap	d3
+		sub.w	d1,d6
+		asr.w	#3,d6
+		swap	d6
+		move.w	(a2,d4.w),d6
+		sub.w	d1,d6
+		move.w	(a3,d2.w),d1		;z
+		move.w	(a3,d3.w),d7
+		swap	d4
+		move.w	d7,d4
+		swap	d4
+		sub.w	d1,d7
+		asr.w	#3,d7
+		swap	d7
+		move.w	(a3,d4.w),d7
+		sub.w	d1,d7
+		move.w	d7,d1			;nx = vz*uy-vy*uz
+		swap	d6
+		muls.w	d6,d1
+		move.l	d1,a4
+		swap	d6
+		swap	d7
+		move.w	d7,d1
+		muls.w	d6,d1
+		neg.w	d1
+		add.w	a4,d1
+		swap	d2
+		neg.w	d2
+		muls.w	d2,d1			;-Bx*nx
+		move.l	d1,a4
+		move.w	d5,d1			;ny = vx*uz-vz*ux
+		muls.w	d7,d1
+		move.l	d1,a5
+		swap	d5
+		swap	d7
+		move.w	d7,d1
+		muls.w	d5,d1
+		neg.w	d1
+		add.w	a5,d1
+		swap	d3
+		neg.w	d3
+		muls.w	d3,d1			;-By*ny
+		add.l	d1,a4
+		move.w	d6,d1			;nz = vy*ux-vx*uy
+		muls.w	d5,d1
+		move.l	d1,a5
+		swap	d5
+		swap	d6
+		move.w	d6,d1
+		muls.w	d5,d1
+		neg.w	d1
+		add.w	a5,d1
+		swap	d4
+		neg.w	d4
+		muls.w	d4,d1			;-Bz*nz
+		add.l	a4,d1
+		bpl	.vis
+		move.w	(a0),d1
+		ext.l	d1
+		lsl.l	#2,d1
+		addq.l	#2,d1
+		add.l	d1,a0
+.next		dbf	d0,.face
+		swap	d0
+		move.w	d0,($10ae).w
+		rts
+.vis		move.w	2(a0),d1		;depth: z of the first three edges' starts
+		move.w	6(a0),d2
+		move.w	10(a0),d3
+		subq.w	#1,d1
+		subq.w	#1,d2
+		subq.w	#1,d3
+		add.w	d1,d1
+		add.w	d2,d2
+		add.w	d3,d3
+		move.w	(a3,d1.w),d1
+		ext.l	d1
+		move.w	(a3,d2.w),d2
+		ext.l	d2
+		move.w	(a3,d3.w),d3
+		ext.l	d3
+		add.l	d2,d1
+		add.l	d3,d1
+		asr.l	#2,d1
+		move.l	d1,(a6)+
+		move.l	a0,(a6)+
+		move.w	(a0),d1
+		ext.l	d1
+		lsl.l	#2,d1
+		addq.l	#2,d1
+		add.l	d1,a0
+		add.l	#$10000,d0
+		bra	.next
 
 ; The faces' sort ($47628, from $47af4): the visible faces ($10ae of them at $2058, 8
 ; bytes each: depth, face) far to near. The game's bubble sort swaps only a smaller depth
