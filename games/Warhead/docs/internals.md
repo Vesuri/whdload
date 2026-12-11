@@ -174,7 +174,18 @@ On a 68020 or better:
 - **The faces' sort** (`$47628`, from `$47af4`): a stable merge sort in ExpMem (`_fsort`,
   in the launch's `PIC`, free in flight), the same order as the game's bubble sort, which
   never swaps equal depths (more than 512 faces: an insertion sort in place). The
-  `SORTCHK` build runs the bubble sort on a copy and compares. A render frame (`_rframe`) is the render
+  `SORTCHK` build runs the bubble sort on a copy and compares.
+- **The faces' culling** (`$47494`, from `$47838`): `_cull`, its temporaries in registers
+  instead of `$10b6`-`$10d0`, without the copy of each visible face to `$1ab0` (nothing
+  reads it). The `CULLCHK` build runs the game's culling first and compares the list.
+- **The vertices to camera space** (`$47172`): `_rot` copies the matrix and offsets
+  (`$1166`-`$1189`) to the slave once a call and reads them there.
+- **Bobs** (`$44560`, through `_sk44560`): `_cbob` draws one the game would blit unclipped,
+  1 or 2 words wide, with the CPU (32-bit reads and writes of the screen), after waiting
+  for the blitter and noting the blit in `_drawn` as `_bwg2` does; the rest go to the
+  game's four blits. The `BOBCHK` build draws each by the CPU, keeps the result, puts the
+  area back, lets the game blit it and compares.
+- **A render frame** (`_rframe`) is the render
   pass `_rbody` (the frame's presentation and drawing, the variables they write saved and
   restored, sound starts outside interrupts skipped), then `_swap3` without counting a
   tick (`_nofc`). The poses are the object table `$682a`, the positions `$649a`, `$6532`,

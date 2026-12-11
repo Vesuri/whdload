@@ -207,7 +207,13 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    build, running the game's culling beside it, found its list equal on all 181 calls of
    the turn. The rotation (`$47172`) reads its matrix and offsets from a copy in the slave
    instead of Chip RAM: about 1% (the turn a1200 45.3 against 45.2, a1200-fast 46.8
-   against 46.7; facing the station a1200 30.5, a1200-fast 37.3). Docked 50 on the a1200,
+   against 46.7; facing the station a1200 30.5, a1200-fast 37.3). Unclipped bobs 1 or 2 words wide
+   (the stars, the headup's marks) are drawn by the CPU instead of four blits each:
+   facing the station a1200 31.3 (30.5), a1200-fast 39.5 (37.8), the 040 50.0 both; the
+   turn unchanged (a1200 45.5, a1200-fast 47.2). The `BOBCHK` build found the CPU's
+   picture equal to the blitter's for all of about 25000 bobs (the turn, the HUD, weapons,
+   tactical views, tank, charts, docked). Left by the profile facing the station on
+   a1200-fast: the rotation 16%, the culling 9%, the span fill 7%, the clipper 1.4%. Docked 50 on the a1200,
    030 and 040; the ship title and GAME CONTROL 50. The launch's falling gantry draws
    50 on a1200-fast, 030 and 040 with `CACHE` (about 19 before, bound by the platform's
    blit); on the stock a1200 25 while the gantry fills the screen, then 50: its frame

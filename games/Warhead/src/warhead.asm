@@ -2626,8 +2626,248 @@ _sk44560	btst	#0,_skip(pc)		;bob
 		btst	#0,_rec(pc)
 		beq	.1
 		bsr	_recbob
-.1		sub.w	20(a0),d0
+.1		bsr	_cbob
+		beq	_skret
+		sub.w	20(a0),d0
 		sub.w	22(a0),d1
+		rts
+
+	IFD	BOBCHK
+BOBC		= CODEOFF+$6000			;calls, differing; the area before; the CPU's
+_bobsv		movem.l	d2-d3/a1,-(a7)		;a1 the area, d7 rows-1 -> a0
+		move.w	d7,d2
+.r		moveq	#3,d3
+.p		move.w	(a1),(a0)+
+		move.w	(2,a1),(a0)+
+		move.w	(4,a1),(a0)+
+		lea	(8000,a1),a1
+		dbf	d3,.p
+		lea	(40-32000,a1),a1
+		dbf	d2,.r
+		movem.l	(a7)+,d2-d3/a1
+		rts
+_bobrs		movem.l	d2-d3/a1,-(a7)		;a0 -> the area
+		move.w	d7,d2
+.r		moveq	#3,d3
+.p		move.w	(a0)+,(a1)
+		move.w	(a0)+,(2,a1)
+		move.w	(a0)+,(4,a1)
+		lea	(8000,a1),a1
+		dbf	d3,.p
+		lea	(40-32000,a1),a1
+		dbf	d2,.r
+		movem.l	(a7)+,d2-d3/a1
+		rts
+	ENDC
+
+; A bob ($44560: d0 x, d1 y, a0 the bob: planes 0-3, mask, hotspot x and y, words,
+; rows) the blitter would draw unclipped, 1 or 2 words wide (the stars, the headup's
+; small marks), drawn here by the CPU instead of four blits the CPU waits on; on AGA its
+; 32-bit reads of the screen need fewer chip slots than the blitter's A, B, C and D. The
+; game's blit: words+1 wide, A (the mask) and B (the plane) shifted by x, A's last word
+; masked (so nothing carries into a row), D = A&B | ~A&C on each 8000-byte plane.
+; Returns Z set when drawn (all registers kept), else Z clear for the game's blits.
+_cbob		movem.l	d0-d7/a0-a6,-(a7)
+		sub.w	(20,a0),d0		;the game's unclipped test
+		sub.w	(22,a0),d1
+		move.w	(26,a0),d2		;rows
+		move.w	(24,a0),d5		;words
+		cmp.w	#1,d1
+		blt	.no
+		move.w	d1,d3
+		add.w	d2,d3
+		cmp.w	#199,d3
+		bgt	.no
+		cmp.w	#1,d0
+		blt	.no
+		move.w	d5,d3
+		lsl.w	#4,d3
+		add.w	d0,d3
+		cmp.w	#320,d3
+		bgt	.no
+		subq.w	#1,d5
+		cmp.w	#1,d5
+		bhi	.no			;0 or more than 2 words
+		tst.w	d2
+		ble	.no
+		lea	_drawn(pc),a1		;a blit into the buffer, as _bwg2 notes it
+		st	(a1)
+		move.w	d0,d3
+		bsr	_bwait			;nothing of the blitter's left to land
+		move.w	d3,d0			;(it returns DMACONR in d0)
+		add.w	d1,d1
+		lea	$44222,a2
+		move.w	(a2,d1.w),a1		;the row's offset (movea.w)
+		add.l	($100c).w,a1
+		move.w	d0,d3
+		add.w	d3,d3
+		lea	$4519c,a2
+		add.w	(a2,d3.w),a1		;the first word
+		moveq	#15,d6
+		and.w	d0,d6			;the shift
+		move.l	(16,a0),a2		;mask
+		movem.l	(a0),a3-a6		;planes
+		subq.w	#1,d2
+		move.w	d2,d7			;rows-1
+	IFD	BOBCHK
+		move.l	_expmem(pc),a0		;test build: the screen area kept
+		add.l	#BOBC+16,a0
+		bsr	_bobsv
+		move.l	a1,(1800-16,a0)
+		move.l	(32,a7),a0		;the bob (a0 in the saved registers)
+	ENDC
+		tst.w	d5
+		bne	.two
+.r1		moveq	#0,d1			;one word: two words out
+		move.w	(a2)+,d1
+		swap	d1
+		lsr.l	d6,d1			;the mask shifted over two words
+		move.l	d1,d2
+		not.l	d2
+		move.w	(a3)+,d0
+		swap	d0
+		clr.w	d0
+		lsr.l	d6,d0
+		and.l	d1,d0
+		move.l	(a1),d3			;plane 0
+		and.l	d2,d3
+		or.l	d0,d3
+		move.l	d3,(a1)
+		move.w	(a4)+,d0
+		swap	d0
+		clr.w	d0
+		lsr.l	d6,d0
+		and.l	d1,d0
+		move.l	(8000,a1),d3
+		and.l	d2,d3
+		or.l	d0,d3
+		move.l	d3,(8000,a1)
+		move.w	(a5)+,d0
+		swap	d0
+		clr.w	d0
+		lsr.l	d6,d0
+		and.l	d1,d0
+		move.l	(16000,a1),d3
+		and.l	d2,d3
+		or.l	d0,d3
+		move.l	d3,(16000,a1)
+		move.w	(a6)+,d0
+		swap	d0
+		clr.w	d0
+		lsr.l	d6,d0
+		and.l	d1,d0
+		move.l	(24000,a1),d3
+		and.l	d2,d3
+		or.l	d0,d3
+		move.l	d3,(24000,a1)
+		lea	(40,a1),a1
+		dbf	d7,.r1
+		bra	.done
+.two		moveq	#16,d5			;two words: three out, the third's shift
+		sub.w	d6,d5
+.r2		move.l	(a2)+,d1		;the mask's first two words out
+		move.l	d1,d4
+		lsr.l	d6,d1
+		lsl.w	d5,d4			;its third: the low word's bits shifted out
+		move.l	d1,d2
+		not.l	d2
+		move.w	d4,a0			;(restored at the end)
+		move.l	(a3)+,d0		;plane 0
+		bsr	.p2
+		move.l	(a4)+,d0
+		lea	(8000,a1),a1
+		bsr	.p2
+		move.l	(a5)+,d0
+		lea	(8000,a1),a1
+		bsr	.p2
+		move.l	(a6)+,d0
+		lea	(8000,a1),a1
+		bsr	.p2
+		lea	(40-24000,a1),a1
+		dbf	d7,.r2
+		bra	.done
+.p2		move.l	d0,d3			;d0 the plane's row, d1/d2 the mask's first
+		lsr.l	d6,d0			;two words and their inverse, a0 its third
+		and.l	d1,d0
+		move.l	(a1),d4
+		and.l	d2,d4
+		or.l	d0,d4
+		move.l	d4,(a1)
+		lsl.w	d5,d3
+		move.w	a0,d0
+		and.w	d0,d3
+		not.w	d0
+		and.w	(4,a1),d0
+		or.w	d3,d0
+		move.w	d0,(4,a1)
+		rts
+.done
+	IFD	BOBCHK
+		movem.l	(a7),d0-d7/a0-a6	;test build: the CPU's area kept, the
+		bsr	.area			;screen's put back, the game's blits, and
+		move.l	_expmem(pc),a0		;the two compared
+		add.l	#BOBC+16+600,a0
+		bsr	_bobsv
+		move.l	_expmem(pc),a0
+		add.l	#BOBC+16,a0
+		bsr	_bobrs
+		movem.l	(a7),d0-d7/a0-a6
+		sub.w	(20,a0),d0
+		sub.w	(22,a0),d1
+		jsr	$44568
+		bsr	_bwait
+		movem.l	(a7),d0-d7/a0-a6
+		bsr	.area
+		move.l	_expmem(pc),a0
+		add.l	#BOBC,a0
+		addq.l	#1,(a0)
+		lea	(16+600,a0),a2
+		move.w	d7,d2
+.c0		moveq	#3,d3
+		move.l	a1,a3
+.c1		cmpm.w	(a2)+,(a3)+
+		bne	.bad
+		cmpm.w	(a2)+,(a3)+
+		bne	.bad
+		cmpm.w	(a2)+,(a3)+
+		bne	.bad
+		lea	(8000-6,a3),a3
+		dbf	d3,.c1
+		lea	(40,a1),a1
+		dbf	d2,.c0
+		bra	.cx
+.bad		addq.l	#1,(4,a0)
+		movem.l	(a7),d0-d7/a0-a6
+		move.l	_expmem(pc),a2
+		add.l	#BOBC,a2
+		move.w	d0,(8,a2)
+		move.w	d1,(10,a2)
+		move.l	a0,(12,a2)
+		bsr	.area
+		move.l	a1,(1804,a2)
+		lea	(16+1200,a2),a0
+		bsr	_bobsv
+.cx
+	ENDC
+		movem.l	(a7)+,d0-d7/a0-a6
+		cmp.w	d0,d0			;Z: drawn
+		rts
+	IFD	BOBCHK
+.area		sub.w	(20,a0),d0		;a1 the area's first word, d7 rows-1
+		sub.w	(22,a0),d1
+		move.w	(26,a0),d7
+		subq.w	#1,d7
+		add.w	d1,d1
+		lea	$44222,a2
+		move.w	(a2,d1.w),a1
+		add.l	($100c).w,a1
+		add.w	d0,d0
+		lea	$4519c,a2
+		add.w	(a2,d0.w),a1
+		rts
+	ENDC
+.no		movem.l	(a7)+,d0-d7/a0-a6
+		moveq	#1,d7			;Z clear (d7 is the game's to set next)
 		rts
 _sk5ba8e	btst	#0,_skip(pc)		;character
 		bne	_skret
