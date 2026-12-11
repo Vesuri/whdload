@@ -322,6 +322,12 @@ _plfast		PL_START
 		PL_PS	$4c4b2-$ab2,_wait3t	;... its frame wait
 		PL_P	$4c340-$ab2,_mloop	;the long-range view's loop, the same
 		PL_PS	$4c5fa-$ab2,_wait3m
+		PL_PSS	$4b758-$ab2,_dcent,2	;the technical catalog (D): as GAME
+		PL_PS	$4b766-$ab2,_vwait	;CONTROL, a frame a field, the
+		PL_PSS	$4b76c-$ab2,_gcclr,10	;pointer's rows put back from the
+		PL_PSS	$4b77c-$ab2,_dcdraw,2	;picture
+		PL_PSS	$4b832-$ab2,_tsent,2	;an item's tech sheet: left on a click
+		PL_PS	$4bf54-$ab2,_tsbtn	;after the one that opened it
 		PL_PSS	$49df2-$ab2,_chent,2	;the solar system chart (S): only what
 		PL_PSS	$4a406-$ab2,_chput,8	;its last frame drew into a buffer put
 		PL_PS	$4a542-$ab2,_chswap	;back from its picture, not the whole
@@ -364,7 +370,16 @@ _bufok		move.l	d1,-(a7)
 		bset	d0,(5,a0)		;eq: it was clear
 		rts
 
-_ttclr		move.l	_expmem(pc),d0
+; ne when there is ExpMem, d0 kept: the routines it replaces keep d0's upper word, and the
+; game's code after them divides d0 by .w (the catalog's click, $4b78e)
+EXPT		macro
+		move.l	d0,-(a7)
+		move.l	_expmem(pc),d0
+		movem.l	(a7)+,d0		;(flags not changed)
+		endm
+
+_ttclr		EXPT
+
 		beq	.full
 		movem.l	d0-d3/a0-a4,-(a7)
 		bsr	_bufidx
@@ -461,7 +476,7 @@ _ttstep		movem.l	d0/a0,-(a7)		;d1 += 10 a field gone by
 
 GROWS0		= 10				;the pointer's rows: y-10 to y+12
 GROWS1		= 12
-_gcclr		move.l	_expmem(pc),d0
+_gcclr		EXPT
 		beq	.full
 		movem.l	d0-d2/a0-a2,-(a7)
 		bsr	_bufidx
@@ -518,6 +533,41 @@ _gcdraw		jsr	$493e8			;(waits for its blit)
 .x		movem.l	(a7)+,d0/a0
 		rts
 
+; The technical catalog's loop ($4b766, program offset $4acb4) has GAME CONTROL's shape: its
+; picture ($6e7ae) copied whole every frame and the pointer drawn on it; the same patches,
+; its lists given up when it builds its picture ($4b758)
+_dcent		move.l	a0,-(a7)
+		lea	_gvalid(pc),a0
+		clr.w	(a0)
+		move.l	(a7)+,a0
+		move.l	#$66aae,($100c).w
+		rts
+_dcdraw		bsr	_gcdraw			;$4b77c: the pointer
+		tst.w	($1048).w		;(the button, for the beq after)
+		rts
+
+; An item's tech sheet ($4b832) goes back on the mouse button ($4bf54); the catalog's
+; frames now come a field apart and open it earlier in the click, so it would see the
+; same click and close at once: it waits for the button to be up first
+_tsent		move.l	a0,-(a7)		;$4b832
+		lea	_tsrel(pc),a0
+		sf	(a0)
+		move.l	(a7)+,a0
+		jsr	$4b846
+		jmp	$4bf4a
+_tsbtn		tst.w	($1048).w		;$4bf54: tst.w $1048, bne.s $4bf60
+		beq	.up
+		btst	#0,_tsrel(pc)
+		beq	.x			;the click that opened it
+		addq.l	#4,a7			;$4bf60: rts
+		rts
+.up		move.l	a0,-(a7)
+		lea	_tsrel(pc),a0
+		st	(a0)
+		move.l	(a7)+,a0
+.x		rts
+_tsrel		dc.b	0,0
+
 _vwait		tst.w	($102e).w		;the last swap shown
 		bne	_vwait
 		rts
@@ -534,7 +584,7 @@ _vwait		tst.w	($102e).w		;the last swap shown
 ; one due: the frames left out (3 at most in a row).
 	CNOP	0,4
 _lfc		dc.l	0			;launch frames (tools/warhead.py lfps)
-_launch		move.l	_expmem(pc),d0
+_launch		EXPT
 		bne	.go
 		jsr	$48510			;as before
 		move.w	#60,d7
@@ -1018,7 +1068,7 @@ _trframe	tst.w	($74d2).w
 ; the last tick's orientation (the stars) and one of its own, each frame putting back from
 ; the picture only what was drawn into its buffer (_rput); before at 25 frames a second,
 ; the picture copied whole by the blitter (about a field).
-_dock		move.l	_expmem(pc),d0
+_dock		EXPT
 		bne	.go
 		jsr	$4acf6
 		jmp	$484ec
@@ -3876,7 +3926,7 @@ _chent		move.l	a0,-(a7)		;$49df2: the chart's loop begins
 		move.l	(a7)+,a0
 		move.w	#0,$49f26
 		rts
-_chput		move.l	_expmem(pc),d0		;$4a406: the back buffer from the picture
+_chput		EXPT		;$4a406: the back buffer from the picture
 		beq	.all
 		bra	_rput
 .all		jsr	$443b2
