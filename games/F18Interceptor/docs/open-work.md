@@ -92,14 +92,15 @@ icon.
    figures move each field). On the 040 with an instant blitter 44.5-47.5 pictures a
    second; with a real blitter no frame fits in a field, so nothing changes on any machine
    (030 and 040 15-17, `a1200-fast` 4.33 fields per step, the A500 10.60) until step 5.
-5. **Raise the rendering ceiling.** In progress, in the `enhanced` build with Fast RAM
+5. **Raise the rendering ceiling.** Done for the 030, in the `enhanced` build with Fast RAM
    (internals.md, "Rendering and the blitter"): the polygons (edges, fill, combines,
    clear in one pass, the mask in Fast RAM), the background with the ground, the thin
    lines and the discs by the CPU, the view (the 3D view, the HUD, the dashboard's top,
    the ground objects and the message text) drawn into shadow planes in Fast RAM and only
    its changed longs written to Chip RAM once a frame; the 3D view's pixels the
    blitter's. Exact frame
-   drawing, lines median (cockpit `$120`, outside `$1e0`, `$260`; `tools/shown.sh`):
+   drawing, lines median (200 fields from `$78`, straight on, and from `$104`: what
+   `tools/shown.sh 120 1e0 260` measured before `toframe` read its argument as hex):
 
    | Setup | blitter (`norast`) | CPU |
    |---|---|---|
@@ -108,10 +109,17 @@ icon.
    | a1200-fast | 1642, 1696, 818 | 1445, 1590, 691 |
    | a1200 (no Fast RAM) | 2418, 2395 | the blitter kept |
 
-   Pictures a second on the 030 with the in-between frames drawn as they fit: 48.5 in
-   the cockpit, 48.5 and 49.5 outside (an in-between frame 217, 151, 152 lines median);
-   the 040 27.5, 39.0, 46.2; `a1200-fast` none fit (11.0, 9.0, 17.0); the stock A1200
-   8.2, 6.8; the A500 (`a500-1.5m`) 10.62 fields a frame, unchanged. The 030's last
+   Pictures a second, the in-between frames drawn as they fit (`tools/shown.sh`, 200
+   fields from the frame counter; exact and in-between frame lines median):
+
+   | Setup | `$120` cockpit | `$1e0` outside | `$260` outside |
+   |---|---|---|---|
+   | a1200-030 | 49.5 (97, 154) | 46.8 (161, 206) | 48.5 (111, 164) |
+   | a1200-040 | 43.2 (235, 277) | 29.5 (352, 404) | 42.0 (235, 269) |
+   | a1200-fast | 17.0 (746) | 12.0 (1155) | 15.0 (833) |
+   | a1200 (no Fast RAM) | 11.8 (1094) | 8.2 (1752) | 9.0 (1578) |
+
+   The A500 (`a500-1.5m`) 10.62 fields a frame, unchanged. The 030's last
    step from 46-47: the steps whose exact frame reloads terrain tiles drew no in-between
    frames (internals.md, "The frames between steps"); now they do. Where the 030's
    cockpit frame goes (`sect` build, lines): the polygon passes about 70 (3.5 each, about
@@ -129,7 +137,8 @@ icon.
    copy needed to know every spot the HUD touched; drawing the HUD into the shadow as well
    (above) made that unnecessary.
 
-   The 030's remaining misses in the demo (6, 6 and 2 of 200 fields; `f18.py ftrace`,
+   The 030's remaining misses in the demo (6, 6 and 2 of 200 fields from `$78`, after it
+   and `$104`; `f18.py ftrace`,
    with a scratch record of `bl_run`'s reason) are steps with no in-between frames at a
    cut: outside to cockpit (`$3a83d`), a change of `$3a869` (0 to 6; probably the look
    direction, as in the scene with the HUD to one side), the camera's tile and a taller panel; one more is a
@@ -148,10 +157,30 @@ icon.
    after the HUD calls), so those keep the copy. Then the blitter's idle interrupt. The
    emulated 040 is slower than the 030 here (FS-UAE's 040 is not hardware's timing); the
    030's Fast RAM is emulated as Zorro II memory.
-6. **Validation.** The demo identical to the original at every tick (enhanced and
-   plain, `demo_states.sh`); world time against wall time within 1% on every render schedule; input applied
-   once per tick; in-between frames dumped and looked at (camera, objects, horizon, cockpit),
-   on the minimal matrix (a500, a1200, a1200-030, a1200-040).
+6. **Validation.** Done (internals.md, "Validation"), for the `enhanced` build as it
+   stands:
+   - The demo's state against two runs of the original at 96 frame counters
+     (`demo_states.sh`, `statecmp.py`), `CUSTOM1=1` and `CUSTOM1=0`: the simulation (the
+     object table, the camera, the passes' lists) identical at every one. What differs
+     is allocation pointers, real time (`timer.device`, the fps, flight time, the
+     one-second timers, the instrument text showing them), which buffer a frame lands
+     in and the drawing's own work buffers in hunk 72.
+   - World time against wall time: 500 ticks in 1500 fields (exactly one per 3 fields)
+     on the 030 with and without in-between frames, and on the 040. Machines whose exact
+     frame takes more than 3 fields (`a1200-fast` outside, the stock A1200) step once a
+     frame, as the original does on any machine.
+   - Input once per tick: `$1514` (the keyboard queue, the mouse, the pad's keys) has
+     one caller, the frame's start; a 030 profile counts it once per frame and never in
+     the fields of the in-between frames.
+   - In-between frames dumped (`f18.py swaps`) on the 030 and 040 in the cockpit and
+     outside: the horizon, the aircraft, the HUD's figures and the outside strip move
+     between the exact frames, the panel stays the exact frame's. The stock A1200 draws
+     none in these scenes; the A500 runs the original loop. The outside strip's text in
+     colour 13 for three frames after a cut to the outside view (`$1de`-`$1e0`) is the
+     original's (the release on the 030 shows the same): the ReadMe's third bug, below.
+
+   What is left before a release: the slave version and ReadMe entry (above), and the
+   060 (deferred until now; the 040 works).
 
 ### Decisions (10.12.2026, the tick rate revised after the split)
 

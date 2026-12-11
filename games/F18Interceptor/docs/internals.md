@@ -473,9 +473,9 @@ camera, the passes' lists, the instruments' records and every pointer are identi
 Against the original the bytes are the same plus pointers (the larger fast memory moves
 the game's allocations).
 
-Pictures shown (`tools/shown.sh`, of 200 fields from the frame counter):
+Pictures shown (`tools/shown.sh 120 1e0 260`, of 200 fields, before `toframe` read hex: from `$78`, straight on, and from `$104`):
 
-| Setup | `$120` cockpit | `$1e0` outside | `$260` outside |
+| Setup | from `$78` | straight on | from `$104` |
 |---|---:|---:|---:|
 | a1200-040, instant blitter | 47.0 fps | 44.5 fps | 47.5 fps |
 | a1200-040 | 16.8 | 15.4 | 16.9 |
@@ -511,3 +511,43 @@ time is charged to its call in `$1124`):
 The cockpit-over-sea section on `a1200-fast` (50 fields): ground 39.6%, sky and horizon
 17.0%, instruments `$27d78` 13.2%, swap wait 8.6%, simulation 3.0%. No machine ever
 idles (no `STOP`).
+
+## Validation
+
+The `enhanced` build after step 5 (step 6 of open-work.md).
+
+- **The demo's state.** `demo_states.sh` (the 040 with an instant blitter, where
+  in-between frames are drawn) of the release twice, of `enhanced` with `CUSTOM1=1 CACHE`
+  and with `CUSTOM3=1 CACHE` (the original loop), compared by `statecmp.py` against the
+  release less what its second run differs in. At all 96 frame counters the object
+  table, the camera, the passes' lists and the rest of the simulation are the original's.
+  Both differ in the allocation pointers (hunk 2 around `$0a6b9`-`$0d0b3`, the plane
+  lists `$3a712`-`$3a79d`, `$3aa18` the drawing's plane, `$42849`), real time
+  (`timer.device`'s time `$3abad`-`$3abd5`, the field counter, flight time, the
+  one-second timers `$3a93c`-`$3a949` and the instrument text showing them,
+  `$3a8cf`-`$3a8d8`, `$3a8f4`, `$3aa7d`-`$3aa89`). `CUSTOM1=1` adds the fps (`$3a998`,
+  `$3ab9e`-`$3aba1`), which buffer a frame lands in (`$3a725` and the radar lists
+  `$437c8`/`$437f0`), the drawing's own work buffers in hunk 72 (`$3d766`-`$3d77d`, which
+  the blitter's polygons used, `$4046a`-`$404f3`, `$40a77`-`$40aa1`; only drawing code
+  reads them) and, at `$27f`-`$280` after the demo's cut to the cockpit, the text and
+  cache of two outside-view instruments (`$3a8b6`-`$3a8ba`, `$3a9ae`-`$3a9b1`). Those
+  follow when the cut lands, which follows real time: `noblend` differs from the original
+  there too, and an earlier `enhanced` run did not.
+- **World time against wall time.** `FIELDS=1500 shown.sh` from `$6e` (the ticks are the
+  frame counter's steps): the 030 500 ticks in 1500 fields with in-between frames (48.6
+  pictures a second) and without (`noblend`, 16.7); the 040 500 (38.2). The stock A1200
+  300: its exact frame takes 5 fields, and a frame-stepped game then steps once a frame
+  (the original on any machine does).
+- **Input.** `$1514` drains the keyboard queue (`$8da6`, `$daa0`), takes the mouse (`$5e84`)
+  and through `keyboard_test` the CD32 pad's keys; its only caller is `$1130` at the
+  frame's start, and nothing the in-between frames call reaches it. A 50-field 030 profile
+  (`prof.py --count`): `$1514` and `$8da6` 16 times against 17 swap calls (`$7efe`; the
+  window cuts one), none in the fields of the in-between frames. Hunk 39's `$2667a` reads
+  the mouse deltas for a display only.
+- **The in-between frames.** `f18.py swaps 9` at `$120` (cockpit), `$1e0` and `$260`
+  (outside) on the 030 and the 040: the horizon, the aircraft, the HUD's altitude and
+  speed (2745, 2750, ... in 5 ft steps) and the outside strip's figures move between the
+  exact frames; the panel's instruments keep the exact frame's values. The stock A1200
+  draws none there (4-6 fields a frame). After the cut to the outside view the strip's text
+  is in colour 13 (plane 3 not cleared) at `$1de`-`$1e0` and right from `$1e1`; the
+  release on the 030 shows the same frames the same (the ReadMe's third bug).
