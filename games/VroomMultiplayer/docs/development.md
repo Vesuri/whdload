@@ -51,7 +51,7 @@ a race from the menu (after a race's scores and the right button). With fast mem
 race block runs from a copy: the commands read and break at block addresses in it (the
 offset at $1D6, `internals.md`, "Fast memory"). Developer knobs
 for A/B builds (`DEFINES_x=-D... make build BUILD=x`, then `SLAVE=`): `ENH_NOBLITSITES`,
-`ENH_NOFMODE`, `ENH_NOGROUND`, `ENH_NOINTERP` (no frames between ticks). The first demo race (Adelaide, two views) is the
+`ENH_NOFMODE`, `ENH_NOGROUND`, `ENH_NOINTERP` (no frames between ticks), `ENH_NOCUT` (the undrawn ticks run the landscape's walk whole). The first demo race (Adelaide, two views) is the
 same race on every machine; the second (San Marino) has one view.
 The title and the menu share the VBL hook $ADAC; a race's is $AE64. In the menu the left
 button on START, held until the hook is $AE64, starts a race (about 500 fields).

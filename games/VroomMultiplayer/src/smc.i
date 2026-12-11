@@ -114,9 +114,31 @@ smc_1056A_run	subq.w	#1,d4
 ;--- RTS at $11322 (move.w $1134C(pc),d7 / cmp.w (a3),d7) and $1064C
 ;    (move.b #-1,9(a0)), set at $10966/$1096E and cleared at $1098E/$10996
 smc_11322	jmp	([_smc_p11322,pc])
-smc_11322_run	move.w	([_blk_1134C,pc]),d7
+smc_11322_run
+	IFND	ENH_NOCUT
+		tst.b	ENH_SKIP.w		; a pass that does not draw: the
+		bne.b	.cut			; walk ends after the first band
+	ENDC
+.run		move.w	([_blk_1134C,pc]),d7
 		cmp.w	(a3),d7
 		jmp	([_blk_11328,pc])
+	IFND	ENH_NOCUT
+; The landscape's walk ($10A92-$1064B) projects the road band by band into
+; the span table at $36032 (10 bytes a band, from the bottom line up), until
+; the view's lines are used up; then $10652-$10786 sets the ground's top line
+; $12132 from the table's length and the car's position against the road's
+; edges, $9E of the player's block, from the first band alone. Only the
+; drawing reads the rest of the table (and a frame runs the walk whole), so
+; a pass that does not draw ends the walk once the first band is written
+; (a0 past it), unless the first bands are left for the smoothing at
+; $10674 (count at $31730, set at $1057C when the road starts above the
+; view's bottom line), which fills them from the whole table.
+.cut		cmp.l	#$36032+10,a0
+		blo.b	.run
+		tst.w	$31730
+		bne.b	.run
+		bra.b	smc_1064C_run
+	ENDC
 smc_1064C	jmp	([_smc_p1064C,pc])
 smc_1064C_run	move.b	#-1,9(a0)
 		jmp	([_blk_10652,pc])
@@ -145,29 +167,62 @@ smc_Store	move.l	a0,(a1)
 
 ;--- shift counts and masks: at the four routines $102F8, $1036A, $1044C and
 ;    $104BC "andi.w #mask" and three shifts, copied from a table by
-;    lea <routine>(pc),a1/a2 and four moves, 16 times; the moves are kept
-smc_Sh1_10	move.w	(a0)+,(a1)
-		move.w	(a0)+,4(a1)
-		move.w	(a0)+,10(a1)
-		move.w	(a0),$10(a1)
-		bra.b	smc_Flush
-smc_Sh1_12	move.w	(a0)+,(a1)
-		move.w	(a0)+,4(a1)
-		move.w	(a0)+,10(a1)
-		move.w	(a0),$12(a1)
-		bra.b	smc_Flush
-smc_Sh2_12	move.w	(a0)+,(a2)
-		move.w	(a0)+,4(a2)
-		move.w	(a0)+,10(a2)
-		move.w	(a0),$12(a2)
-		bra.b	smc_Flush
-smc_Sh2_14	move.w	(a0)+,(a2)
-		move.w	(a0)+,4(a2)
-		move.w	(a0)+,10(a2)
-		move.w	(a0),$14(a2)
-		bra.b	smc_Flush
+;    lea <routine>(pc),a1/a2 and four moves, 16 times; the moves are kept.
+;    The table's entry is often the one already there (the landscape runs
+;    them several times a pass): only a changed word is written, and the
+;    caches are flushed only then. The flags are the last move's.
+SMC_SH		MACRO	; routine's register, offset of the fourth word
+		movem.l	d0/d1,-(a7)
+		moveq	#0,d1
+		move.w	(a0)+,d0
+		cmp.w	(\1),d0
+		beq.b	.w1\@
+		move.w	d0,(\1)
+		moveq	#1,d1
+.w1\@		move.w	(a0)+,d0
+		cmp.w	4(\1),d0
+		beq.b	.w2\@
+		move.w	d0,4(\1)
+		moveq	#1,d1
+.w2\@		move.w	(a0)+,d0
+		cmp.w	10(\1),d0
+		beq.b	.w3\@
+		move.w	d0,10(\1)
+		moveq	#1,d1
+.w3\@		move.w	(a0),d0
+		cmp.w	\2(\1),d0
+		beq.b	.w4\@
+		move.w	d0,\2(\1)
+		moveq	#1,d1
+.w4\@		bra.w	smc_Changed
+		ENDM
+smc_Sh1_10	SMC_SH	a1,$10
+smc_Sh1_12	SMC_SH	a1,$12
+smc_Sh2_12	SMC_SH	a2,$12
+smc_Sh2_14	SMC_SH	a2,$14
 ;--- NOP or "asr.w #n,d4" at $FA2E, copied from $FA32 at $FA12
-smc_FA2E	move.w	(a4,d4.w),-4(a4)
+smc_FA2E	movem.l	d0/d1,-(a7)
+		moveq	#0,d1
+		move.w	(a4,d4.w),d0
+		cmp.w	-4(a4),d0
+		beq.b	.same
+		move.w	d0,-4(a4)
+		moveq	#1,d1
+.same		tst.w	d1
+		movem.l	(a7)+,d0/d1
+		beq.b	.out
+		tst.w	(a4,d4.w)
+		bra.b	smc_Flush
+.out		tst.w	(a4,d4.w)
+		rts
+; d1 (saved with d0 on the stack): a word was written; flags from (a0)
+smc_Changed	tst.w	d1
+		movem.l	(a7)+,d0/d1
+		beq.b	.out
+		tst.w	(a0)
+		bra.b	smc_Flush
+.out		tst.w	(a0)
+		rts
 smc_Flush	move.w	ccr,-(a7)
 		move.l	a2,-(a7)
 		move.l	_resload(pc),a2

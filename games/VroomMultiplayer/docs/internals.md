@@ -82,8 +82,8 @@ renderer's recursion missing the `rts` written at $1056A, as in Vroom.
 | $B026, $B02C; writers $3ABA, $3AC4, $9A92, $9A9E, $ADC2, $AE1E, $AE88 | the VBL's two vectors |
 | $10618, $10642; writers $EB72-$F862 (20, Vroom 16) | the line routine's `move.w $10788(pc),(a0)+`/`bsr.w $1078A`, copied from $ED6A-$ED79 |
 | $1056A (set $105A8, clear $105B4); $11322 and $1064C (set $10966/$1096E, clear $1098E/$10996) | `rts` written over the first instruction and removed |
-| $10112-$110A4 (16) | shift counts and masks copied into $102F8, $1036A, $1044C, $104BC, then a flush |
-| $FA12 | `nop`/`asr.w` copied to $FA2E, then a flush |
+| $10112-$110A4 (16) | shift counts and masks copied into $102F8, $1036A, $1044C, $104BC; only the words that change are written, and then a flush (the same entry is copied again most of the time: 1456 flushes in 250 fields of the two-view demo race on the a1200, 236 now) |
+| $FA12 | `nop`/`asr.w` copied to $FA2E; a flush when it changes |
 | $1B526-$1B8C8 (6 stores), slots $1C60C-$1C631 (6); $1B316, $1B6D8, $1B702 | the bitmap scaler. The slots are outside the loop here: called with `bsr.w` ($1C628, $1C62E, $1C61C, $1C622, which return with `rts`) or branched to with `bra.w` ($1C60C, $1C614, which branch back); each slot becomes a `jsr` of its selected pair |
 
 The decrunches from the boot through the title and three demo races all land outside the
@@ -214,11 +214,35 @@ One mode, as in the sibling projects: the ticks run when due and draw nothing, a
 are drawn as fast as they go, each mixed for the field it is shown in (alpha 0 is the tick
 before's own pose); after 3 ticks in a row without one a frame of the tick's own pose is drawn.
 A frame takes a tick's drawing plus a view's landscape, on top of the undrawn tick's simulation
-and landscapes. Where a frame takes most of a tick that costs frames: two views on the a1200
-(68020, chip memory only) draw about 3.4 fields a frame after 1.2 a tick undrawn, 0.53 frames
-a tick (`bench 300` 8.77 fps, against 15.37 when the slave went back to drawing the ticks
-for 64 ticks or more after 8 ticks whose frames did not pay; that switch is gone). Making the
-frame cheaper is open work.
+and landscapes, so the ticks' share is kept small. Where the time went, from aprof profiles of
+250 fields of the two-view demo race on the a1200 (68020, chip memory only):
+
+| What | Change | Two views, a1200 |
+|---|---|---|
+| | the one mode, as above | 8.77 fps (0.53 frames a tick) |
+| the landscape's walk ($101C0-$11900, 36% of the time; two thirds in the ticks) | a tick ends the walk after the first band (`src/smc.i`, `smc_11322_run`, below) | 12.56 |
+| a tick waited for the VBL to take the last frame before the horizon's scroll (`enh_View`, 7%) | it waits only when the view still draws: one of $E4, $3E, $4A, $E6 of the player's block is not negative ($DE92, the crash sequence, $E3E6, $DF58) | 13.49 |
+| the snapshots' copies (`enh_Copy`, 7.5%) | longs and a last word, each region in a slot of whole longs | 13.84 |
+| `resload_FlushCache` after the shift counts' copies (about 5%) | a flush only when a word changes (the table above) | 14.63 |
+
+(15.37 when the slave went back to drawing the ticks for 64 ticks or more after 8 ticks whose
+frames did not pay; that switch is gone.) A frame reloading this tick only when a tick follows
+(not before another frame) gained nothing: on the a1200 a tick follows nearly every frame.
+
+**The walk's end in a tick.** The landscape's walk ($10A92-$1064B) projects the road band by
+band into the span table at $36032 (10 bytes a band: centre, left and right edge, lines, colour;
+from the bottom line up) until the view's lines are used up. Then $10652-$10786 sets the
+ground's top line $12132 from the table's length (clamped to the horizon line $11898) and the
+car's position against the road's edges, $9E of the player's block, from the first band alone.
+The rest of the table only feeds the drawing, and a frame runs the walk whole. So in a pass that
+does not draw, the walk's line step ($11322, already `smc_11322_run`) goes to the end ($1064C)
+once `a0` is past the first band, unless the smoothing count at $31730 is set: when the road
+starts above the view's bottom line ($10570-$1057C, once in 252 walks profiled) the first
+bands are left out and $10674 fills them from the whole table. A measurement build that cut
+the walk at a fixed 4 lines diverged at $9E at once (a band spans many lines). With the cut,
+`statelog 300 FILE tick` on the a1200-040 with `CUSTOM3=2` agrees with the build before in all
+300 passes, and `frames 150` there against `-DENH_NOCUT` differs only at lines 31-35 (the race
+clock, real time) in every frame.
 
 Checks (`tools/vmp.py`; the tools skip a frame's stops at $D38C):
 - `statelog 300 FILE tick`, the a500 against the a1200-040 with `CUSTOM3=2` (two frames before
@@ -226,9 +250,10 @@ Checks (`tools/vmp.py`; the tools skip a frame's stops at $D38C):
 - `bench 300`, a player race (one view, `race`, then `bench 300 now` where the lights are out
   before the menu's button is let go): the a1200-040 25.04 fps and the a1200-030 25.00
   (1.51 frames a tick; 16.7 before), the a1200 18.59 (16.75), with the block in chip memory.
-  With the block in fast memory and the one mode (`bench 300` the two-view demo race,
-  `bench 200` the one-view): the a1200-040 36.95 and 50.25 fps, the a1200-030 (`CACHE`)
-  39.27 and 50.25, the a1200 8.77 and 15.90.
+  With the block in fast memory, the one mode and the cheaper frame (`bench 300` the
+  two-view demo race, `bench 200` the one-view, `CACHE`): the a1200-040 46.88 and 50.25 fps
+  (36.95 and 50.25 before), the a1200-030 48.54 and 50.25 (39.27 and 50.25); the a1200 14.63
+  and 20.75 (8.77 and 15.90).
 - `shown 60`: one view, no frame changed the screen on display; two views, 2 of 60 at lines
   48-59, the original's drawing once the beam has passed line $D0 into the screen the next
   field replaces (below).

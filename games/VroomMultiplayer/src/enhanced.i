@@ -86,6 +86,7 @@ Enhanced	movem.l	d0-d1/a0-a2,-(a7)
 		lea	20(a7),a7
 		st	(a2)			; -1: off
 		clr.l	ENH_BLOCK.w
+		sf	ENH_SKIP.w		; (read by src/smc.i's walk cut)
 		tst.l	d0
 		beq.b	.done
 		move.b	#1,(a2)			; 1: on
@@ -484,7 +485,16 @@ enh_View	tst.b	ENH_SKIP.w
 		rts
 .undrawn	tst.b	_enh_interp(pc)		; a tick with frames between ticks:
 		beq.b	.queue			; the screen on display taken first
-.shown		tst.l	$972E			; (enh_Hud)
+		movea.l	([ENH_BLOCK.w],$E55A),a5	; when the view still draws into
+		tst.w	$E4(a5)			; it: $DE92, the crash sequence, $E3E6
+		bpl.b	.shown			; and $DF58 ($DC2E-$DCA9; enh_Hud
+		tst.w	$3E(a5)			; leaves out the rest); each runs
+		bpl.b	.shown			; only while its word is not negative
+		tst.w	$4A(a5)
+		bpl.b	.shown
+		tst.w	$E6(a5)
+		bmi.b	.queue
+.shown		tst.l	$972E
 		bpl.b	.shown
 .queue		jsr	FIX_TRAMP.w		; fix_Queue: a6 = the queue, now idle
 		move.w	([ENH_BLOCK.w],$1199C),d7		; the horizon's scroll
@@ -620,10 +630,11 @@ enh_Blt		tst.b	_custom+dmaconr
 ; 1/n ..., whatever the time.
 ;---------------------------------------------------------------------------
 
-ENH_R		MACRO
-		dc.l	\1
-		dc.w	(\2)/2-1
-ENH_RS		SET	ENH_RS+(\2)
+ENH_R		MACRO			; address, bytes (4 or more, even): copied
+		dc.l	\1			; as longs and a last word, each in a
+		dc.w	(\2)/4-1		; slot of whole longs
+		dc.w	(\2)&2
+ENH_RS		SET	ENH_RS+(((\2)+3)&-4)
 		ENDM
 ENH_RS		SET	0
 ENH_OB		= $E52C			; the globals, the 16 cars, the order...
@@ -666,14 +677,23 @@ enh_Copy	lea	_enh_r(pc),a2
 		cmp.l	#ENH_HI,d0
 		bhs.b	.at
 		add.l	ENH_BLOCK.w,a1
-.at		move.w	(a2)+,d0
+.at		move.w	(a2)+,d0		; longs - 1
+		move.w	(a2)+,d1		; and a last word
 		tst.b	d2
 		bne.b	.load
-.save		move.w	(a1)+,(a0)+
+.save		move.l	(a1)+,(a0)+
 		dbf	d0,.save
+		tst.w	d1
+		beq.b	.range
+		move.w	(a1)+,(a0)+
+		addq.l	#2,a0
 		bra.b	.range
-.load		move.w	(a0)+,(a1)+
+.load		move.l	(a0)+,(a1)+
 		dbf	d0,.load
+		tst.w	d1
+		beq.b	.range
+		move.w	(a0)+,(a1)+
+		addq.l	#2,a0
 		bra.b	.range
 .done		movem.l	(a7)+,d0-d2/a0-a2
 		rts
