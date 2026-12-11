@@ -129,8 +129,14 @@ icon.
    copy needed to know every spot the HUD touched; drawing the HUD into the shadow as well
    (above) made that unnecessary.
 
-   Next, on the 030, for the remaining misses (6 of 200 fields in the cockpit, `f18.py
-   ftrace` shows which): the CPU side of the object passes (the
+   The 030's remaining misses in the demo (6, 6 and 2 of 200 fields; `f18.py ftrace`,
+   with a scratch record of `bl_run`'s reason) are steps with no in-between frames at a
+   cut: outside to cockpit (`$3a83d`), a change of `$3a869` (0 to 6; probably the look
+   direction, as in the scene with the HUD to one side), the camera's tile and a taller panel; one more is a
+   334-line in-between frame just after a cut. A cut has no earlier pose to blend from,
+   so its exact frame shows for the step.
+
+   Next, if the slowest frames need it: the CPU side of the object passes (the
    largest part of an in-between frame that is not drawing: projection, sorting, the
    per-object routines), the polygons (about 70 lines a frame), the panel copies (an
    in-between frame copies the exact frame's panel, 16-31 lines; with two a step also a
