@@ -205,7 +205,9 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    temporaries in registers and no longer copies each visible face to `$1ab0` (read
    nowhere): facing the station a1200 30.3 (29.3), a1200-fast 37.0 (34.8); the `CULLCHK`
    build, running the game's culling beside it, found its list equal on all 181 calls of
-   the turn. Next: the rotation reading its matrix from Fast RAM. Docked 50 on the a1200,
+   the turn. The rotation (`$47172`) reads its matrix and offsets from a copy in the slave
+   instead of Chip RAM: about 1% (the turn a1200 45.3 against 45.2, a1200-fast 46.8
+   against 46.7; facing the station a1200 30.5, a1200-fast 37.3). Docked 50 on the a1200,
    030 and 040; the ship title and GAME CONTROL 50. The launch's falling gantry draws
    50 on a1200-fast, 030 and 040 with `CACHE` (about 19 before, bound by the platform's
    blit); on the stock a1200 25 while the gantry fills the screen, then 50: its frame

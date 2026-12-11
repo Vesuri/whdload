@@ -279,6 +279,7 @@ _plfast		PL_START
 		PL_PSS	$4c0ec-$ab2,_t4ad70,2	;an undrawn tick: no stars to camera space
 		PL_P	$47628-$ab2,_fsort	;the faces sorted by a merge sort
 		PL_P	$47494-$ab2,_cull	;the faces culled in registers
+		PL_P	$47172-$ab2,_rot	;the rotation's matrix read from the slave
 		PL_PS	$46458-$ab2,_rpoly	;the boxes of what a flight frame draws
 		PL_PSS	$46d62-$ab2,_rdisc,2
 		PL_PS	$443b6-$ab2,_bwg1	;the blits that set up without waiting first
@@ -1942,6 +1943,65 @@ _rbox		tst.w	d3
 		move.w	d6,d4
 		bsr	_recadd
 .x		rts
+
+; The vertices to camera space ($47172; the objects from $47838, the stars from $4ad70):
+; the game read its matrix ($1178-$1188) and offsets ($1166-$1170) from Chip RAM 15 times
+; a vertex; here they are copied once to the slave (a0, which the game's loop leaves
+; free), the same arithmetic.
+_rot		movem.l	($1166).w,d1-d7/a4-a5	;$1166-$1189
+		lea	_rmat(pc),a0
+		movem.l	d1-d7/a4-a5,(a0)
+		move.w	($10e4).w,d0
+		ext.l	d0
+		subq.l	#1,d0
+		move.l	($10fa).w,a1
+		move.l	($10fe).w,a2
+		move.l	($1102).w,a3
+		move.l	($10e6).w,a4
+		move.l	($10ea).w,a5
+		move.l	($10ee).w,a6
+.v		move.w	(a1)+,d1
+		add.w	(a0),d1			;$1166
+		move.w	d1,d4
+		move.w	(a2)+,d2
+		add.w	2(a0),d2		;$1168
+		move.w	d2,d5
+		move.w	(a3)+,d3
+		add.w	4(a0),d3		;$116a
+		move.w	d3,d6
+		muls.w	$12(a0),d1		;$1178
+		muls.w	$18(a0),d2		;$117e
+		muls.w	$1e(a0),d3		;$1184
+		add.l	d1,d2
+		add.l	d2,d3
+		lsl.l	#2,d3
+		swap	d3
+		add.w	6(a0),d3		;$116c
+		move.w	d3,(a4)+
+		move.w	d4,d1
+		move.w	d5,d2
+		move.w	d6,d3
+		muls.w	$14(a0),d1		;$117a
+		muls.w	$1a(a0),d2		;$1180
+		muls.w	$20(a0),d3		;$1186
+		add.l	d1,d2
+		add.l	d2,d3
+		lsl.l	#2,d3
+		swap	d3
+		add.w	8(a0),d3		;$116e
+		move.w	d3,(a5)+
+		muls.w	$16(a0),d4		;$117c
+		muls.w	$1c(a0),d5		;$1182
+		muls.w	$22(a0),d6		;$1188
+		add.l	d4,d5
+		add.l	d5,d6
+		lsl.l	#2,d6
+		swap	d6
+		add.w	10(a0),d6		;$1170
+		move.w	d6,(a6)+
+		dbf	d0,.v
+		rts
+_rmat		ds.w	18
 
 ; The faces' culling ($47494, from $47838): for each of an object's $10b0 faces at
 ; ($1aac) (a count n, then n edges of two vertex numbers) the normal of its first two
