@@ -811,7 +811,7 @@ _lphase		lea	_lmode(pc),a0
 		cmp.b	#3,(_lskip-_lmode,a0)	;behind: no frames for this tick
 		bhs	.fr
 		addq.b	#1,(_lskip-_lmode,a0)
-		addq.l	#1,($74b2).w
+		bsr	_tick
 		bra	.loop
 .fr		sf	(_lskip-_lmode,a0)
 		move.w	(_lk-_lmode,a0),d0	;halfway from the last tick's
@@ -824,7 +824,7 @@ _lphase		lea	_lmode(pc),a0
 		move.l	($101c).w,d2
 		sub.l	(_ltn-_lmode,a0),d2
 		bmi	.ex
-		addq.l	#1,($74b2).w		;the next tick due: not its own
+		bsr	_tick			;the next tick due: not its own
 		bra	.loop
 .ex		bsr	.own
 		bra	.loop
@@ -1058,7 +1058,7 @@ _sktailt	tst.w	($1206).w		;$4c4ca-$4c54a without the drawing (the
 		jsr	$4c7e6
 		jsr	$4fe80
 		jsr	$5a9d2
-		addq.l	#1,($74b2).w
+		bsr	_tick
 		jsr	$5a9b8
 		move.w	($11dc).w,d0		;the object seen from gone: the next
 		asl.w	#2,d0
@@ -1092,7 +1092,7 @@ _wait3m		btst	#0,_skipp(pc)
 		jsr	$4c7e6
 		jsr	$4fe80
 		jsr	$5a9d2
-		addq.l	#1,($74b2).w
+		bsr	_tick
 		jmp	$5a9b8
 
 ; a tactical or long-range frame for field d0, as _frame
@@ -1279,7 +1279,7 @@ _dock		EXPT
 		cmp.b	#3,(_dskip-_dtn,a0)	;behind: no frames for this tick
 		bhs	.fr
 		addq.b	#1,(_dskip-_dtn,a0)
-		addq.l	#1,($74b2).w
+		bsr	_tick
 		bra	.keys
 .fr		sf	(_dskip-_dtn,a0)
 		tst.b	(_dpv-_dtn,a0)
@@ -1290,7 +1290,7 @@ _dock		EXPT
 		move.l	($101c).w,d2
 		sub.l	(a0),d2
 		bmi	.own
-		addq.l	#1,($74b2).w		;the next tick due: not its own
+		bsr	_tick			;the next tick due: not its own
 		bra	.keys
 .own		moveq	#0,d0
 		bsr	_dfr
@@ -1504,6 +1504,15 @@ _vtests		dc.l	0			;comparisons
 _vbad		dc.l	0			;comparisons with a difference
 _vdiffs		dc.l	0			;longs different, all comparisons
 	ENDC
+; a tick counted where the game's swap ($5ad2a) would count it, the pause (P: $766c,
+; set by the keyboard interrupt) waited out first as that swap does: a key to go on
+_tick		tst.w	($766c).w
+		beq	.1
+		jsr	$5b6c4
+		clr.w	($766c).w
+.1		addq.l	#1,($74b2).w
+		rts
+
 _drawn3		dc.l	0			;frames drawn (tools/warhead.py fps: the long
 _swap3		movem.l	d0-d2/a0-a1,-(a7)	;before the jsr target at $4c158)
 		lea	_drawn3(pc),a0
@@ -3194,7 +3203,7 @@ _sktail		tst.w	($1206).w
 		jsr	$4c7e6
 		jsr	$4fe80
 		jsr	$5a9d2
-		addq.l	#1,($74b2).w
+		bsr	_tick
 		rts
 
 ; the tick's stars to camera space ($4ad70: the stars and the second point set, read only
