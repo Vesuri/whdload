@@ -328,6 +328,13 @@ _plfast		PL_START
 		PL_PSS	$4b77c-$ab2,_dcdraw,2	;picture
 		PL_PSS	$4b832-$ab2,_tsent,2	;an item's tech sheet: left on a click
 		PL_PS	$4bf54-$ab2,_tsbtn	;after the one that opened it
+		PL_PSS	$4b846-$ab2,_tsset,2	;the tech sheet's frames: what the last
+		PL_P	$4be6c-$ab2,_tsfr	;one drew put back from the picture, a
+		PL_PSS	$4be72-$ab2,_chput,10	;halfway frame between the opening's
+		PL_PS	$4bee2-$ab2,_chswap	;turning steps
+		PL_P	$4bef0-$ab2,_tsst
+		PL_PSS	$4bef6-$ab2,_chput,10
+		PL_PS	$4bf3c-$ab2,_chswap
 		PL_PSS	$49df2-$ab2,_chent,2	;the solar system chart (S): only what
 		PL_PSS	$4a406-$ab2,_chput,8	;its last frame drew into a buffer put
 		PL_PS	$4a542-$ab2,_chswap	;back from its picture, not the whole
@@ -567,6 +574,172 @@ _tsbtn		tst.w	($1048).w		;$4bf54: tst.w $1048, bne.s $4bf60
 		move.l	(a7)+,a0
 .x		rts
 _tsrel		dc.b	0,0
+
+; The tech sheet ($4b846, program offset $4ad94) builds its picture ($6e7ae), then opens
+; with 32 frames ($4be6c) turning the object a step each from its first pose to its last,
+; typing the sheet's text into the picture between them; then frames of the still object
+; ($4bef0). Each frame copied the whole picture with the blitter (about a field on the
+; a1200: 17 frames a second). With ExpMem each puts back from the picture only what its
+; last frame drew into that buffer (_chput, as the chart); text or bobs drawn into the
+; picture added to both lists (_pinch, _pinbob). Each frame turns the object 4 degrees
+; ($4700e on its matrix $1178) and the opening's a step of 32 towards its last pose: those
+; stay at 25 a second, each after a frame halfway from the last one's pose when that can be
+; shown before it is due (timed by the beam: the last frame's time).
+_tsset		bsr	_pinval0		;$4b846: the picture built again
+		move.l	a0,($7650).w
+		move.w	(12,a0),d0
+		rts
+_tsfr		move.l	a0,-(a7)		;$4be6c: an opening frame
+		lea	_tsop(pc),a0
+		st	(a0)
+		move.l	(a7)+,a0
+		bsr	_tshalf
+		jmp	$4be72
+_tsst		move.l	a0,-(a7)		;$4bef0: a frame of the still object
+		lea	_tsop(pc),a0
+		sf	(a0)
+		move.l	(a7)+,a0
+		bsr	_tshalf
+		jmp	$4bef6
+
+; Before a tech sheet frame: a frame halfway from the last one's pose when it can be shown
+; before this one is due (the object turned 2 degrees from the last instead of 4, on a copy
+; of its matrix; in the opening its angles half a step back), then the pace
+_tshalf		EXPT
+		beq	.pace
+		movem.l	d0-d2/a0-a1,-(a7)
+		bsr	_tnow
+		move.l	d0,d2
+		sub.l	_tslast(pc),d0
+		cmp.l	#4,d0
+		bhi	.nohalf
+		mulu	#313,d0			;now, in lines from the last frame's field
+		add.w	d1,d0
+		sub.l	_tsf0(pc),d2		;the last frame took (lines)
+		mulu	#313,d2
+		add.w	d1,d2
+		sub.w	_tsl0(pc),d2
+		cmp.w	#313,d0			;a halfway frame starts once that is shown
+		bhs	.st
+		move.w	#313,d0
+.st		add.w	d2,d0
+		cmp.w	#2*313-8,d0		;and has to be shown before the next one
+		bhi	.nohalf
+		bsr	_vwait			;the last frame shown
+		bsr	_chput
+		moveq	#0,d0
+		move.w	d0,($1166).w
+		move.w	d0,($1168).w
+		move.w	d0,($116a).w
+		lea	$4be60,a0		;the pose
+		lea	($116c).w,a1
+		moveq	#2,d2
+.h		move.w	(a0),d0
+		btst	#0,_tsop(pc)
+		beq	.h1
+		move.w	(6,a0),d1		;the opening's: half a step back
+		asr.w	#1,d1
+		sub.w	d1,d0
+.h1		move.w	d0,(a1)+
+		addq.l	#2,a0
+		dbf	d2,.h
+		movem.l	d3-d7/a2-a6,-(a7)
+		lea	_tsmat(pc),a1		;the matrix kept
+		lea	$1178,a0
+		moveq	#8,d2
+.k		move.w	(a0)+,(a1)+
+		dbf	d2,.k
+		move.w	($110a).w,(a1)+
+		move.w	($111e).w,(a1)+
+		lea	$1178,a0
+		moveq	#2,d0
+		jsr	$4700e
+		jsr	$47838
+		bsr	_rstop
+		jsr	$5ad2a
+		jsr	$5b110
+		lea	_tsmat(pc),a1
+		lea	$1178,a0
+		moveq	#8,d2
+.b		move.w	(a1)+,(a0)+
+		dbf	d2,.b
+		move.w	(a1)+,($110a).w
+		move.w	(a1)+,($111e).w
+		movem.l	(a7)+,d3-d7/a2-a6
+.nohalf		movem.l	(a7)+,d0-d2/a0-a1
+		jsr	$5af66			;two fields after the last frame
+		move.l	a0,-(a7)
+		lea	_tslast(pc),a0
+		move.l	($101c).w,(a0)
+		movem.l	d0-d1,-(a7)
+		bsr	_tnow
+		move.l	d0,(_tsf0-_tslast,a0)
+		move.w	d1,(_tsl0-_tslast,a0)
+		movem.l	(a7)+,d0-d1
+		move.l	(a7)+,a0
+		rts
+.pace		jmp	$5af66
+_tsmat		ds.w	11
+_tsop		dc.b	0,0			;the opening's frames
+_tslast		dc.l	-100			;the last step's field
+_tsf0		dc.l	0			;... its frame's start: field, line
+_tsl0		dc.w	0
+
+; d0 the field ($101c), d1 the beam's line in it
+_tnow		move.l	($101c).w,d0
+		move.l	(vposr+_custom),d1
+		cmp.l	($101c).w,d0
+		bne	_tnow
+		lsr.l	#8,d1
+		and.w	#$1ff,d1
+		rts
+
+; the docked, chart and tech sheet lists given up (the picture built again)
+_pinval0	move.l	a0,-(a7)
+		lea	_rvalid(pc),a0
+		clr.w	(a0)
+		move.l	(a7)+,a0
+		rts
+
+; A character (_pinch) or bob (_pinbob: d0 x, d1 y, a0 the bob) drawn into the picture
+; ($6e7ae): its area added to both buffers' lists, which their next frames put back from
+; the picture (a list full: that buffer's picture copied whole)
+_pinch		cmp.l	#$6e7ae,($100c).w
+		bne	_pinx
+		move.l	a2,-(a7)
+		lea	_recch(pc),a2
+		bra	_pin2
+_pinbob		cmp.l	#$6e7ae,($100c).w
+		bne	_pinx
+		move.l	a2,-(a7)
+		lea	_recbob(pc),a2
+_pin2		movem.l	d2/a1/a3,-(a7)
+		lea	_rlist(pc),a1
+		move.l	(a1),-(a7)		;what a frame may be recording
+		move.w	(_rmax-_rlist,a1),-(a7)
+		move.b	(_rfull-_rlist,a1),d2
+		move.l	_expmem(pc),a3
+		add.l	#RLIST,a3
+		move.l	a3,(a1)
+		move.w	#RMAX,(_rmax-_rlist,a1)
+		sf	(_rfull-_rlist,a1)
+		jsr	(a2)
+		tst.b	(_rfull-_rlist,a1)
+		beq	.1
+		st	(_rfulls-_rlist,a1)
+.1		lea	(RMAX*6+2,a3),a3
+		move.l	a3,(a1)
+		sf	(_rfull-_rlist,a1)
+		jsr	(a2)
+		tst.b	(_rfull-_rlist,a1)
+		beq	.2
+		st	(_rfulls+1-_rlist,a1)
+.2		move.b	d2,(_rfull-_rlist,a1)
+		move.w	(a7)+,(_rmax-_rlist,a1)
+		move.l	(a7)+,(a1)
+		movem.l	(a7)+,d2/a1/a3
+		move.l	(a7)+,a2
+_pinx		rts
 
 _vwait		tst.w	($102e).w		;the last swap shown
 		bne	_vwait
@@ -3028,7 +3201,8 @@ _sk44560	btst	#0,_skip(pc)		;bob
 		btst	#0,_rec(pc)
 		beq	.1
 		bsr	_recbob
-.1		bsr	_cbob
+.1		bsr	_pinbob
+		bsr	_cbob
 		beq	_skret
 		sub.w	20(a0),d0
 		sub.w	22(a0),d1
@@ -3276,7 +3450,7 @@ _sk5ba8e	btst	#0,_skip(pc)		;character
 		btst	#0,_rec(pc)
 		beq	.1
 		bsr	_recch
-.1
+.1		bsr	_pinch
 		lea	-60(a7),a7		;movem.l d0-a6,-(sp) under the return
 		move.l	60(a7),(a7)
 		movem.l	d0-a6,4(a7)
@@ -3546,6 +3720,23 @@ _rput		movem.l	d0-d7/a0-a6,-(a7)
 		move.w	(a0)+,d7
 		subq.w	#1,d7
 		bmi	.done
+		bsr	_runion
+		beq	.e
+		subq.w	#1,d3			;the union, in longs
+		subq.w	#1,d4
+.lr		move.w	d3,d5
+		lea	(a2,d1.w),a3
+		lea	(a1,d1.w),a4
+.lw		move.l	(a3),(a4)
+		move.l	(8000,a3),(8000,a4)
+		move.l	(16000,a3),(16000,a4)
+		move.l	(24000,a3),(24000,a4)
+		addq.l	#4,a3
+		addq.l	#4,a4
+		dbf	d5,.lw
+		add.w	#40,d1
+		dbf	d4,.lr
+		bra	.done
 .e		move.w	(a0)+,d2		;offset
 		move.w	(a0)+,d3		;words
 		move.w	(a0)+,d4		;rows
@@ -3597,6 +3788,78 @@ RSCANV		= CODEOFF+$7700			;frames, words different, frames with any
 .all		jsr	$443b2			;neither buffer: no recording
 		bsr	_bwait
 		movem.l	(a7)+,d0-d7/a0-a6
+		rts
+
+; a0 a list's first entry, d7 its entries-1: ne and d1 offset, d3 longs, d4 rows when
+; the box around them all (in longs: x0 and x1 odd words, the buffers being 2 mod 4, or
+; even at the edges) is smaller than their areas added (a big object's faces overlap)
+_runion		movem.l	d0/d2/d5-d7/a0/a3,-(a7)
+		moveq	#0,d6			;the areas added
+		move.w	#200,d1			;y0
+		moveq	#0,d2			;y1
+		moveq	#20,d3			;x0 (words)
+		moveq	#0,d4			;x1
+.u		moveq	#0,d0
+		move.w	(a0)+,d0
+		divu	#40,d0			;y; above it the byte in the row
+		move.w	(a0)+,d5		;words
+		move.w	(a0)+,a3		;rows
+		cmp.w	d1,d0
+		bge	.1
+		move.w	d0,d1
+.1		add.w	a3,d0
+		cmp.w	d2,d0
+		ble	.2
+		move.w	d0,d2
+.2		swap	d0
+		lsr.w	#1,d0
+		cmp.w	d3,d0
+		bge	.3
+		move.w	d0,d3
+.3		add.w	d5,d0
+		cmp.w	d4,d0
+		ble	.4
+		move.w	d0,d4
+.4		move.w	a3,d0
+		mulu	d5,d0
+		add.l	d0,d6
+		dbf	d7,.u
+		move.w	d3,d0			;x0 down to odd, x1 up to odd
+		subq.w	#1,d0
+		bset	#0,d0
+		bmi	.ev
+		move.w	d4,d5
+		bset	#0,d5
+		cmp.w	#20,d5
+		bgt	.ev
+		move.w	d0,d3
+		move.w	d5,d4
+		bra	.al
+.ev		bclr	#0,d3			;or to even (2 mod 4: each long 2 accesses)
+		addq.w	#1,d4
+		bclr	#0,d4
+.al		sub.w	d1,d2			;rows
+		ble	.no
+		sub.w	d3,d4			;words
+		ble	.no
+		move.w	d2,d0
+		mulu	d4,d0
+		cmp.l	d6,d0
+		bhs	.no
+		move.w	d1,d0			;offset y0 * 40 + 2 * x0
+		lsl.w	#5,d1
+		lsl.w	#3,d0
+		add.w	d0,d1
+		add.w	d3,d1
+		add.w	d3,d1
+		lsr.w	#1,d4
+		move.w	d4,d3			;longs
+		move.w	d2,d4			;rows
+		movem.l	(a7)+,d0/d2/d5-d7/a0/a3
+		moveq	#1,d6			;(ne; d6 the caller's to set)
+		rts
+.no		movem.l	(a7)+,d0/d2/d5-d7/a0/a3
+		cmp.w	d0,d0			;eq
 		rts
 
 ; d0 the buffer: recording into its list, emptied
