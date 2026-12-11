@@ -185,6 +185,7 @@ On a 68020 or better:
   for the blitter and noting the blit in `_drawn` as `_bwg2` does; the rest go to the
   game's four blits. The `BOBCHK` build draws each by the CPU, keeps the result, puts the
   area back, lets the game blit it and compares.
+- **A sound restart's wait** (`$5c58a`): `_delay8`, 8 lines instead of 1.4's 211.
 - **The tactical and long-range views** (`$4c2f6`, `$4c340`: `_tloop`, `_mloop`, one
   `_vloop`): ticks undrawn when due (the pass to its frame wait, `_wait3t`, `_wait3m`, then
   its game parts; the long-range `$4c6a8` runs in them, as it counts `$11d2` for the target

@@ -279,6 +279,7 @@ _plfast		PL_START
 		PL_PSS	$4c0ec-$ab2,_t4ad70,2	;an undrawn tick: no stars to camera space
 		PL_P	$47628-$ab2,_fsort	;the faces sorted by a merge sort
 		PL_P	$47494-$ab2,_cull	;the faces culled in registers
+		PL_P	$5c58a-$ab2,_delay8	;a sound restart's wait: 8 lines
 		PL_P	$47172-$ab2,_rot	;the rotation's matrix read from the slave
 		PL_PS	$46458-$ab2,_rpoly	;the boxes of what a flight frame draws
 		PL_PSS	$46d62-$ab2,_rdisc,2
@@ -3978,6 +3979,16 @@ _keyback	movem.l	d0-d1,-(a7)
 		rts
 
 ;--------------------------------
+
+; A sound start ($5c60a ...) on a playing channel stops its DMA, sets the period to 124
+; and waits ($5c58a: 2000 rounds of a CPU loop, 13 ms on the A500; 211 lines in 1.4)
+; before starting the new sample: the stop takes effect after the sample playing (at
+; most about 4 lines at a period of 1000) and one of 124 (half a line). With CUSTOM1 on a
+; 68020 or better 8 lines, so a restart, also in the vertical blank, no longer holds the
+; CPU for two thirds of a field.
+_delay8		movem.l	d0-d1,-(a7)
+		moveq	#8-1,d1
+		bra	_delay
 
 _delay1		movem.l	d0-d1,-(a7)
 		move.w	#210,d1

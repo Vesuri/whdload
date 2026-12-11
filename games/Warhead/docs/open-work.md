@@ -144,9 +144,13 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
 
 1. Done: instruments (`route`, `fps`, `loops`, `waits`, `bench.sh`, `floppy.sh`), blitter
    waits on a 68020 or better, the 25 Hz pace with `CUSTOM1`.
-2. **Audio**: done for the title noise. Still open: 1.4's `_delay1` makes the sound
-   routine's DMA wait (`$5c58a`) 211 lines long, two thirds of a field: check what the
-   original loop waited and what that costs in the frame.
+2. Done: **audio**, the title noise, and a sound restart's wait (`$5c58a`: 2000 rounds of
+   a CPU loop, 13 ms on the A500, 211 lines in 1.4, after stopping the channel's DMA and
+   setting the period to 124) 8 lines with `CUSTOM1` on a 68020 or better (`_delay8`): the
+   stop needs at most about 4. It ran twice in 100 fields on the title (1.3% of the time),
+   each holding a frame two thirds of a field. A recording from boot through the title on
+   the a1200 sounds as before (the same pieces, the envelope correlated 0.72 with the
+   earlier one, boot timing apart).
 3. Done for flight: caches (above). Still to check with all caches: docking, combat,
    explosions, the extro, saving and loading.
 4. Done: **the 25 Hz tick held when frames are slow**, in flight (above), docked, the
