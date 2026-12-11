@@ -21,7 +21,7 @@
 	installation mode.
 
 	You need 0.5 MB ChipMem and 0.5 MB OtherMem. For Enhanced
-	framerate use a 68020 or later; 64 KB more fast memory makes it
+	framerate use a 68020 or later; 68 KB more fast memory makes it
 	faster.
 	You can quit the game by pressing F10 (key can be changed with
 	Tooltype "QuitKey=").

@@ -250,11 +250,14 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    still object a1200 25 (17), 030 45 (25), 040 27 (25: there its frame takes 1.1-1.3
    fields), its opening at the old pace with halfway frames where they fit. The `RSCAN`
    build found every restore of the tech sheet equal to its picture on the a1200 and 030.
-   **Leftover stars after L** (reported): not reproduced. Every field captured from the
-   launch through 300 fields of flight on the a1200, 030 and 040 (`DCACHE`) shows no
-   pixel flickering with the buffers; a test build checking that every flight frame
-   starts on an empty buffer found none left over 600 fields of fast flight with turns,
-   the HUD and the weapons headup on the a1200 and 040.
+   **Leftover stars after L** (reported, fixed): the docked view's restore lists (`RLIST`)
+   lay inside the launch's nose copy (`NOSE`, ExpMem `$4000`-`$7778`). The launch builds the
+   nose before it gives the lists up, so its first frames put back from nose bytes taken for
+   list entries and left the docked view's stars in both buffers, flickering while the dock
+   scrolled away; the lists recorded in the launch also wrote into the nose's rows 51-70
+   (green and blue dashes in the platform's girders). `RLIST` now lies after the picture
+   copy (`$10000`, ExpMem 68 KB): the `RSCAN` build finds all 57 restores of the launch's
+   first part equal to the picture after M, M, F, L on the 040 (before: 60 of 60 different).
 7. **Fast RAM**, begun: the renderer's code (above). By the station on a1200-fast with
    `DCACHE` (`tmp/profiles/stnf.pkl.gz`) 89% of the time is then in Fast RAM (the copy and
    the slave), the code left in Chip RAM 11%: moving more code gains little. 30% is waiting

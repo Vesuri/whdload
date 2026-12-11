@@ -138,7 +138,7 @@ On a 68020 or better:
   flushes the caches when the colour changed; the render pass flushes when restoring the
   two words changed them.
 - **The renderer's code runs from Fast RAM** (with `CUSTOM1`, when WHDLoad grants the
-  optional 64 KB of ExpMem, `ws_ExpMem` = `-$10000`; the rest of it holds the scenes' lists
+  optional 68 KB of ExpMem, `ws_ExpMem` = `-$11000`; the rest of it holds the scenes' lists
   and the launch's nose and picture below). `_reloc`, at load time ($ab2 below the
   run addresses), copies `$45f18`-`$47e44` (program offsets `$3e8aa`-`$407d6`: span fill,
   clipper, lines, rotation, projection, object drawing) after the patches, points its calls

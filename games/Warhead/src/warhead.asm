@@ -67,9 +67,9 @@ _base		SLAVE_HEADER			;ws_Security + ws_ID
 _keydebug	dc.b	0			;ws_keydebug = none
 _keyexit	dc.b	$59			;ws_keyexit = F10
 	IFD	VERIFY
-_expmem		dc.l	$110000			;ws_ExpMem: the test build's state copies
+_expmem		dc.l	$111000			;ws_ExpMem: the test build's state copies
 	ELSE
-_expmem		dc.l	-$10000			;ws_ExpMem, optional: the renderer's code
+_expmem		dc.l	-$11000			;ws_ExpMem, optional: the renderer's code
 	ENDC
 		dc.w	_name-_base		;ws_name
 		dc.w	_copy-_base		;ws_copy
@@ -3522,7 +3522,9 @@ _skret		addq.l	#4,a7			;back to the primitive's caller
 ; words and rows (RLIST in ExpMem, per buffer: the count, then offset, words, rows); the
 ; next frame into that buffer gets only those back from the picture ($6e7ae, _rput).
 ; Anything else drawn, or too many, and it gets the whole picture.
-RLIST		= CODEOFF+$6800			;2 x (2 + RMAX*6) bytes, to $7614
+RLIST		= CODEOFF+$10000		;2 x (2 + RMAX*6) bytes, to $10e14 (after PIC:
+						;not in NOSE, which the launch builds
+						;while the docked view's lists are valid)
 RMAX		= 300
 _recall		btst	#0,_rec(pc)		;drawn, not kept: all of it next time
 		beq	.x
@@ -3783,7 +3785,7 @@ _rput		movem.l	d0-d7/a0-a6,-(a7)
 		movem.l	(a7)+,d0-d7/a0-a6
 		rts
 	IFD	RSCAN
-RSCANV		= CODEOFF+$7700			;frames, words different, frames with any
+RSCANV		= CODEOFF+$10e20		;frames, words different, frames with any
 	ENDC
 .all		jsr	$443b2			;neither buffer: no recording
 		bsr	_bwait
