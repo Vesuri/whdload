@@ -84,7 +84,8 @@ icon.
    camera) to this one's, drawn into the free buffer and shown on the two fields after the
    last step's swap; the exact frame follows on the third. The picture is one step behind
    the simulation. Hunks 71-73 are saved and restored around them, the panel's rows kept
-   as the exact frames drew them. They are skipped at cuts and view changes; otherwise each
+   as the exact frames drew them. They are skipped at cuts and view changes and on the two
+   steps after one (the game draws the objects late after a cut); otherwise each
    step draws as many as fit before the exact frame's field (0, 1 or 2), each blended for
    the field it is shown in, with no hold-off. Checked: the demo's state the same
    as the `noblend` build's at 96 frame counters (only real-time bytes differ), and the
@@ -178,6 +179,13 @@ icon.
      none in these scenes; the A500 runs the original loop. The outside strip's text in
      colour 13 for three frames after a cut to the outside view (`$1de`-`$1e0`) is the
      original's (the release on the 030 shows the same): the ReadMe's third bug, below.
+   - Those dumps missed two faults a player's recording showed (11.12.2026): they were of
+     two scenes, after the demo's cuts, and of memory rather than the display. The panel
+     came out garbled after every view change to the cockpit (the dashboard's top changed
+     the blitter's modulos while the panel's redraw still ran; `rs_ckhead`), and after a
+     camera cut in-between frames showed the aircraft between exact frames without it.
+     Since then the check is also display shots (`f18.py shot`) every 40 fields through
+     the demo and every frame across its first cuts, against the release.
 
    What is left before a release: the slave version and ReadMe entry (above), and the
    060 (deferred until now; the 040 works).

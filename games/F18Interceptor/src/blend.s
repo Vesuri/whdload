@@ -43,6 +43,8 @@ SC_KEY		= 0			; 12 bytes, a difference means no blending
 SC_POS		= 12			; $3acea-$3acfe: the outside camera, 6 longs
 SC_ANG		= 36			; $3ab4c, $3ab4e
 SC_SIZE		= 40
+CUT_ANG		= 1800			; a camera angle step above this (22.5 degrees) is a cut
+CUT_HOLD	= 2			; and the steps after a cut without in-between frames
 SNAP_SIZE	= NOBJ*SR_SIZE+SC_SIZE
 
 ; --- set up: resolve the addresses, allocate the buffers (from _patchexe) ---
@@ -217,11 +219,34 @@ bl_run
 	lea	NOBJ*SR_SIZE+SC_KEY(a0),a0
 	lea	NOBJ*SR_SIZE+SC_KEY(a1),a1
 	cmpm.l	(a0)+,(a1)+
-	bne	.none
+	bne	.cut
 	cmpm.l	(a0)+,(a1)+
-	bne	.none
+	bne	.cut
 	cmpm.l	(a0)+,(a1)+
-	bne	.none
+	bne	.cut
+	; a camera cut changes none of the key: the outside camera's angles jump (the demo's
+	; cuts 5045 and 6960 of 28800; its motion at most about 300 a step)
+	moveq	#2-1,d1
+.cang	move.w	SC_ANG-SC_POS(a1),d0
+	sub.w	SC_ANG-SC_POS(a0),d0
+	bpl.b	.cpos
+	neg.w	d0
+.cpos	cmp.w	#28800-CUT_ANG,d0	; the long way round across the wrap
+	bhi.b	.cnext
+	cmp.w	#CUT_ANG,d0
+	bhi	.cut
+.cnext	addq.l	#2,a0
+	addq.l	#2,a1
+	dbf	d1,.cang
+	; the steps just after a cut: the exact frames alone (the game draws the objects a
+	; step or two late after one, and in-between frames there showed them between frames
+	; without them)
+	lea	bl_hold(pc),a0
+	tst.b	(a0)
+	beq.b	.go
+	subq.b	#1,(a0)
+	bra	.none
+.go
 	; the in-between frames: as many as fit before the exact frame's field, each blended
 	; for the field it is shown in (bl_pick); none fitting is no different from a fast step
 	bsr	bl_pick
@@ -269,6 +294,9 @@ bl_run
 	bra	.frame
 .drawn	move.l	a_24038(pc),a0		; the back buffer's plane pointers
 	jsr	(a0)
+	bra.b	.none
+.cut	lea	bl_hold(pc),a0
+	move.b	#CUT_HOLD,(a0)
 .none	SEC_IN	5
 	bsr	panel_exact
 	SEC_OUT	5
@@ -960,6 +988,7 @@ st_stale	dc.b	0,0		; per buffer: missed exact frames (panel_exact)
 ex_last		dc.w	-1		; the buffer of the last exact frame
 bl_valid	dc.b	0		; bl_prev holds the last step's poses
 bl_reload	dc.b	0		; the step's exact frame reloads terrain tiles
+bl_hold		dc.b	0		; steps after a cut still without in-between frames
 	even
 cost_r		dc.l	0		; lines an exact frame that reloaded terrain took
 	even

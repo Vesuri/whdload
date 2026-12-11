@@ -114,7 +114,7 @@ pl_raster
 	PL_PS	$014d0,rs_c1fab6
 	PL_PS	$0150a,rs_c277b2
 	PL_P	$25a2a,rs_ckblit	; the dashboard's top: into the shadow by the CPU
-	PL_PS	$259dc,rs_ckwait	; and no blitter waits for it
+	PL_PS	$259dc,rs_ckhead	; and neither a blitter wait nor its registers
 	PL_PS	$25a24,rs_ckwait
 	PL_END
 
@@ -1222,6 +1222,27 @@ rs_ckwait
 	blo.b	.no
 	move.l	ra_48f20(pc),-(a7)
 .no	rts
+
+; $259dc: $2597e's first jsr WaitBlit, before it sets BLTCON1, the masks and the modulos
+; ($259e2-$25a0a). When the planes are the shadow's, the panel's blits before it may still
+; run, so none of those registers may change: only D5 as they leave it (C and D modulo), and
+; on at $25a0e. Otherwise the wait, and on at $259e2.
+rs_ckhead
+	move.l	d1,-(a7)
+	move.l	d4,d1			; the first plane's C and D
+	sub.l	rs_shadow(pc),d1
+	cmp.l	#SH_BYTES,d1
+	movem.l	(a7)+,d1
+	blo.b	.sh
+	move.l	ra_48f20(pc),-(a7)
+	rts
+.sh	swap	d2
+	sub.w	d2,d5
+	swap	d2
+	subq.w	#1,d5
+	add.w	a5,d5
+	add.l	#$25a0e-$259e2,(a7)
+	rts
 
 ; > A0 a source in Chip RAM, D1.l its bytes; < A0 the same bytes in Fast RAM (rs_ckblit's
 ; sources, the dashboard's image and mask: read once a flight, rs_cinval when it ends),

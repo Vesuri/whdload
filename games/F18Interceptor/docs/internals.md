@@ -87,7 +87,8 @@ below 2 MB: on a stock A1200 the game runs in Chip RAM and the blitter is faster
 | `$014d0` | 0 + `$14d0` | `PL_PS rs_c1fab6` | the fixed ground objects, into the shadow |
 | `$0150a` | 0 + `$150a` | `PL_PS rs_c277b2` | the message text, into the shadow; then the frame's changed longs to the real planes (`rs_flush`) |
 | `$25a2a` | 37 + `$0896` | `PL_P rs_ckblit` | `$2597e`'s blit per plane (only the dashboard's top uses it): into the shadow by the CPU, its image and mask read from copies in Fast RAM (made once a flight) |
-| `$259dc`, `$25a24` | 37 + `$0848`, `$0890` | `PL_PS rs_ckwait` | `$2597e`'s `WaitBlit` before a plane: none when the plane is the shadow's |
+| `$259dc` | 37 + `$0848` | `PL_PS rs_ckhead` | `$2597e`'s first `WaitBlit`, before it sets `BLTCON1`, the masks and the modulos (`$259e2`-`$25a0a`): when the planes are the shadow's, neither the wait nor the registers (the panel's blits before it may still run; changing their modulos garbled the panel's last plane after a view change), only D5 as they leave it, on at `$25a0e` |
+| `$25a24` | 37 + `$0890` | `PL_PS rs_ckwait` | `$2597e`'s `WaitBlit` before each later plane: none when the plane is the shadow's |
 
 ## Speed regulation
 
@@ -237,8 +238,13 @@ exact frame is then shown a step late, so the picture lags the simulation by one
    camera from `$3acea`-`$3acf2` and the viewed object) and its angles (`$3ab4c`, `$3ab4e`);
    and a key (`$3a83d`, `$3a86c`, `$3a85f`, `$3a869`, `$3a996`, `$3a97e`, the camera's
    tile `$3aa04`/`$3aa06`).
-2. No in-between frames at a key change (a cut, a view change, the camera's tile) or
-   pause (`$3a866`). Otherwise as many as the time allows, each for the field it is shown
+2. No in-between frames at a key change (a view change, the camera's tile), a camera cut
+   (an angle of the outside camera moving more than 1800 of 28800 in a step: the demo's
+   cuts move it 5045 and 6960, its camera motion at most about 300; none of the key
+   changes at them) or pause (`$3a866`), nor on the two steps after a key change or cut:
+   the game draws the objects a step or two late after a cut (the original too shows the
+   new view without the aircraft for one or two frames), and in-between frames there drew
+   them between exact frames without them. Otherwise as many as the time allows, each for the field it is shown
    in (`bl_pick`): the next one goes to the first field (1 or 2 after the last step's
    swap) whose `WaitBOVP` comes after its predicted end (its last measured cost, or the
    exact frame's before any) and after the last one shown, as long as the exact frame
