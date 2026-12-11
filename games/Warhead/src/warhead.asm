@@ -338,7 +338,12 @@ _plfast		PL_START
 		PL_PSS	$49df2-$ab2,_chent,2	;the solar system chart (S): only what
 		PL_PS	$4a7b6-$ab2,_planets	;the planets' tables: d7 cleared first
 		PL_PSS	$4a406-$ab2,_chput,10	;its last frame drew into a buffer put
-		PL_PS	$4a542-$ab2,_chswap	;back from its picture, not the whole
+		PL_PS	$4a542-$ab2,_chswap
+		PL_PS	$4a400-$ab2,_chfr	;and a frame between its ticks
+		PL_PSS	$4a46e-$ab2,_chmk,2	;the blinking mark, as the tick decides
+		PL_PSS	$4a4f0-$ab2,_chrot,6	;the dots turned and projected only when
+		PL_PSS	$4a504-$ab2,_chproj,2	;the view or the planets changed
+		PL_PSS	$49e28-$ab2,_chorb,6	;back from its picture, not the whole
 		PL_PSS	$4a550-$ab2,_chsel,2	;picture (again when it writes there)
 		PL_NOP	$4c5dc-$ab2,4		;... its tick: the grid's points not rotated
 		PL_NOP	$4c5f0-$ab2,4		;and projected (only its frames draw them)
@@ -4187,7 +4192,8 @@ _rstop		movem.l	d0/a0,-(a7)
 ; its points, planets, labels and the pointer on it. With ExpMem it puts back only what
 ; its last frame drew into that buffer (_rput); the picture's own text (a planet chosen,
 ; $4a550) makes the next frames copy it all.
-_chent		move.l	a0,-(a7)		;$49df2: the chart's loop begins
+_chent		bsr	_chinv
+		move.l	a0,-(a7)		;$49df2: the chart's loop begins
 		bsr	_rinval
 		move.l	(a7)+,a0
 		move.w	#0,$49f26
@@ -4198,7 +4204,196 @@ _chput		EXPT		;$4a406: the back buffer from the picture
 .all		jsr	$443b2
 		bra	_bwait
 _chswap		bsr	_rstop			;$4a542: the frame drawn
+		move.l	a0,-(a7)
+		lea	_lfc(pc),a0		;(tools/warhead.py lfps)
+		addq.l	#1,(a0)
+		move.l	(a7)+,a0
+		btst	#0,_chmid(pc)
+		bne	.m
 		jmp	$5ad2a
+.m		jmp	$5ad3e			;a frame between ticks: none counted
+
+; The chart's frame ($4a290) is its tick: the buttons held (the zoom, the turn), the move
+; to a chosen planet (16 steps, $1226), the blinking mark ($74b2 bit 1), at the 25 Hz pace
+; ($4a400). Before the tick's frame, when the last frame's time says it is shown before
+; the tick is due, a frame of the same scene ($4a4a8 on, nothing of the tick's): the
+; pointer where the mouse is now, the move half a step on.
+_chfr		EXPT				;$4a400: jsr $5af66
+		beq	.pace
+		movem.l	d0-a6,-(a7)
+		bsr	_tnow
+		move.l	d0,d2
+		sub.l	_chlast(pc),d0
+		cmp.l	#4,d0
+		bhi	.no
+		mulu	#313,d0			;now, in lines from the last tick's field
+		add.w	d1,d0
+		sub.l	_chf0(pc),d2		;the last frame took (lines)
+		mulu	#313,d2
+		add.w	d1,d2
+		sub.w	_chl0(pc),d2
+		tst.w	($1226).w		;still: the frame between leaves out the
+		bne	.est			;turn and projection (_chrot) and took
+		move.w	_chmd(pc),d1		;what it took last time, or about half
+		bne	.est1			;the tick's frame
+		lsr.w	#1,d2
+		bra	.est
+.est1		move.w	d1,d2
+.est		cmp.w	#313,d0
+		bhs	.st
+		move.w	#313,d0
+.st		add.w	d2,d0
+		cmp.w	#2*313-8,d0
+		bhi	.no
+		bsr	_vwait
+		bsr	_tnow
+		lea	_chm0(pc),a0
+		move.l	d0,(a0)+
+		move.w	d1,(a0)
+		bsr	_chput
+		move.w	($1226).w,d0		;the move: steps left k, drawn last at k
+		beq	.still
+		add.w	d0,d0			;h = 2k - 1 half steps, g = 32 - h
+		subq.w	#1,d0
+		moveq	#32,d1
+		sub.w	d0,d1
+		lea	($1228).w,a0		;to, from at +6
+		lea	($1166).w,a1
+		moveq	#2,d4
+.ax		move.w	(6,a0),d3
+		muls	d1,d3
+		move.w	(a0)+,d2
+		muls	d0,d2
+		add.l	d2,d3
+		asr.l	#5,d3
+		neg.w	d3
+		move.w	d3,(a1)+
+		dbf	d4,.ax
+		bra	.draw
+.still		move.b	_chmkv(pc),d0		;the mark, as the tick's frame drew it
+		beq	.nm
+		lea	$31d0e,a0
+		move.w	#160,d0
+		move.w	#100,d1
+		jsr	$44560
+.nm		move.w	($122e).w,d0
+		neg.w	d0
+		move.w	d0,($1166).w
+		move.w	($1230).w,d0
+		neg.w	d0
+		move.w	d0,($1168).w
+		move.w	($1232).w,d0
+		neg.w	d0
+		move.w	d0,($116a).w
+.draw		lea	_chmid(pc),a0
+		st	(a0)
+		jsr	$4a4a8
+		lea	_chmid(pc),a0
+		sf	(a0)
+		tst.w	($1226).w
+		bne	.no
+		bsr	_tnow			;its time, for the next one
+		sub.l	_chm0(pc),d0
+		mulu	#313,d0
+		add.w	d1,d0
+		sub.w	_chm0+4(pc),d0
+		lea	_chmd(pc),a0
+		move.w	d0,(a0)
+.no		movem.l	(a7)+,d0-a6
+		jsr	$5af66			;two fields after the last tick
+		movem.l	d0-d1/a0,-(a7)
+		lea	_chlast(pc),a0
+		move.l	($101c).w,(a0)
+		bsr	_tnow
+		move.l	d0,(_chf0-_chlast,a0)
+		move.w	d1,(_chl0-_chlast,a0)
+		movem.l	(a7)+,d0-d1/a0
+		rts
+.pace		jmp	$5af66
+_chlast		dc.l	-100			;the last tick's field
+_chf0		dc.l	0			;... its frame's start: field, line
+_chl0		dc.w	0
+_chmid		dc.b	0,0
+
+; $4a4f0: the dots turned ($47172) and, at $4a504, projected ($47204) unless their inputs are
+; those of the last time: the camera ($1166-$1170), the matrix ($1178, 9 words) and the
+; count ($11aa); the planets moved ($49f36 every 4 ticks, _chorb), one chosen (_chsel) or
+; the chart entered (_chent) and they are done again
+_chrot		movem.l	d0-d1/a0-a1,-(a7)
+		lea	($1166).w,a0
+		lea	_chsig(pc),a1
+		moveq	#0,d1			;ne: changed
+		move.b	(_chsv-_chsig,a1),d0
+		bne	.v
+		moveq	#1,d1
+.v		moveq	#6-1,d0
+.c1		cmpm.w	(a0)+,(a1)+
+		beq	.n1
+		moveq	#1,d1
+.n1		dbf	d0,.c1
+		lea	($1178).w,a0
+		moveq	#9-1,d0
+.c2		cmpm.w	(a0)+,(a1)+
+		beq	.n2
+		moveq	#1,d1
+.n2		dbf	d0,.c2
+		move.w	($11aa).w,d0
+		cmp.w	(a1),d0
+		beq	.n3
+		moveq	#1,d1
+.n3		lea	_chskip(pc),a0
+		sf	(a0)
+		tst.w	d1
+		bne	.do
+		st	(a0)
+		movem.l	(a7)+,d0-d1/a0-a1
+		move.l	#21226,($10f2).w
+		rts
+.do		lea	($1166).w,a0		;the inputs kept
+		lea	_chsig(pc),a1
+		moveq	#6-1,d0
+.k1		move.w	(a0)+,(a1)+
+		dbf	d0,.k1
+		lea	($1178).w,a0
+		moveq	#9-1,d0
+.k2		move.w	(a0)+,(a1)+
+		dbf	d0,.k2
+		move.w	($11aa).w,(a1)
+		lea	_chsv(pc),a0
+		st	(a0)
+		movem.l	(a7)+,d0-d1/a0-a1
+		jsr	$47172
+		move.l	#21226,($10f2).w
+		rts
+_chproj		btst	#0,_chskip(pc)		;$4a504
+		bne	.s
+		jsr	$47204
+.s		move.w	($1202).w,d0
+		rts
+_chmk		move.l	($74b2).w,d0		;$4a46e: the tick's mark kept
+		move.l	a0,-(a7)
+		lea	_chmkv(pc),a0
+		btst	#1,d0
+		sne	(a0)
+		move.l	(a7)+,a0
+		btst	#1,d0			;(Z for the beq after)
+		rts
+_chorb		bsr	_chinv			;$49e28
+		jsr	$49f36
+		move.w	#0,$49f26
+		rts
+_chinv		move.l	a0,-(a7)
+		lea	_chsv(pc),a0
+		sf	(a0)
+		move.l	(a7)+,a0
+		rts
+_chsig		ds.w	16
+_chsv		dc.b	0
+_chskip		dc.b	0
+_chmkv		dc.b	0,0
+_chm0		dc.l	0			;a frame between's start: field, line
+		dc.w	0
+_chmd		dc.w	0			;... and its time (lines; 0 not known)
 ; The planets' tables ($4a7b6, program offset $49d04; from the chart's end, $49e3a, and two
 ; more) walk a system's records by their child counts, read with move.b 15(a0),d7 and
 ; tested with tst.w d7: the game leaves d7's upper byte 0 there. Drawn by the CPU (_cbob),
@@ -4209,7 +4404,8 @@ _planets	moveq	#0,d7
 		move.w	#6,($74aa).w
 		rts
 
-_chsel		move.l	a0,-(a7)		;$4a550: text into the picture
+_chsel		bsr	_chinv
+		move.l	a0,-(a7)		;$4a550: text into the picture
 		bsr	_rinval
 		move.l	(a7)+,a0
 		move.l	#$6e7ae,($100c).w
