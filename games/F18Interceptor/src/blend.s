@@ -197,6 +197,43 @@ bl_hook
 	move.l	a_f770(pc),-(a7)	; on to $f770, which returns to $1198
 	rts
 
+; at the swap of an exact frame that reloaded terrain tiles, outside: the view drawn again
+; from the same state, without the reload. The reload ($f770 with $3a910 set) loads the
+; tiles and leaves that frame without its objects, so at each camera jump (a cut, or the
+; demo moving its camera) the original showed the new view without the aircraft for a
+; frame or two. The redraw is an in-between frame at the step's own poses (k = 3) with the
+; panel rows left as the exact frame drew them; then the state is the exact frame's again
+ex_redraw
+	movem.l	d0-d7/a0-a6,-(a7)
+	move.l	a_h71(pc),a5
+	tst.b	$3a83d-H71(a5)		; outside
+	beq	.out
+	tst.b	$3a8ee-H71(a5)		; not with the instruments over it (they draw into the panel)
+	bne	.out
+	move.l	a_h71(pc),a0
+	move.l	bl_save(pc),a1
+	move.l	h71_len(pc),d0
+	bsr	copy
+	move.l	a_h72e(pc),a0
+	move.l	h72e_len(pc),d0
+	bsr	copy
+	move.l	a_h73(pc),a0
+	move.l	h73_len(pc),d0
+	bsr	copy
+	lea	bl_redraw(pc),a0
+	st	(a0)
+	move.l	bl_k(pc),-(a7)
+	lea	bl_k(pc),a0
+	move.l	#TICK_FIELDS,(a0)
+	bsr	bl_frame
+	lea	bl_k(pc),a0
+	move.l	(a7)+,(a0)
+	bsr	bl_restore
+	lea	bl_redraw(pc),a0
+	clr.b	(a0)
+.out	movem.l	(a7)+,d0-d7/a0-a6
+	rts
+
 bl_run
 	move.l	a_h71(pc),a5
 	move.l	bl_cur(pc),a1
@@ -448,6 +485,8 @@ bl_frame
 	move.l	a_h71(pc),a5
 	tst.b	$3a83d-H71(a5)
 	beq.b	.hud
+	move.b	bl_redraw(pc),d0		; ex_redraw: the panel rows stay the exact frame's
+	bne	.notext
 	tst.b	$3a8ee-H71(a5)
 	beq	.text
 .hud	move.w	$3a994-H71(a5),d0	; $12a4: no instruments for a viewed type $30
@@ -492,14 +531,18 @@ bl_frame
 	bsr	rs_swapchk		; the shadow to the planes
 	ENDC
 	move.l	a_h71(pc),a5
+	move.b	bl_redraw(pc),d0
+	bne.b	.nofix
 	SEC_IN	10
 	bsr	panel_fix
 	SEC_OUT	10
-	rts
+.nofix	rts
 
 ; before drawing an in-between frame into the back buffer: keep its own panel rows,
 ; once until its next exact frame (the HUD calls draw into the panel too)
 panel_save
+	move.b	bl_redraw(pc),d0
+	bne.b	.kept
 	move.w	$3a724-H71(a5),d3
 	lea	st_active(pc),a0
 	tst.b	(a0,d3.w)
@@ -1041,6 +1084,7 @@ st_stale	dc.b	0,0		; per buffer: missed exact frames (panel_exact)
 ex_last		dc.w	-1		; the buffer of the last exact frame
 bl_valid	dc.b	0		; bl_prev holds the last step's poses
 bl_reload	dc.b	0		; the step's exact frame reloads terrain tiles
+bl_redraw	dc.b	0		; ex_redraw's frame: no panel work
 bl_hold		dc.b	0		; steps after a cut still without in-between frames
 	even
 cost_r		dc.l	0		; lines an exact frame that reloaded terrain took

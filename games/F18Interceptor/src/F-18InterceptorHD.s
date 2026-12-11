@@ -540,7 +540,11 @@ tick_clock
 	bsr	rs_cinval		; the planes and the dashboard's image may change
 	ENDC
 	bra	speed_regulation
-.flying	bsr	now_rel			; the exact frame's drawing time, from the hook
+.flying	move.b	bl_reload(pc),d0	; outside, a frame that reloaded terrain: drawn again
+	beq.b	.noredraw
+	bsr	ex_redraw
+.noredraw
+	bsr	now_rel			; the exact frame's drawing time, from the hook
 	sub.l	t_hook(pc),d0
 	lea	cost_e(pc),a0
 	tst.b	bl_reload-cost_e(a0)

@@ -14,7 +14,9 @@ pictures a second at frames `$120`, `$1e0`, `$260`: 47.5, 42.5, 46.5 on the a120
 one with a tick every 3 fields where the machine keeps up; the a500-1.5m runs the
 original loop at 10.62 fields a frame. Not tested on a 68060. Demo 3 (the manoeuvres,
 `f18.py menu 3`) checked on the 040 every frame from `$68` for 140 frames and every field
-across its sequence switches: no green text, the aircraft in every field.
+across its sequence switches: no green text, the aircraft in every field. Demo 1 every
+frame from `$10` to `$8f` and every field across the cuts at `$4c`-`$4f`: the aircraft in
+each (the original lacks it at `$4c`, `$4e`, `$4f`).
 
 ## 1. 50 fps at the intended game speed
 

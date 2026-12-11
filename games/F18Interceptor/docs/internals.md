@@ -48,7 +48,7 @@ applied after `pl_fast`; open-work.md step 3):
 
 | PatchSeg offset | Hunk + offset | Patch | What |
 |---|---|---|---|
-| `$08286` | 0 + `$8286` | `PL_PS tick_clock` | while flying, the swap waits for the step's field: a step every 3 fields (`TICK_FIELDS`) on the VBL's count; more than 2 steps late, or a deadline over a step ahead of the count (after menus, pause), restarts the clock at this field. Outside flight `speed_regulation`'s text pacing |
+| `$08286` | 0 + `$8286` | `PL_PS tick_clock` | while flying, after `ex_redraw` when the frame reloaded terrain tiles outside ("The frames between steps", 2.), the swap waits for the step's field: a step every 3 fields (`TICK_FIELDS`) on the VBL's count; more than 2 steps late, or a deadline over a step ahead of the count (after menus, pause), restarts the clock at this field. Outside flight `speed_regulation`'s text pacing |
 | `$092e6` | 0 + `$92e6` | `PL_PS vbl_hook` | counts fields |
 | `$19942` | 20 + `$06ce` | `PL_W rts` | `$197d6`'s `bra` back into its wait: the frame time (`$3abc2`) is measured once, no wait |
 | `$1996c` | 20 + `$06f8` | `PL_PS fps_guard` | `$1994e`'s `move.l #800000,d0` before `divu.w d1,d0`: d1 (ms for 8 frames) at least 13 |
@@ -254,6 +254,15 @@ exact frame is then shown a step late, so the picture lags the simulation by one
    `+$0a`) change: they change a step before the camera's tile (in the key), and the
    in-between frames of that step drew the view without the aircraft (demo 3, the switch
    from AILERON ROLL to BREAK TURN, `$c2`).
+   The original drops the objects from every exact frame that reloads terrain tiles
+   (`$f770` with `$3a910` set: `$1001c` loads them), and a camera jump reloads: in demo 1
+   the aircraft vanished for a frame when the camera only moved (`$4c`) and for two after
+   an angle cut (`$4e`, `$4f`; JOTD's ReadMe's second known bug). So in the outside view
+   (not with the instruments over it, `$3a8ee`) the swap of such a frame (`tick_clock`,
+   `bl_reload`) first draws the view again from the same state without the reload
+   (`ex_redraw`: an in-between frame at the step's own poses, k = 3, with the panel
+   untouched: no `panel_save`/`panel_fix`, no strip text), then restores the state as
+   after an in-between frame. Its time counts in `cost_r`.
    the game draws the objects a step or two late after a cut (the original too shows the
    new view without the aircraft for one or two frames), and in-between frames there drew
    them between exact frames without them. Otherwise as many as the time allows, each for the field it is shown
