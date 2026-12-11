@@ -185,6 +185,12 @@ On a 68020 or better:
   for the blitter and noting the blit in `_drawn` as `_bwg2` does; the rest go to the
   game's four blits. The `BOBCHK` build draws each by the CPU, keeps the result, puts the
   area back, lets the game blit it and compares.
+- **The tactical and long-range views** (`$4c2f6`, `$4c340`: `_tloop`, `_mloop`, one
+  `_vloop`): ticks undrawn when due (the pass to its frame wait, `_wait3t`, `_wait3m`, then
+  its game parts; the long-range `$4c6a8` runs in them, as it counts `$11d2` for the target
+  lock), frames by `_tframe` (`_trframe`, `_mrframe`: the pass's presentation and drawing in
+  a render pass, the picture put back by `_rput`, the swap `$5ad3e`); the long-range camera
+  `$7b60` halfway in a halfway frame.
 - **A render frame** (`_rframe`) is the render
   pass `_rbody` (the frame's presentation and drawing, the variables they write saved and
   restored, sound starts outside interrupts skipped), then `_swap3` without counting a

@@ -317,6 +317,10 @@ _plfast		PL_START
 		PL_PSS	$4911e-$ab2,_gcdraw,10	;back, not the whole picture
 		PL_P	$4aa72-$ab2,_launch	;the launch from the dock
 		PL_PSS	$4aa26-$ab2,_dock,2	;the docked view
+		PL_P	$4c2f6-$ab2,_tloop	;the tactical view's loop: a fixed 25 Hz tick
+		PL_PS	$4c4b2-$ab2,_wait3t	;... its frame wait
+		PL_P	$4c340-$ab2,_mloop	;the long-range view's loop, the same
+		PL_PS	$4c5fa-$ab2,_wait3m
 		PL_END
 
 ; The ship title ($4eb88, program offset $47fcc) and GAME CONTROL ($49108) copy their whole
@@ -679,6 +683,325 @@ _dpres		lea	_dflags(pc),a1
 		jsr	$5ad2a
 		jmp	$5b110
 _dflags		dc.b	0,0
+
+; The tactical view's loop ($4c2f6-$4c322: its pass $4c46e, the keys $484ec: C the next
+; object, T back; $4851e): a pass as the flight's, seen from another object, over the
+; headup's picture ($6e7ae, copied whole by the blitter each frame, $443b2), at the 25 Hz
+; pace and slower when its frames were (20 a second on the a1200). With ExpMem as the flight:
+; ticks undrawn when due (the pass to its frame wait, then its game parts, _sktailt),
+; frames as fast as they draw from the ticks' poses, halfway or the tick's own by the field
+; they are shown in (_tframe), each putting back from the picture only what was drawn into
+; its buffer (_rput, as the docked view), on the game's two screens.
+; The long-range view's loop ($4c340-$4c3b0: its pass $4c54c, the keys: C, T to the
+; tactical view, Z and X the range $74c0) the same way; its camera ($7b60, eased towards
+; the ship's orientation each tick) halfway between the ticks' in a halfway frame.
+_tloop		lea	_scene(pc),a0
+		sf	(a0)
+		move.l	_expmem(pc),d0
+		bne	_vloop
+		jsr	$4c46e
+		jmp	$4c2fa
+_mloop		lea	_scene(pc),a0
+		st	(a0)
+		move.l	_expmem(pc),d0
+		bne	_vloop
+		jsr	$4c54c
+		jmp	$4c344
+_vloop		bsr	_rinval			;the buffers' lists: not this scene's
+		lea	_tnext(pc),a0
+		move.l	($101c).w,(a0)
+		sf	(_pvalid-_tnext,a0)
+		sf	(_tdone-_tnext,a0)
+		sf	(_nskip-_tnext,a0)
+		clr.l	(_lastf-_tnext,a0)
+.pass		lea	_tnext(pc),a0
+		move.l	($101c).w,d1		;the frame for the field after the last
+		move.l	(_lastf-_tnext,a0),d0	;one's, or the next
+		addq.l	#1,d0
+		move.l	d1,d2
+		addq.l	#1,d2
+		cmp.l	d2,d0
+		bge	.f1
+		move.l	d2,d0
+.f1		addq.l	#1,d2			;one frame queued ahead at most
+		cmp.l	d2,d0
+		ble	.f2
+.wf		cmp.l	($101c).w,d1
+		beq	.wf
+		bra	.pass
+.f2		move.l	d1,d2			;far behind (a sequence in between)
+		sub.l	(a0),d2
+		cmp.l	#8,d2
+		ble	.f3
+		move.l	d1,(a0)
+.f3		move.l	d0,d2			;the ticks due before the frame's field
+		subq.l	#1,d2			;first, undrawn
+		cmp.l	(a0),d2
+		blt	.draw
+		cmp.b	#3,(_nskip-_tnext,a0)
+		bhs	.draw			;3 ticks without a frame: a frame first
+		addq.b	#1,(_nskip-_tnext,a0)
+		move.b	(_tdone-_tnext,a0),(_pvalid-_tnext,a0)
+		bsr	_snap			;the poses before the tick
+		st	(_tdone-_tnext,a0)
+		addq.l	#2,(a0)
+		st	(_skipp-_tnext,a0)
+		btst	#0,_scene(pc)
+		bne	.m
+		jsr	$4c46e
+		bra	.t
+.m		lea	$7b60,a0		;the camera before the tick
+		lea	_mprev(pc),a1
+		moveq	#9-1,d0
+.mc		move.w	(a0)+,(a1)+
+		dbf	d0,.mc
+		jsr	$4c54c
+.t		lea	_skipp(pc),a0
+		sf	(a0)
+		sf	(_skip-_skipp,a0)
+		jsr	$484ec			;the loop's keys, once a tick
+		move.w	d0,d1
+		asr.w	#8,d1
+		cmp.b	#67,d1			;C: the next object
+		bne	.k1
+		jsr	$4c40c
+		bra	.pass
+.k1		cmp.b	#84,d0			;T: the other view
+		beq	.back
+		btst	#0,_scene(pc)
+		beq	.k4
+		cmp.b	#90,d0			;Z, X: the range
+		bne	.k2
+		move.w	($74c0).w,d1
+		add.w	#400,d1
+		cmp.w	#16000,d1
+		ble	.k1s
+		move.w	#16000,d1
+		bra	.k1s
+.k2		cmp.b	#88,d0
+		bne	.k4
+		move.w	($74c0).w,d1
+		sub.w	#400,d1
+		cmp.w	#1000,d1
+		bgt	.k1s
+		move.w	#1000,d1
+.k1s		move.w	d1,($74c0).w
+		bra	.pass
+.k4		jsr	$4851e
+		tst.w	($11ae).w
+		beq	.pass
+		bsr	_bwait
+		rts
+.back		bsr	_bwait
+		btst	#0,_scene(pc)
+		bne	.bt
+		jmp	$4c324
+.bt		jmp	$4c2f6
+.draw		move.l	d0,(_lastf-_tnext,a0)
+		sf	(_nskip-_tnext,a0)
+		bsr	_tframe
+		bra	.pass
+
+; the tactical pass's frame wait ($4c4b2): an undrawn tick goes on with its game parts
+_wait3t		btst	#0,_skipp(pc)
+		bne	.skip
+		jmp	$5af66
+.skip		move.l	a0,-(a7)
+		lea	_skip(pc),a0
+		st	(a0)
+		move.l	(a7)+,a0
+		addq.l	#4,a7			;back to _tloop after them
+_sktailt	tst.w	($1206).w		;$4c4ca-$4c54a without the drawing (the
+		beq	.1			;picture, stars, objects, $5939e), the
+		jsr	$4c1b8			;swap counting the tick
+.1		jsr	$58e24
+		jsr	$4c23a
+		jsr	$4c7e6
+		jsr	$4fe80
+		jsr	$5a9d2
+		addq.l	#1,($74b2).w
+		jsr	$5a9b8
+		move.w	($11dc).w,d0		;the object seen from gone: the next
+		asl.w	#2,d0
+		lea	$682a,a0
+		move.l	(a0,d0.w),d0
+		bpl	.x
+		jsr	$5946a
+		jsr	$4c40c
+.x		rts
+
+; the long-range pass's frame wait ($4c5fa): an undrawn tick goes on with its game parts:
+; $4c612-$4c6a6 without the drawing; $4c6a8 (the map's objects) counts the visible ones
+; ($11d2) the target lock reads, so it runs, its drawing skipped
+_wait3m		btst	#0,_skipp(pc)
+		bne	.skip
+		jmp	$5af66
+.skip		move.l	a0,-(a7)
+		lea	_skip(pc),a0
+		st	(a0)
+		move.l	(a7)+,a0
+		addq.l	#4,a7
+		jsr	$4c6a8
+		move.w	($11dc).w,d0
+		asl.w	#2,d0
+		lea	$682a,a0
+		move.l	(a0,d0.w),d0
+		bpl	.1
+		jsr	$5946a
+		jmp	$4c40c
+.1		jsr	$4c23a
+		jsr	$4c7e6
+		jsr	$4fe80
+		jsr	$5a9d2
+		addq.l	#1,($74b2).w
+		jmp	$5a9b8
+
+; a tactical or long-range frame for field d0, as _frame
+_tframe		movem.l	d0-a6,-(a7)
+		lea	_thalf(pc),a0
+		sf	(a0)
+		move.b	_pvalid(pc),d1
+		beq	.exact
+		cmp.l	_tnext(pc),d0
+		bge	.exact
+		st	(a0)
+		bsr	_interp
+		bsr	.fr
+		bsr	_uninterp
+		bra	.out
+.exact		bsr	.fr
+.out		movem.l	(a7)+,d0-a6
+		rts
+.fr		btst	#0,_scene(pc)
+		bne	_mrframe
+		bra	_trframe
+
+_mrframe	tst.w	($74d2).w
+		bne	.none
+		lea	_drawn3(pc),a0
+		addq.l	#1,(a0)
+		bsr	_rbegin
+		lea	$7b60,a5		;the camera, halfway in a halfway frame
+		btst	#0,_thalf(pc)
+		beq	.c
+		lea	_mprev(pc),a0
+		lea	_mavg(pc),a1
+		moveq	#9-1,d1
+.av		move.w	(a0)+,d0
+		ext.l	d0
+		move.w	(a5)+,d2
+		ext.l	d2
+		add.l	d2,d0
+		asr.l	#1,d0
+		move.w	d0,(a1)+
+		dbf	d1,.av
+		lea	_mavg(pc),a5
+.c		moveq	#0,d0			;the presentation, $4c576-$4c5f4
+		move.w	d0,($1166).w
+		move.w	d0,($1168).w
+		move.w	d0,($116a).w
+		move.w	d0,($116c).w
+		move.w	d0,($116e).w
+		move.w	($74c0).w,($1170).w
+		move.l	#$44da,($10fa).w
+		move.l	#$4732,($10fe).w
+		move.l	#$498a,($1102).w
+		move.l	#$4c22,($10e6).w
+		move.l	#$4e7a,($10ea).w
+		move.l	#$50d2,($10ee).w
+		move.w	($11aa).w,($10e4).w
+		move.l	a5,a0
+		lea	$1178,a1
+		jsr	$4ad40
+		jsr	$47172
+		move.l	#$532a,($10f2).w
+		move.l	#$5582,($10f6).w
+		jsr	$47204
+		jsr	$593ca
+		bsr	_vwait
+		bsr	_rput
+		jsr	$4c6a8			;the drawing, $4c612-$4c68a
+		jsr	$590c4
+		jsr	$476c2
+		move.l	a5,a1
+		move.l	($11d8).w,a0
+		lea	$1178,a2
+		jsr	$47268
+		move.w	#1200,($1170).w
+		move.w	#47,($76da).w
+		move.w	#146,($76dc).w
+		move.w	($11dc).w,d0
+		asl.w	#2,d0
+		lea	$682a,a0
+		move.l	(a0,d0.w),d0
+		bpl	.ins
+		bsr	_rstop			;the object gone: the tick goes on
+		bsr	_rend
+		rts
+.ins		move.l	d0,a0
+		move.w	(12,a0),d0
+		jsr	$47758
+		jsr	$47838
+		move.w	#160,($76da).w
+		move.w	#100,($76dc).w
+		jsr	$4c23a
+		jsr	$4c7e6
+		jsr	$5939e
+		jsr	$4fe80
+		bsr	_rstop
+		bsr	_rend
+		jsr	$5ad3e
+		jmp	$5b110
+.none		rts
+
+_scene		dc.b	0			;0 tactical, -1 long-range
+_thalf		dc.b	0			;the frame is halfway
+_mprev		ds.w	9			;the long-range camera before the tick
+_mavg		ds.w	9
+
+_trframe	tst.w	($74d2).w
+		bne	.none
+		lea	_drawn3(pc),a0
+		addq.l	#1,(a0)
+		bsr	_rbegin
+		move.l	($11d8).w,a0		;the presentation, as the pass
+		lea	$1178,a1
+		jsr	$4ad40
+		moveq	#0,d0
+		move.w	d0,($1166).w
+		move.w	d0,($1168).w
+		move.w	d0,($116a).w
+		move.w	d0,($116c).w
+		move.w	d0,($116e).w
+		move.w	d0,($1170).w
+		jsr	$4ad70
+		jsr	$593ca
+		jsr	$47f56
+		jsr	$47ee6
+		bsr	_vwait			;the buffer no longer shown
+		bsr	_rput			;the picture back where drawn; recording
+		tst.w	($1206).w		;the drawing, $4c4ca-$4c522
+		beq	.1
+		jsr	$4c1b8
+.1		move.w	#99-1,d0
+		move.l	#$3a4e,a3
+		move.l	#$3b16,a4
+		jsr	$476d0
+		moveq	#0,d2
+		moveq	#0,d0
+		moveq	#0,d1
+		jsr	$46964
+		jsr	$48142
+		jsr	$58e24
+		jsr	$4c23a
+		jsr	$4c7e6
+		jsr	$5939e
+		jsr	$4fe80
+		bsr	_rstop
+		bsr	_rend
+		jsr	$5ad3e			;the swap, no tick counted
+		jmp	$5b110
+.none		rts
 
 ; The docked view's pass ($4aa26: its frame $4acf6, then the keys $484ec): with ExpMem the
 ; frame's logic ($4acbc) as a tick every 2 fields, each followed by a frame halfway from
@@ -1112,7 +1435,7 @@ _floop		lea	_fok(pc),a0		;no buffer's list known
 		add.l	#FLOGV,a1
 		move.w	(a1),d1
 		addq.w	#1,(a1)
-		and.w	#1023,d1
+		and.w	#511,d1
 		lsl.w	#3,d1
 		lea	(8,a1,d1.w),a1
 		move.w	d0,(a1)+
@@ -1727,7 +2050,7 @@ FSTRIDE		= $400				;per buffer
 FMAX		= (FSTRIDE-2)/6
 FAREA		= 1000				;a quarter of the screen
 FSCANV		= FLIST+3*FSTRIDE		;the FSCAN test build's counts
-FLOGV		= CODEOFF+$5000			;the FLOG test build's frames: count, 1024 x 8
+FLOGV		= CODEOFF+$5000			;the FLOG test build's frames: count, 512 x 8
 
 ; d1 a buffer's address: d1 its index (0-2), mi none of the three
 _bix		movem.l	d0/a0,-(a7)
@@ -2633,7 +2956,7 @@ _sk44560	btst	#0,_skip(pc)		;bob
 		rts
 
 	IFD	BOBCHK
-BOBC		= CODEOFF+$6000			;calls, differing; the area before; the CPU's
+BOBC		= CODEOFF+$7800			;calls, differing; the area before; the CPU's
 _bobsv		movem.l	d2-d3/a1,-(a7)		;a1 the area, d7 rows-1 -> a0
 		move.w	d7,d2
 .r		moveq	#3,d3
@@ -2910,13 +3233,15 @@ _hline2		move.w	(a0,d0.w),d0		;$46bb2-$46bb7
 		add.w	_hdisp(pc),a0
 		rts
 _hdisp		dc.w	0
-_sk46912	btst	#0,_skip(pc)
+_sk46912	btst	#0,_skip(pc)		;a point 2 rows high (the dust)
 		bne	_skret
-		bsr	_recall
 		cmp.w	#198,d1
 		blt	.1
 		move.w	#198,d1
-.1		addq.l	#4,(a7)			;on at $4691c
+.1		btst	#0,_rec(pc)
+		beq	.2
+		bsr	_recpt2
+.2		addq.l	#4,(a7)			;on at $4691c
 		rts
 _sk46964	btst	#0,_skip(pc)
 		bne	_skret
@@ -2938,8 +3263,8 @@ _skret		addq.l	#4,a7			;back to the primitive's caller
 ; words and rows (RLIST in ExpMem, per buffer: the count, then offset, words, rows); the
 ; next frame into that buffer gets only those back from the picture ($6e7ae, _rput).
 ; Anything else drawn, or too many, and it gets the whole picture.
-RLIST		= CODEOFF+$3a00
-RMAX		= 90
+RLIST		= CODEOFF+$6800			;2 x (2 + RMAX*6) bytes, to $7614
+RMAX		= 300
 _recall		btst	#0,_rec(pc)		;drawn, not kept: all of it next time
 		beq	.x
 		move.l	a0,-(a7)
@@ -2984,6 +3309,26 @@ _recpt		movem.l	d0-d4,-(a7)		;d0 x, d1 y
 		moveq	#1,d3
 		moveq	#1,d4
 		bsr	_recadd
+.x		movem.l	(a7)+,d0-d4
+		rts
+
+_recpt2		movem.l	d0-d4,-(a7)		;d0 x, d1 y: rows y and y+1 (off the
+		cmp.w	#319,d0			;screen: not kept)
+		bhi	.all
+		cmp.w	#198,d1
+		bhi	.all
+		lsr.w	#4,d0
+		add.w	d0,d0
+		move.w	d1,d2
+		lsl.w	#5,d1
+		lsl.w	#3,d2
+		add.w	d1,d2
+		add.w	d0,d2
+		moveq	#1,d3
+		moveq	#2,d4
+		bsr	_recadd
+		bra	.x
+.all		bsr	_recall
 .x		movem.l	(a7)+,d0-d4
 		rts
 

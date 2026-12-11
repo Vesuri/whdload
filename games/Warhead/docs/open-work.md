@@ -149,10 +149,18 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    original loop waited and what that costs in the frame.
 3. Done for flight: caches (above). Still to check with all caches: docking, combat,
    explosions, the extro, saving and loading.
-4. Done for flight: **the 25 Hz tick held when frames are slow** (above). The docked view
-   (`$4acf6`) and the tactical scene (`$4c46e`) are their own loops, still one tick per
-   frame at the 25 Hz pace; the docked view holds 25 everywhere, the tactical scene is to be
-   timed.
+4. Done: **the 25 Hz tick held when frames are slow**, in flight (above), docked, the
+   launch and the tactical (`T`) and long-range (`T` again) views. Those two ran a tick a
+   frame at the 25 Hz pace and slower on the stock a1200 (20 ticks a second); now as the
+   flight (`_tloop`, `_mloop`): ticks undrawn when due, frames as fast as they draw, halfway
+   or the tick's own, each putting back from the headup's picture only what it drew
+   (`_rput`; the dust's two-row points now recorded instead of copying the picture
+   whole). Facing the station, `CUSTOM1=1 CACHE`, frames a second at 25.0 ticks: tactical
+   a1200 25.0 (16.8 with the whole copy), a1200-fast 27.8, 030 and 040 50.0; long-range
+   a1200 18.5, 040 37.5. The game state at the same tick equals the slave before in the
+   tactical view; in the long-range view without input tick for tick (an input can land a
+   tick later, read right after the undrawn tick, as in flight). With two screens only
+   (the picture is in the third) a frame of just over a field waits for the next.
 5. **Renderer speed**, under way. Done: polygons with every corner on the screen skip the
    clipper's four passes (`_clip`): by the station at one field per frame (`PACEW` builds,
    `KEYS=w`, the same route to 493 units) the a1200 with `DCACHE` draws 22.6 frames a second
