@@ -924,8 +924,11 @@ _mrframe	tst.w	($74d2).w
 		jsr	$4c6a8			;the drawing, $4c612-$4c68a
 		jsr	$590c4
 		jsr	$476c2
-		move.l	a5,a1
-		move.l	($11d8).w,a0
+		lea	$7b60,a1		;the camera again (the calls above may
+		btst	#0,_thalf(pc)		;change a5)
+		beq	.c2
+		lea	_mavg(pc),a1
+.c2		move.l	($11d8).w,a0
 		lea	$1178,a2
 		jsr	$47268
 		move.w	#1200,($1170).w
