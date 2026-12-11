@@ -9,7 +9,7 @@
                         the VBL's field counter ($3a82c), the frame counter ($3a992) and the
                         words at each PatchSeg offset OFF (hex), LEN words (default 1)
   toframe N             run (in 10-field steps, then frame by frame) until the frame
-                        counter ($3a992) is at least N-1 at the swap call; stays stopped
+                        counter ($3a992) is at least N-1 (hex) at the swap call; stays stopped
                         there
   dump ADDR LEN FILE    raw memory to FILE (repo-relative or absolute)
   snap FILE             the game's state hunks (2, 71, 72; SNAP_HUNKS) to FILE, end to end
@@ -223,7 +223,7 @@ def read_word(g, off):
 
 
 def cmd_toframe(server, g, rest):
-    n = int(rest.split()[0], 0)
+    n = int(rest.split()[0], 16)                          # hex, with or without 0x
     g.stop()
     last, still = None, 0
     for _ in range(3000):
@@ -372,7 +372,8 @@ def cmd_blenddiff(server, g, rest):
 
 def cmd_shown(server, g, rest):
     """shown FIELDS: of FIELDS fields, those that showed a new picture (the enhanced build's
-    VBL counters, found through hunk 62's last bytes)"""
+    VBL counters, found through hunk 62's last bytes), and the ticks (frame counter steps)
+    against one per 3 fields"""
     n = int(rest.split()[0])
     was = g.running
     g.stop()
@@ -380,6 +381,7 @@ def cmd_shown(server, g, rest):
     f0, s0, _, tag = peek(g, a, 4)
     if tag != 0x5348574e:
         return 'no counters (an enhanced build?)\n'
+    k0 = read_word(g, 0x3a992)
     costs, bcosts = [], []                                # shown + 48 cost_b, + 52 cost_e
     for _ in range(max(1, n // 10)):
         g.cmd('monitor fields 10', timeout=600)
@@ -388,13 +390,15 @@ def cmd_shown(server, g, rest):
         if cb:
             bcosts.append(cb)
     f1, s1 = peek(g, a, 2)
+    k1 = read_word(g, 0x3a992)
     if was:
         g.cont()
     costs.sort()
     bcosts.sort()
     b = f', in-between {bcosts[len(bcosts) // 2]} median' if bcosts else ''
     return (f'{s1 - s0} of {f1 - f0} fields showed a new picture ({50 * (s1 - s0) / (f1 - f0):.1f} fps PAL);'
-            f' exact frame drawing {costs[len(costs) // 2]} lines median, {costs[-1]} max{b}\n')
+            f' exact frame drawing {costs[len(costs) // 2]} lines median, {costs[-1]} max{b};'
+            f' {k1 - k0} ticks, {(k1 - k0) * 3 / (f1 - f0):.4f} of one per 3 fields\n')
 
 
 def cmd_sect(server, g, rest):
