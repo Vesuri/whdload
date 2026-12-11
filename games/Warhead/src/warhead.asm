@@ -2054,7 +2054,7 @@ _rclr		movem.l	d0/a0,-(a7)
 FLIST		= CODEOFF+$4000			;in the launch's NOSE (built again at each launch)
 FSTRIDE		= $400				;per buffer
 FMAX		= (FSTRIDE-2)/6
-FAREA		= 1000				;a quarter of the screen
+FAREA		= 2000				;half the screen
 FSCANV		= FLIST+3*FSTRIDE		;the FSCAN test build's counts
 FLOGV		= CODEOFF+$5000			;the FLOG test build's frames: count, 512 x 8
 
@@ -2165,6 +2165,16 @@ _frecend	movem.l	d0-d2/a0-a1,-(a7)	;the frame drawn: its list kept if short
 		tst.b	(a0)
 		beq	.x
 		sf	(a0)
+	IFD	FREASON
+; test build: FSCANV+16: frames, frames given up (_rfull), frames over FAREA, last area
+		move.l	_expmem(pc),a1
+		add.l	#FSCANV+16,a1
+		addq.l	#1,(a1)
+		tst.b	(_rfull-_rec,a0)
+		beq	.fr1
+		addq.l	#1,(4,a1)
+.fr1
+	ENDC
 		tst.b	(_rfull-_rec,a0)
 		bne	.x
 		move.l	_rlist(pc),a1
@@ -2177,6 +2187,15 @@ _frecend	movem.l	d0-d2/a0-a1,-(a7)	;the frame drawn: its list kept if short
 		add.l	d2,d1
 		addq.l	#6,a1
 		dbf	d0,.a
+	IFD	FREASON
+		move.l	_expmem(pc),a0
+		add.l	#FSCANV+16,a0
+		move.l	d1,(12,a0)
+		cmp.l	#FAREA,d1
+		bls	.fr2
+		addq.l	#1,(8,a0)
+.fr2
+	ENDC
 		cmp.l	#FAREA,d1
 		bhi	.x
 .ok		move.w	_frecb(pc),d0
