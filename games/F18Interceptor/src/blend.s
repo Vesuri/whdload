@@ -149,6 +149,15 @@ seg_off
 .out	movem.l	(a7)+,d1/a0
 	rts
 
+; a call of a routine that draws into the view: into the shadow (raster.s rs_ins)
+VIEWCALL	MACRO
+	IFND	NORASTER
+	bsr	rs_ins
+	ELSE
+	jsr	(a0)
+	ENDC
+	ENDM
+
 ; measurement build (SECT): lines per section, summed, and the times entered
 ; (f18.py sect); all registers and the flags kept
 SEC_IN	MACRO
@@ -382,7 +391,7 @@ bl_frame
 	jsr	(a0)
 .noobj	; the outside view's speed and altitude text ($13f8), or the cockpit's HUD
 	IFND	NORASTER
-	bsr	rs_shend		; the 3D view drawn (raster.s)
+	bsr	rs_shpause		; the 3D view drawn (raster.s)
 	ENDC
 	move.l	a_h71(pc),a5
 	tst.b	$3a83d-H71(a5)
@@ -402,8 +411,12 @@ bl_frame
 	moveq	#HUD_CALLS-1,d2
 .hudl	move.l	(a2)+,a0
 	movem.l	d2/a2,-(a7)
-	jsr	(a0)
-	movem.l	(a7)+,d2/a2
+	cmp.w	#HUD_CALLS-1,d2
+	beq.b	.hudr			; $25238: the panel's
+	VIEWCALL
+	bra.b	.hudn
+.hudr	jsr	(a0)
+.hudn	movem.l	(a7)+,d2/a2
 	dbf	d2,.hudl
 	bra	.notext
 .text
@@ -420,9 +433,12 @@ bl_frame
 	move.l	a_26db2(pc),a0
 	jsr	(a0)
 .notext	move.l	a_1fc58(pc),a0
-	jsr	(a0)
+	VIEWCALL
 	move.l	a_1fab6(pc),a0
-	jsr	(a0)
+	VIEWCALL
+	IFND	NORASTER
+	bsr	rs_swapchk		; the shadow to the planes
+	ENDC
 	move.l	a_h71(pc),a5
 	SEC_IN	10
 	bsr	panel_fix

@@ -14,8 +14,8 @@ ROW		= 40			; bytes a row, the planes and the mask
 MASK_BYTES	= ROW*200
 TL_BYTES	= 1025*4		; a thin line's words: offset, pixels
 PLANE		= ROW*200		; a display plane, the planes one after another
-SH_BYTES	= 4*PLANE		; the 3D view's shadow planes
-RS_BYTES	= MASK_BYTES+512*2+TL_BYTES+SH_BYTES+16
+SH_BYTES	= 4*PLANE		; the 3D view's shadow planes, and each buffer's mirror
+RS_BYTES	= MASK_BYTES+512*2+TL_BYTES+3*SH_BYTES+16
 
 ; --- set up (from _patchexe, after bl_init) ---
 rs_init
@@ -56,7 +56,10 @@ rs_init
 	add.l	#TL_BYTES,d0
 	lea	rs_shadow(pc),a0
 	move.l	d0,(a0)
-	sub.l	#TL_BYTES+512*2,d0
+	add.l	#SH_BYTES,d0
+	lea	rs_mirror(pc),a0
+	move.l	d0,(a0)
+	sub.l	#SH_BYTES+TL_BYTES+512*2,d0
 	; the inclusive fill a byte at a time, bit 0 first: [carry*256+byte] = carry' << 8 | byte'
 	move.l	d0,a0
 	moveq	#0,d2			; carry in, byte
@@ -99,7 +102,13 @@ pl_raster
 	PL_P	$2486c,rs_back		; the background's four blits
 	PL_P	$2462e,rs_tline		; $2455e's line blit per plane
 	PL_P	$23db0,rs_disc		; a disc's rows: four one-row blits each
-	PL_PSS	$01274,rs_shend_1274,2	; the 3D view drawn: the shadow to the planes
+	PL_PSS	$01274,rs_shend_1274,2	; the 3D view drawn: the real planes back for the panel
+	PL_PS	$012d2,rs_c2548a	; what draws into the view after: into the shadow
+	PL_PS	$012de,rs_c27d78
+	PL_PS	$01440,rs_c1fc58
+	PL_PS	$014d0,rs_c1fab6
+	PL_PS	$0150a,rs_c277b2
+	PL_P	$25a2a,rs_ckblit	; the dashboard's top: into the shadow by the CPU
 	PL_END
 
 ; at $8a2, the mask's pointer stored: ours instead of the game's Chip block
@@ -1079,19 +1088,136 @@ rs_shbegin
 
 ; at $1274: move.w #$c0,$3ab8c (the stage marker) replaced
 rs_shend_1274
-	bsr.b	rs_shend
+	bsr.b	rs_shpause
 	move.l	a0,-(a7)
 	move.l	ra_ab8c(pc),a0
 	move.w	#$c0,(a0)
 	move.l	(a7)+,a0
 	rts
 
-rs_shend
-	movem.l	d0-d7/a0-a3,-(a7)
+; the object passes done: the real planes back for the panel's instruments (their blits),
+; the shadow kept for what still draws into the view (rs_ins), until rs_flush
+rs_shpause
+	move.l	a0,-(a7)
+	lea	rs_shon(pc),a0
+	tst.b	(a0)
+	beq.b	.out
+	move.l	ra_76e(pc),a0
+	move.l	rs_shreal(pc),(a0)
+.out	move.l	(a7)+,a0
+	rts
+
+; > A0 a routine that draws into the view, called with the shadow's planes while the frame
+; is in the shadow (the HUD, the dashboard's top, the ground objects, the message text)
+rs_ins
+	move.l	a1,-(a7)
+	lea	rs_shon(pc),a1
+	tst.b	(a1)
+	bne.b	.sh
+	move.l	(a7)+,a1
+	jmp	(a0)
+.sh	move.l	ra_76e(pc),a1
+	pea	rs_shlist(pc)
+	move.l	(a7)+,(a1)
+	move.l	(a7)+,a1
+	jsr	(a0)
+	move.l	a1,-(a7)
+	move.l	ra_76e(pc),a1
+	move.l	rs_shreal(pc),(a1)
+	move.l	(a7)+,a1
+	rts
+
+; the frame's calls of those ($1124's jsr abs.l)
+rs_c2548a
+	move.l	ra_2548a(pc),a0
+	bra.b	rs_ins
+rs_c27d78
+	move.l	ra_27d78(pc),a0
+	bra.b	rs_ins
+rs_c1fc58
+	move.l	ra_1fc58(pc),a0
+	bra.b	rs_ins
+rs_c1fab6
+	move.l	ra_1fab6(pc),a0
+	bra.b	rs_ins
+rs_c277b2
+	move.l	ra_277b2(pc),a0
+	bsr.b	rs_ins
+	bra	rs_flush		; the frame's last drawing: the shadow to the planes
+
+; $25a2a: $2597e's blit per plane (only the dashboard's top, $2548a, uses it): D = B | C & ~A,
+; no shift, A and B modulo D5+1-A5, C and D D5. Into the shadow by the CPU
+rs_ckblit
+	move.l	d1,-(a7)
+	move.l	d4,d1
+	sub.l	rs_shadow(pc),d1
+	cmp.l	#SH_BYTES,d1
+	movem.l	(a7)+,d1
+	blo.b	.cpu
+	move.w	d2,64(a0)
+	move.l	d0,80(a0)
+	move.l	d3,76(a0)
+	move.l	d4,72(a0)
+	move.l	d4,84(a0)
+	move.w	d6,88(a0)
+	rts
+.cpu	movem.l	d0-d7/a0-a3,-(a7)
+	move.l	d0,a0			; A
+	move.l	d3,a1			; B
+	move.l	d4,a2			; C, D
+	move.w	d5,d3
+	and.w	#-2,d3
+	move.w	a5,d1
+	sub.w	d1,d5
+	addq.w	#1,d5
+	and.w	#-2,d5			; A, B modulo
+	ext.l	d3
+	ext.l	d5
+	move.w	d6,d7
+	lsr.w	#6,d7
+	subq.w	#1,d7			; rows - 1
+	and.w	#63,d6
+	subq.w	#1,d6			; words - 1
+	bmi.b	.x
+.row	move.w	d6,d4
+.w	move.w	(a0)+,d0
+	not.w	d0
+	and.w	(a2),d0
+	or.w	(a1)+,d0
+	move.w	d0,(a2)+
+	dbf	d4,.w
+	add.l	d5,a0
+	add.l	d5,a1
+	add.l	d3,a2
+	dbf	d7,.row
+.x	movem.l	(a7)+,d0-d7/a0-a3
+	rts
+
+; at the swap (tick_clock) and an in-between frame's publication: the frame drawn into the
+; shadow goes to its planes, rows 1 to $3aa3c. The mirror of the buffer (what those rows
+; of its planes hold, from the last frame drawn into them) gives the longs that changed,
+; and only those are written; without a valid mirror the rows are copied whole. A frame
+; drawn straight into the planes (no shadow) makes both mirrors invalid.
+; at a publication (tick_clock, bl_frame): a frame not drawn into the shadow (drawn
+; straight into the planes) leaves both mirrors invalid
+rs_swapchk
+	bsr	rs_flush
+	move.l	a0,-(a7)
+	lea	rs_flushed(pc),a0
+	tst.b	(a0)
+	bne.b	.ok
+	clr.w	rs_mvalid-rs_flushed(a0)
+.ok	sf	(a0)
+	move.l	(a7)+,a0
+	rts
+
+rs_flush
+	movem.l	d0-d7/a0-a4,-(a7)
 	lea	rs_shon(pc),a0
 	tst.b	(a0)
 	beq	.out
 	sf	(a0)
+	st	rs_flushed-rs_shon(a0)
 	IFD	SECT
 	machine	mc68020
 	SEC_IN	9
@@ -1101,31 +1227,80 @@ rs_shend
 	move.l	rs_shreal(pc),a1
 	move.l	a1,(a0)			; the real planes back
 	bsr	rs_bwait
-	move.l	ra_aa3c(pc),a0
+	moveq	#0,d6			; the buffer
+	lea	-$48+16(a0),a2		; $3a736
+	cmp.l	a2,a1
+	bne.b	.b0
+	moveq	#1,d6
+.b0	move.l	ra_aa3c(pc),a0
 	move.w	(a0),d7			; rows
-	ble.b	.done
+	ble	.done
+	move.l	12(a1),d5		; the first plane
+	move.l	rs_mirror(pc),a4
+	move.l	d6,d0
+	mulu.w	#SH_BYTES,d0
+	add.l	d0,a4			; the buffer's mirror
+	sub.l	rs_shadow(pc),a4	; mirror - shadow
+	move.l	d5,a3
+	sub.l	rs_shadow(pc),a3	; planes - shadow
+	lea	rs_mvalid(pc),a0
+	lea	rs_mrows(pc),a2
+	add.w	d6,a2
+	add.w	d6,a2
+	lea	rs_mplane(pc),a1
+	move.w	d6,d0
+	lsl.w	#2,d0
+	add.w	d0,a1
+	tst.b	(a0,d6.w)
+	beq.b	.full
+	cmp.w	(a2),d7
+	bne.b	.full
+	cmp.l	(a1),d5
+	beq.b	.diff
+.full	st	(a0,d6.w)
+	move.w	d7,(a2)
+	move.l	d5,(a1)
 	subq.w	#1,d7
 	lea	rs_shlist(pc),a2
 	moveq	#3,d6
-.plane	move.l	(a2)+,a0
-	move.l	(a1)+,a3
+.fp	move.l	(a2)+,a0
 	lea	ROW(a0),a0		; from row 1
-	lea	ROW(a3),a3
+	lea	(a0,a3.l),a1		; the plane
 	move.w	d7,d5
-.row	movem.l	(a0)+,d0-d4
-	movem.l	d0-d4,(a3)
+.fr	movem.l	(a0)+,d0-d4
+	movem.l	d0-d4,(a1)
+	movem.l	d0-d4,-20(a0,a4.l)
 	movem.l	(a0)+,d0-d4
-	movem.l	d0-d4,20(a3)
-	lea	ROW(a3),a3
-	dbf	d5,.row
-	dbf	d6,.plane
+	movem.l	d0-d4,20(a1)
+	movem.l	d0-d4,-20(a0,a4.l)
+	lea	ROW(a1),a1
+	dbf	d5,.fr
+	dbf	d6,.fp
+	bra	.done
+.diff	subq.w	#1,d7
+	lea	rs_shlist(pc),a2
+	moveq	#3,d6
+.dp	move.l	(a2)+,a0
+	lea	ROW(a0),a0
+	lea	(a0,a4.l),a1		; the mirror
+	move.w	d7,d5
+.dr
+	REPT	ROW/4
+	cmpm.l	(a0)+,(a1)+
+	beq.b	*+14
+	move.l	-4(a0),d0
+	move.l	d0,-4(a1)
+	move.l	d0,-4(a0,a3.l)
+	ENDR
+	dbf	d5,.dr
+	dbf	d6,.dp
 .done
 	IFD	SECT
 	machine	mc68020
 	SEC_OUT	9
 	machine	mc68000
 	ENDC
-.out	movem.l	(a7)+,d0-d7/a0-a3
+.out	movem.l	(a7)+,d0-d7/a0-a4
 	rts
 
 ; --- $24f92: the mask's box cleared ($0d0c, A = B = D = the mask) ---
@@ -1241,7 +1416,12 @@ rs_tlbuf	dc.l	0
 rs_shadow	dc.l	0		; the shadow planes
 rs_shreal	dc.l	0		; the real list while the shadow is on
 rs_shlist	dc.l	0,0,0,0		; the shadow's list
-rs_shon		dc.b	0,0		; set: $3a76e is rs_shlist
+rs_shon		dc.b	0,0		; set: the frame is drawn into the shadow (rs_shbegin to rs_flush)
+rs_mirror	dc.l	0		; the buffers' mirrors, SH_BYTES each
+rs_mplane	dc.l	0,0		; a mirror's buffer: its first plane
+rs_mrows	dc.w	0,0		; its rows
+rs_mvalid	dc.b	0,0		; set: the mirror holds its buffer's rows
+rs_flushed	dc.b	0,0		; set: a frame went from the shadow to the planes since the last publication
 rs_mod		dc.w	0		; the fill's modulo, the combines' too
 rs_size		dc.w	0		; the fill's BLTSIZE, the box
 rs_cmod		dc.w	ROW		; BLTCMOD as the polygons' blits last set it
@@ -1268,4 +1448,9 @@ ra_23e2e	dc.l	$23e2e		; its first word's masks by pixels
 ra_23e76	dc.l	$23e76		; its last word's masks by pixels - 1
 ra_23f6a	dc.l	$23f6a		; its end (unlk, rts)
 ra_ab8c		dc.l	$3ab8c		; the frame's stage marker
+ra_2548a	dc.l	$2548a		; the dashboard's top over the view
+ra_27d78	dc.l	$27d78		; the HUD
+ra_1fc58	dc.l	$1fc58
+ra_1fab6	dc.l	$1fab6		; the fixed ground objects
+ra_277b2	dc.l	$277b2		; the message text
 rs_addrs_end

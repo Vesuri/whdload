@@ -95,25 +95,28 @@ icon.
 5. **Raise the rendering ceiling.** In progress, in the `enhanced` build with Fast RAM
    (internals.md, "Rendering and the blitter"): the polygons (edges, fill, combines,
    clear in one pass, the mask in Fast RAM), the background with the ground, the thin
-   lines and the discs by the CPU, the 3D view drawn into shadow planes in Fast RAM and
-   copied to Chip RAM once a frame; the 3D view's pixels the blitter's. Exact frame
+   lines and the discs by the CPU, the view (the 3D view, the HUD, the dashboard's top,
+   the ground objects and the message text) drawn into shadow planes in Fast RAM and only
+   its changed longs written to Chip RAM once a frame; the 3D view's pixels the
+   blitter's. Exact frame
    drawing, lines median (cockpit `$120`, outside `$1e0`, `$260`; `tools/shown.sh`):
 
    | Setup | blitter (`norast`) | CPU |
    |---|---|---|
-   | a1200-030 | 1010, 1001, 539 | 258, 209, 201 |
-   | a1200-040 | 1104, 973, 572 | 466, 337, 346 |
-   | a1200-fast | 1642, 1696, 818 | 1520, 1595, 742 |
+   | a1200-030 | 1010, 1001, 539 | 188, 110, 98 |
+   | a1200-040 | 1104, 973, 572 | 415, 235, 223 |
+   | a1200-fast | 1642, 1696, 818 | 1501, 1597, 706 |
    | a1200 (no Fast RAM) | 2418, 2395 | the blitter kept |
 
-   Pictures a second on the 030 with the in-between frames drawn as they fit: 43.0 in
-   the cockpit, 43.2 and 44.8 outside (an in-between frame 269, 250, 248 lines); the 040
-   19.8, 27.0, 30.2; `a1200-fast` none fit (10.8, 9.0, 16.5). Where the 030's cockpit
-   frame goes (`sect` build, lines): the shadow copy 78, the polygon passes about 87 (24
-   a frame), the background 15; an in-between frame also restores the state (12) and
-   copies the exact frame's panel (18-31, Chip to Chip). The simulation before the hook
-   is 7. Three frames a step need each under a field (313) with room to spare; the
-   in-between frames' maximum is over it.
+   Pictures a second on the 030 with the in-between frames drawn as they fit: 46.5 in
+   the cockpit, 47.0 and 46.0 outside (an in-between frame 221, 166, 155 lines median;
+   the exact frame's maximum 311, 304, 173); the 040 26.8, 37.8, 43.0; `a1200-fast` none
+   fit (11.2, 8.8, 17.0); the A500 (`a500-1.5m`) 10.61 fields a frame, unchanged. Where
+   the 030's cockpit frame goes (`sect` build, lines): the polygon passes about 70 (3.5
+   each, about 20 a frame), the shadow copy 17, the background 16; an in-between frame
+   also restores the state (12) and copies the exact frame's panel (16, Chip to Chip).
+   The simulation before the hook is 7. Three frames a step need each under a field
+   (313); the medians fit, the slowest frames do not.
 
    Tried and measured, no gain: the background and the ground fused into one pass; the
    combines limited to each row's filled words; the polygon pass as a scan of the mask into
@@ -121,17 +124,22 @@ icon.
    polygons are small, about 375 box words over 40 rows, so the per-row list costs more
    than the runs save). The combines in longs stay (a little faster).
 
-   Next, on the 030, by size: the shadow copy (78 lines: copying only what changed needs
-   the HUD, `$1fab6`/`$1fc58` and the message text, drawn after the copy straight into
-   Chip RAM, inside the shadow too); the panel copies (an in-between frame copies the exact
-   frame's panel, 18-31 lines; with two a step also a stash and its restore). Showing the
-   exact frame's panel through the copper instead (a copper list per buffer that switches
-   the plane pointers at the panel's first row) would remove them for the first in-between
-   frame of a step, but the outside view's in-between frames always draw into their panel
-   rows (the speed and altitude strip) and cockpit ones in 2-8 of about 80 (checked: a sum
-   of the panel rows before and after the HUD calls), so those keep the copy. Then the
-   blitter's idle interrupt. The emulated 040 is slower than the 030 here (FS-UAE's 040 is
-   not hardware's timing); the 030's Fast RAM is emulated as Zorro II memory.
+   Also tried: copying only the changed longs while the HUD drew into Chip RAM after the
+   copy needed to know every spot the HUD touched; drawing the HUD into the shadow as well
+   (above) made that unnecessary.
+
+   Next, on the 030, for the slowest frames: the CPU side of the object passes (the
+   largest part of an in-between frame that is not drawing: projection, sorting, the
+   per-object routines), the polygons (about 70 lines a frame), the panel copies (an
+   in-between frame copies the exact frame's panel, 16-31 lines; with two a step also a
+   stash and its restore). Showing the exact frame's panel through the copper instead (a
+   copper list per buffer that switches the plane pointers at the panel's first row)
+   would remove them for the first in-between frame of a step, but the outside view's
+   in-between frames always draw into their panel rows (the speed and altitude strip)
+   and cockpit ones in 2-8 of about 80 (checked: a sum of the panel rows before and
+   after the HUD calls), so those keep the copy. Then the blitter's idle interrupt. The
+   emulated 040 is slower than the 030 here (FS-UAE's 040 is not hardware's timing); the
+   030's Fast RAM is emulated as Zorro II memory.
 6. **Validation.** The demo identical to the original at every tick (enhanced and
    plain, `demo_states.sh`); world time against wall time within 1% on every render schedule; input applied
    once per tick; in-between frames dumped and looked at (camera, objects, horizon, cockpit),

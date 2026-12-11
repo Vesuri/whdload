@@ -75,7 +75,7 @@ FASTMEMSIZE	= $0000
 	ELSE
 CHIPMEMSIZE	= $80000
 	IFD	ENHANCED
-FASTMEMSIZE	= $6c000		; +112 KB: the in-between frames' buffers (blend.s), the mask and the shadow planes (raster.s)
+FASTMEMSIZE	= $7c000		; +176 KB: the in-between frames' buffers (blend.s), the mask, the shadow planes and the buffers' mirrors (raster.s)
 	ELSE
 FASTMEMSIZE	= $50000
 	ENDC
@@ -469,6 +469,9 @@ pl_enhanced
 ; wait for the step's field, then WaitBOVP. More than 2 steps late, or a deadline
 ; ahead of the clock (after menus, pause), restarts the clock at this field.
 tick_clock
+	IFND	NORASTER
+	bsr	rs_swapchk		; a frame not drawn into the shadow: no mirrors
+	ENDC
 	move.l	_ingamevaraddr(pc),a0
 	tst.b	(a0)
 	bne.b	.flying

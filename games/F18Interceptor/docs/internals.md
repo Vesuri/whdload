@@ -47,8 +47,8 @@ applied after `pl_main`; open-work.md step 3):
 
 Then `bl_init` (`src/blend.s`, step 4) resolves the PatchSeg offsets it calls and writes,
 allocates its buffers (38 KB, `MEMF_PUBLIC`: hunks 71 and 73 and hunk 72 from `$43300`
-saved, the panel stashes, two pose snapshots; the build asks 112 KB more fast memory,
-`FASTMEMSIZE` `$6c000`, with `raster.s`'s 45 KB) and, if that worked, applies `pl_blend`:
+saved, the panel stashes, two pose snapshots; the build asks 176 KB more fast memory,
+`FASTMEMSIZE` `$7c000`, with `raster.s`'s 109 KB) and, if that worked, applies `pl_blend`:
 
 | PatchSeg offset | Hunk + offset | Patch | What |
 |---|---|---|---|
@@ -60,7 +60,8 @@ hunk 62's last 32 bytes (`$32a38` + 424; the hunk is not used) hold pointers the
 (`shown`'s counters; with `BLDIFF` where a blend frame starts and ends).
 
 Then `rs_init` (`src/raster.s`, step 5) resolves its offsets, allocates the mask plane, the
-fill table, a line buffer and the 3D view's shadow planes (45 KB, `MEMF_PUBLIC`) and, if
+fill table, a line buffer, the 3D view's shadow planes and a mirror of each buffer's
+view rows (109 KB, `MEMF_PUBLIC`) and, if
 that memory is Fast RAM (not
 below 2 MB: on a stock A1200 the game runs in Chip RAM and the blitter is faster), applies
 `pl_raster` ("Rendering and the blitter"):
@@ -78,7 +79,13 @@ below 2 MB: on a stock A1200 the game runs in Chip RAM and the blitter is faster
 | `$2486c` | 36 + `$08fc` | `PL_P rs_back` | the background by the CPU, then the ground in one pass |
 | `$2462e` | 36 + `$06be` | `PL_P rs_tline` | a thin line ($2455e): walked once, set or cleared per plane |
 | `$23db0` | 35 + `$0654` | `PL_P rs_disc` | a disc's rows (`$23cb2`): its four one-row blits per row by the CPU |
-| `$01274` | 0 + `$1274` | `PL_PSS rs_shend_1274` | the object passes done: the shadow planes to the real ones (and the stage marker `$3ab8c` = `$c0`) |
+| `$01274` | 0 + `$1274` | `PL_PSS rs_shend_1274` | the object passes done: the real planes back for the panel's instruments, the shadow kept (and the stage marker `$3ab8c` = `$c0`) |
+| `$012d2` | 0 + `$12d2` | `PL_PS rs_c2548a` | the dashboard's top over the view, into the shadow |
+| `$012de` | 0 + `$12de` | `PL_PS rs_c27d78` | the HUD, into the shadow |
+| `$01440` | 0 + `$1440` | `PL_PS rs_c1fc58` | `$1fc58`, into the shadow |
+| `$014d0` | 0 + `$14d0` | `PL_PS rs_c1fab6` | the fixed ground objects, into the shadow |
+| `$0150a` | 0 + `$150a` | `PL_PS rs_c277b2` | the message text, into the shadow; then the frame's changed longs to the real planes (`rs_flush`) |
+| `$25a2a` | 37 + `$0896` | `PL_P rs_ckblit` | `$2597e`'s blit per plane (only the dashboard's top uses it): into the shadow by the CPU |
 
 ## Speed regulation
 
@@ -337,16 +344,32 @@ pictures identical, `piccmp.py`; the state the blitter build's):
   table, then per row one blit per plane (`BLTCON0` `$3fa` or `$30a` by the colour
   `$3aa0c`'s bit, A the constant `$ffff` under the first and last word masks from the
   game's tables at `$23e2e`/`$23e76`). `rs_disc` writes the same words.
-- The 3D view in Fast RAM: from the background (`rs_back`, at the start of `$22e38`'s
-  drawing) to the end of the object passes (`$1274`; `bl_frame` at the same point) the
-  drawing list `$3a76e` points at shadow planes in Fast RAM laid out as the real ones
-  (each plane's offset from the first kept: the disc code steps 8000 bytes a plane), then
-  rows 1 to `$3aa3c` (those the background clears) go to the real planes in one copy and
-  `$3a76e` is put back. Everything drawn in between takes its planes from `$3a76e` and is
-  the CPU's: the only blits left in the code are the panel's instruments (`$25238`,
-  `$2548a`, hunk 37) and the debug overlay (`$24b1a`), all after `$1274`. On the 030 this
-  takes the clear and the polygons' read-modify-writes off the Chip bus for one 23 KB
-  copy (cockpit exact frame 318 to 253 lines); on the 68020 it is even.
+- The view in Fast RAM: from the background (`rs_back`, at the start of `$22e38`'s
+  drawing) to the end of the frame the view's rows are drawn into shadow planes in Fast
+  RAM laid out as the real ones (each plane's offset from the first kept: the disc code
+  steps 8000 bytes a plane). The drawing list `$3a76e` points at them from the
+  background to the end of the object passes (`$1274`), and again around each later
+  routine that draws into the view: the dashboard's top (`$2548a`; its one blit, D = B |
+  C & ~A, by the CPU), the HUD (`$27d78`), `$1fc58`, the fixed ground objects (`$1fab6`)
+  and the message text (`$277b2`); `bl_frame` the same. The panel's instruments (blits)
+  and the outside view's speed and altitude text draw into the real planes in between.
+  Everything that draws into the shadow is the CPU's: the only blits left are the panel's
+  instruments (`$25238` and the rest of hunk 37's tree, all into the panel's rows) and
+  the debug overlay (`$24b1a`).
+- At the end of the frame (`$150a` after the message text; `bl_frame` before it
+  publishes) rows 1 to `$3aa3c` go to the real planes. Each buffer has a mirror in Fast
+  RAM of what those rows of its planes hold (the frame last copied there), so only the
+  longs that differ from it are written, and the mirror with them. Of about 6900 longs a
+  frame 6% differ in the cockpit, 13-18% outside; comparing two Fast RAM copies costs
+  about 12 lines on the 030. A frame published without going through the shadow (no
+  `rs_flush` before `tick_clock` or `bl_frame`'s publication), a change of `$3aa3c` or of
+  the buffer's planes, and leaving flight make the mirrors invalid; the next frame into
+  that buffer is copied whole. The check was a comparison, at each frame's start, of the
+  front buffer's view rows with the shadow: after the change only the frames around a
+  view change differ, and the HUD, the dashboard's top and the ground objects no longer
+  do (before, they were drawn into Chip RAM after the copy). On the 030 the copy went
+  from 78 to 17 lines and the HUD's drawing off the Chip bus: cockpit exact frame 258 to
+  188 lines, outside 209/201 to 110/98.
 
 The panel's instruments still use the blitter; the CPU waits for it before it writes a
 plane.
