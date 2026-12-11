@@ -3195,22 +3195,26 @@ _cbob		movem.l	d0-d7/a0-a6,-(a7)
 		rts
 _sk5ba8e	btst	#0,_skip(pc)		;character
 		bne	_skret
-		bsr	_recall
+		btst	#0,_rec(pc)
+		beq	.1
+		bsr	_recch
+.1
 		lea	-60(a7),a7		;movem.l d0-a6,-(sp) under the return
 		move.l	60(a7),(a7)
 		movem.l	d0-a6,4(a7)
 		move.w	($1050).w,d7
 		rts
-_sk5ba56	btst	#0,_skip(pc)		;string
+_sk5ba56	btst	#0,_skip(pc)		;string (its characters recorded each)
 		bne	_skret
-		bsr	_recall
 		move.w	($1052).w,d0
 		add.w	d0,d0
 		rts
-_sk46b50	btst	#0,_skip(pc)
+_sk46b50	btst	#0,_skip(pc)		;a horizontal line on row d2
 		bne	_skret
-		bsr	_recall
-		add.w	d7,d7
+		btst	#0,_rec(pc)
+		beq	.1
+		bsr	_rechl
+.1		add.w	d7,d7
 		lea	$44222,a0
 		rts
 ; The HUD line ($46b78) picks its case (d7) by writing the branch displacement at $46bbc
@@ -3219,8 +3223,10 @@ _sk46b50	btst	#0,_skip(pc)
 ; at $46bba: from its own return address, so the same in any copy of the code.
 _hline		btst	#0,_skip(pc)		;an undrawn tick (Enhanced framerate)
 		bne	_skret
-		bsr	_recall
-		add.w	d7,d7
+		btst	#0,_rec(pc)		;a vertical line: x d0, rows d1 to d2
+		beq	.1
+		bsr	_recvl
+.1		add.w	d7,d7
 		lea	$46d3e,a0
 		move.l	a1,-(a7)
 		lea	_hdisp(pc),a1
@@ -3313,6 +3319,72 @@ _recpt		movem.l	d0-d4,-(a7)		;d0 x, d1 y
 .x		movem.l	(a7)+,d0-d4
 		rts
 
+_recch		movem.l	d0-d4,-(a7)		;a character at $104e, $1050: 6 rows, its
+		move.w	($1050).w,d1		;word and the next when it reaches it (the
+		bmi	.x			;game draws none outside 0-190, 0-312)
+		cmp.w	#190,d1
+		bgt	.x
+		move.w	($104e).w,d0
+		bmi	.x
+		cmp.w	#312,d0
+		bgt	.x
+		moveq	#1,d3
+		moveq	#15,d2
+		and.w	d0,d2
+		cmp.w	#10,d2
+		blt	.1
+		moveq	#2,d3
+.1		lsr.w	#4,d0
+		add.w	d0,d0
+		move.w	d1,d2
+		lsl.w	#5,d1
+		lsl.w	#3,d2
+		add.w	d1,d2
+		add.w	d0,d2
+		moveq	#6,d4
+		bsr	_recadd
+.x		movem.l	(a7)+,d0-d4
+		rts
+_rechl		movem.l	d0-d4,-(a7)		;row d2: all of it
+		cmp.w	#199,d2
+		bhi	.all
+		move.w	d2,d0
+		lsl.w	#5,d2
+		lsl.w	#3,d0
+		add.w	d0,d2
+		moveq	#20,d3
+		moveq	#1,d4
+		bsr	_recadd
+		bra	.x
+.all		bsr	_recall
+.x		movem.l	(a7)+,d0-d4
+		rts
+_recvl		movem.l	d0-d4,-(a7)		;x d0, rows d1 to d2: x's word
+		cmp.w	#319,d0
+		bhi	.all
+		cmp.w	d1,d2
+		bge	.1
+		exg	d1,d2
+.1		cmp.w	#199,d1
+		bhi	.all
+		cmp.w	#199,d2
+		bhi	.all
+		move.w	d2,d4
+		sub.w	d1,d4
+		addq.w	#1,d4			;rows
+		lsr.w	#4,d0
+		add.w	d0,d0
+		move.w	d1,d2
+		lsl.w	#5,d1
+		lsl.w	#3,d2
+		add.w	d1,d2
+		add.w	d0,d2
+		moveq	#1,d3
+		bsr	_recadd
+		bra	.x
+.all		bsr	_recall
+.x		movem.l	(a7)+,d0-d4
+		rts
 _recpt2		movem.l	d0-d4,-(a7)		;d0 x, d1 y: rows y and y+1 (off the
 		cmp.w	#319,d0			;screen: not kept)
 		bhi	.all
@@ -3419,9 +3491,31 @@ _rput		movem.l	d0-d7/a0-a6,-(a7)
 		jsr	$443b2			;the whole picture (the blitter)
 		bsr	_bwait
 		move.l	(a7)+,d0
-.done		bsr	_recst
+.done
+	IFD	RSCAN
+		move.l	($100c).w,a1		;test build: the buffer against the
+		lea	$6e7ae,a2		;picture, words different counted
+		move.l	_expmem(pc),a3
+		add.l	#RSCANV,a3
+		addq.l	#1,(a3)
+		move.w	#16000-1,d2
+		moveq	#0,d3
+.sc		cmpm.w	(a1)+,(a2)+
+		beq	.sn
+		addq.l	#1,d3
+.sn		dbf	d2,.sc
+		add.l	d3,(4,a3)
+		tst.l	d3
+		beq	.s0
+		addq.l	#1,(8,a3)
+.s0
+	ENDC
+		bsr	_recst
 		movem.l	(a7)+,d0-d7/a0-a6
 		rts
+	IFD	RSCAN
+RSCANV		= CODEOFF+$7700			;frames, words different, frames with any
+	ENDC
 .all		jsr	$443b2			;neither buffer: no recording
 		bsr	_bwait
 		movem.l	(a7)+,d0-d7/a0-a6

@@ -231,8 +231,14 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    blit); on the stock a1200 25 while the gantry fills the screen, then 50: its frame
    reads and writes 32 KB of Chip RAM by the CPU (the profile: that pass 0.7 of a field).
    Letting the blitter copy the rows above the platform while the CPU draws it could lift
-   the stock a1200. A
-   headup drawn in the docked view (lines, text) copies the whole picture next frame.
+   the stock a1200 (not tried: on AGA the CPU's 32-bit moves need half the blitter's chip
+   slots for a copy, and everything there is in Chip RAM). Characters, horizontal lines
+   (their row) and vertical lines (their word column) are recorded too, so a headup's text
+   and boxes no longer make the next frame copy or clear the whole buffer: the `RSCAN`
+   build (each restored buffer against the picture) found no word different in the docked
+   view with its headups and the tactical views, the `FSCAN` build none left in flight
+   with the weapons headup and HUD. Docked with the headup the a1200 draws 50.0 as before;
+   flight with the weapons headup 27.0 (26.8).
 7. **Fast RAM**, begun: the renderer's code (above). By the station on a1200-fast with
    `DCACHE` (`tmp/profiles/stnf.pkl.gz`) 89% of the time is then in Fast RAM (the copy and
    the slave), the code left in Chip RAM 11%: moving more code gains little. 30% is waiting

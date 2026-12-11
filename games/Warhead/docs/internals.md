@@ -185,6 +185,11 @@ On a 68020 or better:
   for the blitter and noting the blit in `_drawn` as `_bwg2` does; the rest go to the
   game's four blits. The `BOBCHK` build draws each by the CPU, keeps the result, puts the
   area back, lets the game blit it and compares.
+- **What a frame records** for the next one's partial clear or restore: points (also the
+  dust's two-row ones), bobs, polygon and disc boxes, characters (`_recch`), horizontal
+  lines (`_rechl`, the row) and vertical ones (`_recvl`, the word column); a fill, the
+  target box or too many entries give it up (`_recall`). The `RSCAN` build compares each
+  buffer `_rput` restored with the picture.
 - **A sound restart's wait** (`$5c58a`): `_delay8`, 8 lines instead of 1.4's 211.
 - **The tactical and long-range views** (`$4c2f6`, `$4c340`: `_tloop`, `_mloop`, one
   `_vloop`): ticks undrawn when due (the pass to its frame wait, `_wait3t`, `_wait3m`, then
