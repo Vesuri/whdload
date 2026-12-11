@@ -1,3 +1,4 @@
+ Warhead Enhanced 2.0b (11.12.2026)
 
 
 	THIS PACKAGE COMES WITH ABSOLUTELY NO WARRANTY OF ANY KIND, EITHER
@@ -19,9 +20,16 @@
 	To install from a different drive than DF0: select Expert as
 	installation mode.
 
-	You need 0.5 MB ChipMem and 0.5 MB OtherMem.
+	You need 0.5 MB ChipMem and 0.5 MB OtherMem. For Enhanced
+	framerate use a 68020 or later; 64 KB more fast memory makes it
+	faster.
 	You can quit the game by pressing F10 (key can be changed with
 	Tooltype "QuitKey=").
+
+	CUSTOM1=1: Enhanced framerate, set with DCACHE in the installed
+	icon. 0 or unset keeps the original timing. The game keeps its
+	speed at any frame rate, and the 3D view and the title screens are
+	drawn more often. On a 68000 the option is ignored.
 
 	if you have problems with this installation please try first to get
 	a newer version of this install from
@@ -32,6 +40,16 @@
 		http://www.whdload.de/
 
 	Wepl in July 1999.
+
+	Original install: Wepl. Version 2.0b: Vesuri.
+
+	version 2.0b (11.12.2026) done by Vesuri:
+	- Enhanced framerate (CUSTOM1, on in the installed icon) on 68020
+	  and later: smoother flight, docking, launch and title screens
+	- the game no longer speeds up or slows down with the frame rate
+	- faster 3D drawing, using fast memory when available
+	- runs with all caches on fast CPUs
+	- fixed garbled sound on the title screen on 68020 and later
 
 	version 1.4 (13.09.2006) by Wepl:
 	- some more snoop bugs fixed

@@ -86,8 +86,8 @@ _name		dc.b	"Warhead",0
 _copy		dc.b	"1989 Glyn Williams",0
 _info		dc.b	"install done by Wepl",10
 		dc.b	"enhanced by Vesuri",10
-		dc.b	"Version 2.0b (10.12.2026)",0
-		dc.b	"$VER: Warhead.Slave 2.0b (10.12.2026)",0
+		dc.b	"Version 2.0b (11.12.2026)",0
+		dc.b	"$VER: Warhead.Slave 2.0b (11.12.2026)",0
 	EVEN
 
 _tags		dc.l	WHDLTAG_ATTNFLAGS_GET

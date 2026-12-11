@@ -253,5 +253,13 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    (the CPU taking what the blitter has not reached by the frame wait) is closed: with the
    partial clear (step 5) the frame wait is no longer in the profile's top (its hottest
    address 1.7% against 7.3%).
-8. **Release** Warhead Enhanced 2.0b: ReadMe lines, `CUSTOM1=1` and the cache tooltype in
-   the icon, the full matrix once.
+8. **Release** Warhead Enhanced 2.0b: the ReadMe's 2.0b lines and options, `CUSTOM1=1`
+   and `DCACHE` in both shipped icons (`release/release.json`), `make dist` builds
+   `WarheadEnhanced-2.0b-20261211.lha`. The full matrix once
+   (`CUSTOM1=1 DCACHE`, the icon's; frames a second at 25.0 ticks, the route's space and
+   the station close up): a500 and a500-1.5m 25.0 (the original loop); a500+ the same
+   screens step by step with and without the tooltypes (the timed route's launch key
+   missed there with them, twice); a500-020 50.0 and 25.0, a500+-020 50.0 and 25.0, a3000
+   50.0 and 44.4, a1200 50.0 and 21.8, a1200-fast 50.0 and 26.6, a1200-030 50.0 and
+   45.6, a1200-040 50.0 and 42.8, a1200-060 50.0 and 50.0; the game at 24.8-25.0 ticks a
+   second on all. Left to the user: publishing the release.

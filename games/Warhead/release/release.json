@@ -9,6 +9,16 @@
       },
       "add": {},
       "remove": [],
+      "tooltypes": {
+        "Warhead Install/Warhead.inf": [
+          "CUSTOM1=1",
+          "DCACHE"
+        ],
+        "Warhead Install/WarHead.newicon": [
+          "CUSTOM1=1",
+          "DCACHE"
+        ]
+      },
       "source": {
         "dir": "Warhead Install/src",
         "variants": [
