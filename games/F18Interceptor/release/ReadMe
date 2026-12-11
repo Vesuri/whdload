@@ -58,6 +58,7 @@ F/A-18 Interceptor Enhanced 3.0b (11.12.2026)
    green on fast machines
  - with Enhanced framerate the aircraft no longer vanishes for a moment
    when the outside camera changes
+ - with Enhanced framerate the demos run at the flight model's real speed
 
  version 2.0 (11.06.2022) done by JOTD
  - added speed regulation (thanks to paraj for a proper fix)

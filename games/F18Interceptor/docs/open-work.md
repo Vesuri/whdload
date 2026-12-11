@@ -11,7 +11,9 @@ Checked for 3.0b with the icon's tooltypes (`CUSTOM1=1 DCACHE`): the demo's simu
 original's at its 96 frame counters on the 040 (apart from the known differences, step 6);
 pictures a second at frames `$120`, `$1e0`, `$260`: 47.5, 42.5, 46.5 on the a1200-030,
 41.8, 28.0, 40.5 on the a1200-040, 11.8 and 8.2 (`$120`, `$1e0`) on the stock a1200, every
-one with a tick every 3 fields where the machine keeps up; the a500-1.5m runs the
+one with a tick every 3 fields where the machine keeps up (before the 4- and 7-field
+steps of 12.12.2026: demo 1 now 45.0, 48.5, 44.0, 47.0 on the 030 at `$20`, `$120`, `$1e0`,
+`$260`, 7.14 fields a tick; free flight 4.00); the a500-1.5m runs the
 original loop at 10.62 fields a frame. Not tested on a 68060. Demo 3 (the manoeuvres,
 `f18.py menu 3`) checked on the 040 every frame from `$68` for 140 frames and every field
 across its sequence switches: no green text, the aircraft in every field. Demo 1 every
@@ -197,9 +199,11 @@ icon.
 
 ### Decisions (10.12.2026, the tick rate revised after the split)
 
-- **Game speed: a tick every 3 fields**: 16.7 Hz on PAL, 20 Hz on NTSC (first 15 Hz, the
-  game's own cap; changed with the split, below). The world shows one tick (60 ms on PAL)
-  late.
+- **Game speed (revised 12.12.2026): a tick every 4 fields while flying, every 7 in the
+  demos**: 12.5 Hz flying (2.0's speed on fast machines), 7.1 Hz in demos 1 and 3, the
+  flight model's real time (`$3a95e` 3 or 2). Before: every 3 fields everywhere, 16.7 Hz
+  (first 15 Hz, the game's own cap; changed with the split, below). The world shows one
+  tick late.
 - **Interpolation to 50 fps**, not a 1/50 s simulation step.
 - **The exact draw per step: the tick lands on a field.** The original draws each step's
   exact state once, and the next step reads what that draw computed (internals.md, "The

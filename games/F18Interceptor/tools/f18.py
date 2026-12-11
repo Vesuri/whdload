@@ -377,7 +377,7 @@ def cmd_blenddiff(server, g, rest):
 def cmd_shown(server, g, rest):
     """shown FIELDS: of FIELDS fields, those that showed a new picture (the enhanced build's
     VBL counters, found through hunk 62's last bytes), and the ticks (frame counter steps)
-    against one per 3 fields"""
+    with the fields per tick (4 flying, 7 in the demos)"""
     n = int(rest.split()[0])
     was = g.running
     g.stop()
@@ -402,7 +402,7 @@ def cmd_shown(server, g, rest):
     b = f', in-between {bcosts[len(bcosts) // 2]} median' if bcosts else ''
     return (f'{s1 - s0} of {f1 - f0} fields showed a new picture ({50 * (s1 - s0) / (f1 - f0):.1f} fps PAL);'
             f' exact frame drawing {costs[len(costs) // 2]} lines median, {costs[-1]} max{b};'
-            f' {k1 - k0} ticks, {(k1 - k0) * 3 / (f1 - f0):.4f} of one per 3 fields\n')
+            f' {k1 - k0} ticks, {(f1 - f0) / max(1, k1 - k0):.2f} fields a tick\n')
 
 
 def cmd_sect(server, g, rest):

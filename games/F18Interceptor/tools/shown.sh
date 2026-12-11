@@ -4,7 +4,7 @@
 # Pictures shown per field in the demo's scenes: at each frame counter FRAME (hex), of the
 # next 200 fields (FIELDS), those that showed a new picture (f18.py shown: the enhanced build counts
 # copper list changes in the VBL; the in-between frames count, a frame shown twice does
-# not), and the ticks against one per 3 fields. CMD=sect instead prints the sect build's lines per section of the frame (f18.py
+# not), and the ticks with the fields per tick (4 flying, 7 in the demos). CMD=sect instead prints the sect build's lines per section of the frame (f18.py
 # sect). Run `make build BUILD=...` first.
 set -u
 I=$1 S=$2 B=$3 W=$4 X=$5; shift 5

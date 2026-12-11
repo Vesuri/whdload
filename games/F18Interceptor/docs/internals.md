@@ -48,7 +48,7 @@ applied after `pl_fast`; open-work.md step 3):
 
 | PatchSeg offset | Hunk + offset | Patch | What |
 |---|---|---|---|
-| `$08286` | 0 + `$8286` | `PL_PS tick_clock` | while flying, after `ex_redraw` when the frame reloaded terrain tiles outside ("The frames between steps", 2.), the swap waits for the step's field: a step every 3 fields (`TICK_FIELDS`) on the VBL's count; more than 2 steps late, or a deadline over a step ahead of the count (after menus, pause), restarts the clock at this field. Outside flight `speed_regulation`'s text pacing |
+| `$08286` | 0 + `$8286` | `PL_PS tick_clock` | while flying, after `ex_redraw` when the frame reloaded terrain tiles outside ("The frames between steps", 2.), the swap waits for the step's field: a step every `tick_l` fields on the VBL's count (4 flying, 7 in the demos, set here); more than 2 steps late, or a deadline over a step ahead of the count (after menus, pause), restarts the clock at this field. Outside flight `speed_regulation`'s text pacing |
 | `$092e6` | 0 + `$92e6` | `PL_PS vbl_hook` | counts fields |
 | `$19942` | 20 + `$06ce` | `PL_W rts` | `$197d6`'s `bra` back into its wait: the frame time (`$3abc2`) is measured once, no wait |
 | `$1996c` | 20 + `$06f8` | `PL_PS fps_guard` | `$1994e`'s `move.l #800000,d0` before `divu.w d1,d0`: d1 (ms for 8 frames) at least 13 |
@@ -235,10 +235,14 @@ drawn frame instead of once per step.
 
 ### The frames between steps
 
-The `enhanced` build (CUSTOM1 on a 68020 or better) draws the two fields after each step's
-own frame as in-between frames, blended between the last step and this one. The step's
-exact frame is then shown a step late, so the picture lags the simulation by one step
-(139 ms of game time, 60 ms at 16.7 steps a second). Per step, in `bl_hook` at `$1192`:
+The `enhanced` build (CUSTOM1 on a 68020 or better) runs a step every `tick_l` fields:
+4 while flying (12.5 steps a second on PAL, the speed 2.0 runs at on fast machines; 1.7x
+the flight model's real time) and 7 in the demos (`$3a95e` 3, the rolling demo, or 2, the
+manoeuvres': 7.1 a second, the flight model's real time, a step being 0.139 s). `tick_clock`
+sets it at each swap. The fields after each step's own frame are in-between frames,
+blended between the last step and this one. The step's exact frame is then shown a step
+late, so the picture lags the simulation by one step (80 ms flying, 140 ms in the demos).
+Per step, in `bl_hook` at `$1192`:
 
 1. Snapshot the poses: for the 17 records of the object table the type (`+$62`), the tile
    words (`+$06`, `+$0a`), position (`+$14`-`+$1c`), angles (`+$66`-`+$6a`, 28800 a turn)
@@ -249,42 +253,43 @@ exact frame is then shown a step late, so the picture lags the simulation by one
 2. No in-between frames at a key change (a view change, the camera's tile), a camera cut
    (an angle of the outside camera moving more than 1800 of 28800 in a step: the demo's
    cuts move it 5045 and 6960, its camera motion at most about 300; none of the key
-   changes at them) or pause (`$3a866`), nor on the two steps after a key change or cut:
-   also none (without the hold) on a step where the viewed object's tile words (`+$06`,
-   `+$0a`) change: they change a step before the camera's tile (in the key), and the
-   in-between frames of that step drew the view without the aircraft (demo 3, the switch
-   from AILERON ROLL to BREAK TURN, `$c2`).
+   changes at them), pause (`$3a866`), or a step where the viewed object's tile words
+   (`+$06`, `+$0a`) change: they change a step before the camera's tile (in the key), and
+   the in-between frames of that step drew the view without the aircraft (demo 3, the
+   switch from AILERON ROLL to BREAK TURN, `$c2`). `CUT_HOLD` steps after a cut without
+   them: 0 since `ex_redraw` (below); before, the exact frames after a cut lacked the
+   aircraft and in-between frames between them showed it.
    The original drops the objects from every exact frame that reloads terrain tiles
    (`$f770` with `$3a910` set: `$1001c` loads them), and a camera jump reloads: in demo 1
    the aircraft vanished for a frame when the camera only moved (`$4c`) and for two after
    an angle cut (`$4e`, `$4f`; JOTD's ReadMe's second known bug). So in the outside view
    (not with the instruments over it, `$3a8ee`) the swap of such a frame (`tick_clock`,
    `bl_reload`) first draws the view again from the same state without the reload
-   (`ex_redraw`: an in-between frame at the step's own poses, k = 3, with the panel
+   (`ex_redraw`: an in-between frame at the step's own poses, k = `tick_l`, with the panel
    untouched: no `panel_save`/`panel_fix`, no strip text), then restores the state as
    after an in-between frame. Its time counts in `cost_r`.
-   the game draws the objects a step or two late after a cut (the original too shows the
-   new view without the aircraft for one or two frames), and in-between frames there drew
-   them between exact frames without them. Otherwise as many as the time allows, each for the field it is shown
-   in (`bl_pick`): the next one goes to the first field (1 or 2 after the last step's
-   swap) whose `WaitBOVP` comes after its predicted end (its last measured cost, or the
-   exact frame's before any) and after the last one shown, as long as the exact frame
-   still makes field 3. So a step draws 0, 1 or 2 of them by its own timing, with no
-   hold-off between steps. A step whose exact frame will reload terrain tiles (`$3a910`
-   set at the hook, about one step in ten in the demo's cockpit) has in-between frames
-   too: they call `$f770` with `$3a910` cleared (`bl_restore` puts it back), so the
+   Otherwise as many as the time allows, each for the field it is shown in (`bl_pick`):
+   the next one goes to the first field (1 to `tick_l` - 1 after the last step's swap)
+   whose `WaitBOVP` comes after its predicted end (its last measured cost, or the exact
+   frame's before any) and after the last one shown, as long as the exact frame still
+   makes field `tick_l`. So a step draws up to `tick_l` - 1 of them by its own timing,
+   with no hold-off between steps. A step whose exact frame will reload terrain tiles
+   (`$3a910` set at the hook, about one step in ten in the demo's cockpit) has in-between
+   frames too: they call `$f770` with `$3a910` cleared (`bl_restore` puts it back), so the
    reload, which marks every object and loads tiles, stays the exact frame's, and they
    draw with the tiles already loaded. That exact frame costs 20-120 lines more; its
-   prediction is the last such frame's cost (`cost_r`, `cost_e` the others'). Before,
-   these steps drew none: two fields without a new picture each time (`f18.py ftrace`).
+   prediction is the last such frame's cost (`cost_r`, `cost_e` the others').
 3. Save hunk 71, hunk 72 from `$43300` (the instruments' per-buffer lists `$437c8`,
    `$437f0`) and hunk 73 (19 KB, `bl_save`). A blend frame writes only hunks 71-73
    (`blenddiff` over cockpit and outside scenes); hunk 73 holds the object passes' lists
    (`$43a4a`, `$440da`) with per-entry animation counters. The rest of hunk 72 is the
    drawing's own work buffers (`$3d43c`, `$3fe3c`, `$4043c`, `$40a3c`, `$4103c`,
-   `$4163c`): only drawing code reaches them (`globals.py who`), and the demo's state,
-   hunk 72 included, stays the `noblend` build's without restoring them.
-4. For each, shown at field k (1 or 2): write the poses k/3 of the way (objects of the same type and tiles in
+   `$4163c`): only drawing code reaches them (`globals.py who`; `$3d43c` from the tile
+   loader `$1001c` and the terrain drawing in hunks 8-10), so they are not restored. Since
+   the 7-field demo steps, `$3d539`-`$3d5d9`, `$3d622`-`$3d669` and `$41095`-`$4109f` differ
+   from the original's at every compared frame counter; the rest of the state is the
+   original's (statecmp), and the drawn 3D view is identical at all 96 (piccmp).
+4. For each, shown at field k (1 to `tick_l` - 1): write the poses k/`tick_l` of the way (objects of the same type and tiles in
    both snapshots that moved less than 2^20 units; angles the short way round; matrices
    element by element), run the view's matrix code and the camera on them (`$22074` in the
    cockpit, `$22188`, the matrix part of `$22092`, outside; then `$f45e`), and draw:

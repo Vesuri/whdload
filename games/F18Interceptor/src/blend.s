@@ -11,7 +11,7 @@
 ;     from the buffer on screen (the step's exact frame) and stashes its own, put back
 ;     before the exact frame draws there;
 ;   - restores hunks 71 and 72, except what the VBL server and the swap write;
-;   - is shown at the field TICK_FIELDS after the last step's plus k.
+;   - is shown at the field tick_l after the last step's plus k.
 ; So the exact frame of every step draws on the state the original's does, and the
 ; picture lags the simulation by one step. Two frames or none: the exact frames then
 ; alternate buffers as the original's do. They are left out when they would not fit
@@ -44,7 +44,7 @@ SC_POS		= 12			; $3acea-$3acfe: the outside camera, 6 longs
 SC_ANG		= 36			; $3ab4c, $3ab4e
 SC_SIZE		= 40
 CUT_ANG		= 1800			; a camera angle step above this (22.5 degrees) is a cut
-CUT_HOLD	= 2			; and the steps after a cut without in-between frames
+CUT_HOLD	= 0			; and the steps after a cut without in-between frames
 SNAP_SIZE	= NOBJ*SR_SIZE+SC_SIZE
 
 ; --- set up: resolve the addresses, allocate the buffers (from _patchexe) ---
@@ -224,7 +224,7 @@ ex_redraw
 	st	(a0)
 	move.l	bl_k(pc),-(a7)
 	lea	bl_k(pc),a0
-	move.l	#TICK_FIELDS,(a0)
+	move.l	tick_l(pc),(a0)
 	bsr	bl_frame
 	lea	bl_k(pc),a0
 	move.l	(a7)+,(a0)
@@ -362,16 +362,16 @@ bl_run
 
 ; the field (after the last step's) the next in-between frame can be shown in: the first
 ; after its predicted end (its last measured cost, or the exact frame's before any) and
-; after the last one shown, as long as it is before the exact frame's (TICK_FIELDS) and
+; after the last one shown, as long as it is before the exact frame's (tick_l) and
 ; the exact frame still fits by then
-; > D0.l the field 1..TICK_FIELDS-1, 0 none (Z set)
+; > D0.l the field 1..tick_l-1, 0 none (Z set); d1-d2/a0 trashed
 bl_pick
 	IFD	BLFORCE
 	move.w	pub_field(pc),d0	; measurement build: fields 1, 2 always
 	sub.w	tick_last(pc),d0
 	ext.l	d0
 	addq.l	#1,d0
-	cmp.l	#TICK_FIELDS,d0
+	cmp.l	tick_l(pc),d0
 	bhs.b	.no
 	tst.l	d0
 	rts
@@ -391,7 +391,10 @@ bl_pick
 	bra.b	.cx
 .cr	add.l	#128,d1			; none yet
 .ce	add.l	cost_e(pc),d1
-.cx	cmp.l	#TICK_FIELDS*FIELD_LINES+SWAP_LINE,d1
+.cx	move.l	tick_l(pc),d2
+	mulu.w	#FIELD_LINES,d2
+	add.l	#SWAP_LINE,d2
+	cmp.l	d2,d1
 	bgt.b	.no			; the exact frame would miss its field
 	sub.l	#SWAP_LINE-FIELD_LINES+1,d0
 	bpl.b	.pos
@@ -407,7 +410,7 @@ bl_pick
 	cmp.l	d1,d0
 	bge.b	.after
 	move.l	d1,d0
-.after	cmp.l	#TICK_FIELDS,d0
+.after	cmp.l	tick_l(pc),d0
 	bhs.b	.no
 	tst.l	d0
 	rts
@@ -759,7 +762,7 @@ bl_blend
 	move.l	SR_POS(a1,d4.w),d1
 	sub.l	d1,d0
 	muls.l	d7,d0
-	divs.l	#TICK_FIELDS,d0
+	divs.l	tick_l(pc),d0
 	add.l	d1,d0
 	move.l	d0,$14(a0,d4.w)
 	addq.w	#4,d4
@@ -782,7 +785,7 @@ bl_blend
 	ext.l	d1
 	sub.l	d1,d0
 	muls.l	d7,d0
-	divs.l	#TICK_FIELDS,d0
+	divs.l	tick_l(pc),d0
 	add.l	d1,d0
 	move.w	d0,$94(a0,d4.w)
 	addq.w	#2,d4
@@ -799,7 +802,7 @@ bl_blend
 	move.l	SC_POS(a1,d4.w),d1
 	sub.l	d1,d0
 	muls.l	d7,d0
-	divs.l	#TICK_FIELDS,d0
+	divs.l	tick_l(pc),d0
 	add.l	d1,d0
 	move.l	d0,(a3,d4.w)
 	addq.w	#4,d4
@@ -830,7 +833,7 @@ lerp_angle
 	bge.b	.ok
 	add.l	#28800,d0
 .ok	muls.l	d7,d0
-	divs.l	#TICK_FIELDS,d0
+	divs.l	tick_l(pc),d0
 	add.l	d1,d0
 	tst.w	d3
 	bmi.b	.signed
@@ -1061,6 +1064,7 @@ a_a76a	dc.l	$0a76a		; copper lists by buffer
 a_a772	dc.l	$0a772
 bl_addrs_end
 
+tick_l		dc.l	4		; fields a step (tick_clock): 4 flying, 7 in the demos
 shown		dc.l	0,0,0,'SHWN'	; fields, fields with a new picture, last list
 h71_len		dc.l	0
 h72_len		dc.l	0
