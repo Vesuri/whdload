@@ -243,6 +243,18 @@ Each step ends with the routine matrix (a500, a1200, a1200-030, a1200-040) and a
    view with its headups and the tactical views, the `FSCAN` build none left in flight
    with the weapons headup and HUD. Docked with the headup the a1200 draws 50.0 as before;
    flight with the weapons headup 27.0 (26.8).
+   **The other screens** (frames a second, `CUSTOM1=1 DCACHE`): the tank screen (T twice)
+   a1200 25.0 (21.0), 040 50.0 (37.5), its target drawn in the bottom-left circle again;
+   the solar system chart (S) a1200 25 (22); the HUD (H) facing the station a1200 24.5
+   (23.0), turning 35.7 (32.0); the catalog (D) 50 (25); the tech sheet's
+   still object a1200 25 (17), 030 45 (25), 040 27 (25: there its frame takes 1.1-1.3
+   fields), its opening at the old pace with halfway frames where they fit. The `RSCAN`
+   build found every restore of the tech sheet equal to its picture on the a1200 and 030.
+   **Leftover stars after L** (reported): not reproduced. Every field captured from the
+   launch through 300 fields of flight on the a1200, 030 and 040 (`DCACHE`) shows no
+   pixel flickering with the buffers; a test build checking that every flight frame
+   starts on an empty buffer found none left over 600 fields of fast flight with turns,
+   the HUD and the weapons headup on the a1200 and 040.
 7. **Fast RAM**, begun: the renderer's code (above). By the station on a1200-fast with
    `DCACHE` (`tmp/profiles/stnf.pkl.gz`) 89% of the time is then in Fast RAM (the copy and
    the slave), the code left in Chip RAM 11%: moving more code gains little. 30% is waiting

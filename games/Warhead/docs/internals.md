@@ -232,6 +232,21 @@ On a 68020 or better:
   word it read before the row's last write landed); `NLAST` keeps that word for the
   bottom row. The buffers before the stars matched the blitter's byte for byte at every
   frame from h 7 to 58 on the 040.
+- **The chart, the catalog and the tech sheet** (with `CUSTOM1` and ExpMem) copied their
+  whole picture each frame too. The solar system chart (`_chent`, `_chput`, `_chswap`,
+  `_chsel`) and the tech sheet (`_tsset`, `$4be72` and `$4bef6` to `_chput`, `$4bee2` and
+  `$4bf3c` to `_chswap`) use the docked view's lists (`_rput`), restoring the box around
+  all of a list's areas in longs when that is smaller than their sum (`_runion`: a large
+  object's faces overlap); text and bobs drawn into the picture (`$100c` = `$6e7ae`) are
+  added to both buffers' lists (`_pinch`, `_pinbob`). The tech sheet turns its object 4
+  degrees a frame (`$4700e` on `$1178`) and its opening steps 32 times towards the last
+  pose; `_tshalf` (from `$4be6c` and `$4bef0`) draws a frame halfway (2 degrees, on a copy
+  of the matrix; the opening's angles half a step back) only when the last frame's time,
+  read from the beam (`_tnow`), says it is shown before the next is due. The catalog
+  (`_dcent`, `_gcclr`, `_dcdraw`) is GAME CONTROL's shape, a frame a field; an item's tech
+  sheet then waits for the opening click to end (`_tsent`, `_tsbtn`). The tests for ExpMem
+  in these patched routines keep d0 (`EXPT`): the game's code after them divides d0 by a
+  word (the catalog's click, `$4b78e`), which overflowed with ExpMem's address above.
 - **Polygons on the screen are not clipped** (with `CUSTOM1`). The clipper (`$465e6`,
   program offset `$3ef78`) clips against the four screen edges in four passes, each copying
   the corners that are inside, then fills (`$46458`) from the last copy. `_clip` fills a
