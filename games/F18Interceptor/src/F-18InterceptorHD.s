@@ -142,9 +142,10 @@ _assign2:
 
 slv_config:
 	dc.b	"BW;"
-    dc.b    "C3:B:disable speed regulation;"
 	IFD	ENHANCED
 	dc.b	"C1:B:Enhanced framerate (68020+);"
+	ELSE
+    dc.b    "C3:B:disable speed regulation;"
 	ENDC
 
 	dc.b	0
@@ -444,12 +445,17 @@ pl_main
 	ENDC
 	ENDC
 
+	IFD	ENHANCED
+	PL_PS	$08286,speed_regulation	; always: no CUSTOM3 (the game ran too fast)
+	PL_PS	$092e6,vbl_hook
+	ELSE
 	PL_IFC3
 	PL_PS	$092e6,vbl_hook_no_regulation
 	PL_ELSE
 	PL_PS	$08286,speed_regulation
 	PL_PS	$092e6,vbl_hook
 	PL_ENDIF
+	ENDC
 	PL_END
 
 	IFD	ENHANCED
@@ -460,7 +466,7 @@ TICK_FIELDS = 3
 pl_enhanced
 	PL_START
 	PL_PS	$08286,tick_clock	; the swap's WaitBOVP
-	PL_PS	$092e6,vbl_hook		; count fields (also with CUSTOM3)
+	PL_PS	$092e6,vbl_hook		; count fields
 	PL_W	$19942,$4e75		; $197d6: measure the frame time once, no wait
 	PL_PS	$1996c,fps_guard	; $1994e: 800000/ms, ms clamped (no divide by zero)
 	PL_END

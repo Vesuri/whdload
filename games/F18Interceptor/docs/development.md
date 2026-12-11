@@ -53,7 +53,9 @@ make server INSTANCE=x CMD=quit
 ```
 
 `SLAVE=original` boots the shipped 2.0. `WHD_ARGS=BUTTONWAIT` holds the intro picture;
-`CUSTOM3=1` disables the speed regulation ([internals.md](internals.md)).
+`CUSTOM3=1` disables the speed regulation in the release build only; the `enhanced` build
+has no such option and always regulates, with `CUSTOM1=1` replacing the regulation by the
+fixed tick on a 68020 or better ([internals.md](internals.md)).
 
 ## Tools
 

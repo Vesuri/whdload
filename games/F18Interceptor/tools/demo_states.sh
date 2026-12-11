@@ -6,7 +6,8 @@
 # runs always share a frame counter. On the a1200-040 with an instant blitter and the game's
 # limiter in place, so every build runs the same frames at the same times. Output:
 # tmp/states/NAME (default BUILD). Compare with tools/statecmp.py. Run `make build
-# BUILD=...` first. WHD replaces the WHDLoad arguments (default CUSTOM3=1 CACHE). PIC=1 also
+# BUILD=...` first. WHD replaces the WHDLoad arguments (default CUSTOM3=1 CACHE:
+# the release unregulated; the enhanced builds have no CUSTOM3 and always regulate). PIC=1 also
 # saves each drawn picture (f18.py drawn) as NAME.pic beside it; compare with tools/piccmp.py.
 set -u
 I=$1 B=$2 N=${3:-$2}

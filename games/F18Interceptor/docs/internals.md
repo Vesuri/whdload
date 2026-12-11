@@ -14,7 +14,8 @@ It stores the address of hunk 71 + `$165` as the in-game flag (`_ingamevaraddr`,
 while flying), points the trap #0 vector at an `RTE` (Unit A's crack uses it), puts a
 `JSR`-able fix at `$100`, applies `pl_main` with `resload_PatchSeg` and calls the program.
 
-`slv_config`: `BW` (BUTTONWAIT) and `C3` (disable speed regulation).
+`slv_config`: `BW` (BUTTONWAIT) and `C3` (disable speed regulation); the `enhanced` build
+`BW` and `C1` (Enhanced framerate) instead, without `C3`: unregulated, the game ran too fast.
 
 ## Patches
 
@@ -28,7 +29,7 @@ Each was checked against the bytes at that place in `data/F-18 Interceptor`.
 | `$01590` | 0 + `$1590` | `PL_PSS keyboard_test` | the key store `move.b d0,-1(a6)`: CD32 pad buttons inject key codes |
 | `$01a78` | 0 + `$1a78` | `PL_NOP` 6 bytes | protection |
 | `$08286` | 0 + `$8286` | `PL_PS speed_regulation` (not with C3) | the per-frame `WaitBOVP` call |
-| `$092e6` | 0 + `$92e6` | `PL_PS vbl_hook` (C3: `vbl_hook_no_regulation`) | the `JOY0DAT` read in the interrupt: counts fields, reads the pad |
+| `$092e6` | 0 + `$92e6` | `PL_PS vbl_hook` (C3, release build only: `vbl_hook_no_regulation`) | the `JOY0DAT` read in the interrupt: counts fields, reads the pad |
 | `$0fd7c` | 8 + `$0ba4` | `PL_L` `JSR $100.W` (`_fix_af_1`) | access fault #1: a pointer read from a table with data in its top byte (a 24-bit address habit) gets the fast memory's top nibble or-ed in |
 | `$11468` | 9 + `$097c` | `PL_PSS _fix_af_2` | access fault #2, the same fix for another pointer |
 | `$19737` | 20 + `$04c3` | `PL_B` 1 | protection passed flag |
@@ -41,7 +42,7 @@ applied after `pl_main`; open-work.md step 3):
 | PatchSeg offset | Hunk + offset | Patch | What |
 |---|---|---|---|
 | `$08286` | 0 + `$8286` | `PL_PS tick_clock` | while flying, the swap waits for the step's field: a step every 3 fields (`TICK_FIELDS`) on the VBL's count; more than 2 steps late, or a deadline over a step ahead of the count (after menus, pause), restarts the clock at this field. Outside flight `speed_regulation`'s text pacing |
-| `$092e6` | 0 + `$92e6` | `PL_PS vbl_hook` | counts fields also with C3 |
+| `$092e6` | 0 + `$92e6` | `PL_PS vbl_hook` | counts fields |
 | `$19942` | 20 + `$06ce` | `PL_W rts` | `$197d6`'s `bra` back into its wait: the frame time (`$3abc2`) is measured once, no wait |
 | `$1996c` | 20 + `$06f8` | `PL_PS fps_guard` | `$1994e`'s `move.l #800000,d0` before `divu.w d1,d0`: d1 (ms for 8 frames) at least 13 |
 
@@ -94,7 +95,8 @@ paraj's fix (2.0): the VBL hook counts fields, and at the frame's `WaitBOVP` the
 until at least 4 fields have passed since the last frame while flying (at most 12.5 fps),
 then makes the original `WaitBOVP` call. Outside flight (the in-game flag clear, text
 screens) it waits for one field every fifth frame and not at all otherwise. `CUSTOM3=1`
-leaves the game unregulated. The game has its own limiter as well (15 fps, "Time sources"
+leaves the game unregulated (the release build; the `enhanced` build always regulates
+unless `CUSTOM1=1` replaces it with the fixed tick). The game has its own limiter as well (15 fps, "Time sources"
 below), so the slave's cap only changes anything below the game's own.
 
 ## The executable
@@ -518,7 +520,7 @@ The `enhanced` build after step 5 (step 6 of open-work.md).
 
 - **The demo's state.** `demo_states.sh` (the 040 with an instant blitter, where
   in-between frames are drawn) of the release twice, of `enhanced` with `CUSTOM1=1 CACHE`
-  and with `CUSTOM3=1 CACHE` (the original loop), compared by `statecmp.py` against the
+  and with `CACHE` (the original loop, regulated), compared by `statecmp.py` against the
   release less what its second run differs in. At all 96 frame counters the object
   table, the camera, the passes' lists and the rest of the simulation are the original's.
   Both differ in the allocation pointers (hunk 2 around `$0a6b9`-`$0d0b3`, the plane
