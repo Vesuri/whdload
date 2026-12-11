@@ -1,7 +1,8 @@
 """F/A-18 Interceptor's game server: the shared built-ins plus
 
   key CODE [FIELDS]     press raw key CODE (hex), run FIELDS fields (5), release, run 5
-  menu demo             from the credits screen: any key, then 1 (the rolling demo)
+  menu [N]              from the credits screen: any key, then N at SELECT (1, the rolling
+                        demo, the default; 3, the manoeuvres' demo)
   hunks                 find every hunk of `F-18 Interceptor` in memory (exec's MemList,
                         then a relocation-free signature per hunk); writes
                         tmp/hunks-<INSTANCE>.json
@@ -262,10 +263,13 @@ def cmd_key(server, g, rest):
 
 
 def cmd_menu(server, g, rest):
+    """menu [N]: past the credits, then N at the SELECT screen (1, the demo; 3, the
+    manoeuvres' demo)"""
+    n = int(rest.split()[0]) if rest.split() else 1
     cmd_key(server, g, '40 5')
     g.stop()
     g.cmd('monitor fields 150', timeout=300)
-    cmd_key(server, g, '01 5')
+    cmd_key(server, g, f'{n:02x} 5')
     return 'ok'
 
 

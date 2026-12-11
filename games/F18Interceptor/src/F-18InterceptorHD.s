@@ -333,11 +333,15 @@ _patchexe
 	jsr		resload_PatchSeg(a2)
 
 	IFD	ENHANCED
-	; CUSTOM1 on a 68020 or better: the fixed tick (docs/open-work.md, step 3)
-	move.l	_custom1(pc),d0
-	beq.b	.noenh
+	; a 68020 or better, the option on or off: the text's blitter wait
 	move.l	_attnflags(pc),d0
 	btst	#AFB_68020,d0
+	beq.b	.noenh
+	move.l	_seglist(pc),a1
+	lea	pl_fast(pc),a0
+	jsr	resload_PatchSeg(a2)
+	; CUSTOM1 on a 68020 or better: the fixed tick (docs/open-work.md, step 3)
+	move.l	_custom1(pc),d0
 	beq.b	.noenh
 	move.l	_seglist(pc),a1
 	lea	pl_enhanced(pc),a0
@@ -494,6 +498,25 @@ pl_enhanced
 	PL_W	$19942,$4e75		; $197d6: measure the frame time once, no wait
 	PL_PS	$1996c,fps_guard	; $1994e: 800000/ms, ms clamped (no divide by zero)
 	PL_END
+
+; 3.0b, a 68020 or better: the text routine ($271de) writes its characters with the CPU,
+; and on a fast CPU while the blitter still fills the strip behind them: the fill set
+; another plane under the letters, which came out green (HDG, KTS, the manoeuvres' names).
+; Never seen on a 68000, where the wait slowed the credits' typing.
+pl_fast
+	PL_START
+	PL_PS	$27264,text_wait
+	PL_END
+
+; the text routine's first plane pointer read ($27264: move.l (a0,d5.w),d1; add.w d6,d6):
+; the blitter done first
+text_wait
+	tst.b	$dff002
+.w	btst	#6,$dff002
+	bne.b	.w
+	move.l	(a0,d5.w),d1
+	add.w	d6,d6
+	rts
 
 ; at the swap ($8286): outside flight the text-screen pacing as before; while flying,
 ; wait for the step's field, then WaitBOVP. More than 2 steps late, or a deadline

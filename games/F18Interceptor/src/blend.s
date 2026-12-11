@@ -225,6 +225,18 @@ bl_run
 	bne	.cut
 	cmpm.l	(a0)+,(a1)+
 	bne	.cut
+	; the viewed object crossing into another tile: its tile words change a step before
+	; the camera's (in the key), and in-between frames there drew the view without it
+	move.l	a_h71(pc),a5
+	move.w	$3a996-H71(a5),d0	; its record's offset in the table, 512 a record
+	lsr.w	#8,d0
+	lsr.w	#1,d0
+	mulu.w	#SR_SIZE,d0
+	move.l	bl_prev(pc),a2
+	move.l	bl_cur(pc),a3
+	move.l	SR_TX(a2,d0.l),d1
+	cmp.l	SR_TX(a3,d0.l),d1
+	bne	.none
 	; a camera cut changes none of the key: the outside camera's angles jump (the demo's
 	; cuts 5045 and 6960 of 28800; its motion at most about 300 a step)
 	moveq	#2-1,d1

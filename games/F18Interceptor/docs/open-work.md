@@ -9,10 +9,12 @@ profiles and decompiles.
 
 Checked for 3.0b with the icon's tooltypes (`CUSTOM1=1 DCACHE`): the demo's simulation the
 original's at its 96 frame counters on the 040 (apart from the known differences, step 6);
-pictures a second at frames `$120`, `$1e0`, `$260`: 48.5, 43.5, 47.0 on the a1200-030,
-42.5, 28.8, 40.8 on the a1200-040, 11.8 and 8.2 (`$120`, `$1e0`) on the stock a1200, every
+pictures a second at frames `$120`, `$1e0`, `$260`: 47.5, 42.5, 46.5 on the a1200-030,
+41.8, 28.0, 40.5 on the a1200-040, 11.8 and 8.2 (`$120`, `$1e0`) on the stock a1200, every
 one with a tick every 3 fields where the machine keeps up; the a500-1.5m runs the
-original loop at 10.62 fields a frame. Not tested on a 68060.
+original loop at 10.62 fields a frame. Not tested on a 68060. Demo 3 (the manoeuvres,
+`f18.py menu 3`) checked on the 040 every frame from `$68` for 140 frames and every field
+across its sequence switches: no green text, the aircraft in every field.
 
 ## 1. 50 fps at the intended game speed
 

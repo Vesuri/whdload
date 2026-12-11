@@ -54,6 +54,8 @@ F/A-18 Interceptor Enhanced 3.0b (11.12.2026)
    later: smooth flight and outside views at up to 50 frames a second
  - the speed regulation is always on (the option to turn it off is gone)
  - faster 3D drawing on 68020 and later, using fast memory
+ - fixed text in the outside view and the manoeuvres' demo coming out
+   green on fast machines
 
  version 2.0 (11.06.2022) done by JOTD
  - added speed regulation (thanks to paraj for a proper fix)

@@ -36,8 +36,15 @@ Each was checked against the bytes at that place in `data/F-18 Interceptor`.
 | `$3a964` | 71 + `$027c` | `PL_B` 1 | protection passed flag |
 | `$451c8` | 76 + `$0070` | `PL_P sound_delay` | a CPU-timed sound delay becomes a 5-line beam wait |
 
+`pl_fast` (3.0b, `IFD ENHANCED`: a 68020 or better, CUSTOM1 on or off, applied after
+`pl_main`):
+
+| PatchSeg offset | Hunk + offset | Patch | What |
+|---|---|---|---|
+| `$27264` | 39 + `$0ea0` | `PL_PS text_wait` | the text routine `$271de`'s first plane pointer read: waits for the blitter first. The routine writes the characters with the CPU, and on a fast CPU it ran while the blitter still filled the strip behind them: the fill set plane 3 under the letters, which came out in colour 13 (green: HDG, KTS, the manoeuvres' names in demo 3, for a few frames at each sequence switch and after a cut to the outside view; the original's on the 030 and 040, never on the A500). Not on a 68000, where the wait slowed the credits' typing |
+
 `pl_enhanced` (the `enhanced` build only, `IFD ENHANCED`: CUSTOM1 on a 68020 or better,
-applied after `pl_main`; open-work.md step 3):
+applied after `pl_fast`; open-work.md step 3):
 
 | PatchSeg offset | Hunk + offset | Patch | What |
 |---|---|---|---|
@@ -243,6 +250,10 @@ exact frame is then shown a step late, so the picture lags the simulation by one
    (an angle of the outside camera moving more than 1800 of 28800 in a step: the demo's
    cuts move it 5045 and 6960, its camera motion at most about 300; none of the key
    changes at them) or pause (`$3a866`), nor on the two steps after a key change or cut:
+   also none (without the hold) on a step where the viewed object's tile words (`+$06`,
+   `+$0a`) change: they change a step before the camera's tile (in the key), and the
+   in-between frames of that step drew the view without the aircraft (demo 3, the switch
+   from AILERON ROLL to BREAK TURN, `$c2`).
    the game draws the objects a step or two late after a cut (the original too shows the
    new view without the aircraft for one or two frames), and in-between frames there drew
    them between exact frames without them. Otherwise as many as the time allows, each for the field it is shown
