@@ -23,8 +23,8 @@ on both, against 16.5-16.7; the stock a1200 14.63 and 20.75).
    second mode. What is left in its profile: the frames' own walks (about 20%), the scaler
    ($1998A, $1AC96, 12%), the snapshots' copies (4.7%), the waits for the blitter and for the
    VBL to take the last frame (6%), the blitter queue's interrupts.
-4. The release 2.0b4. The release 2.0b (03.12.2026) is packaged (`make dist`: `release/ReadMe`, and
+4. The release 2.0b (11.12.2026) is packaged (`make dist`: `release/ReadMe`, and
    `release/Install`, which sets `CUSTOM1=1` and `CACHE` in the installed icon as Vroom's
    does; the script itself has not been run under the Installer) and published
-   (`VroomMultiplayerEnhanced-2.0b-20261203`, replacing the 27.11.2026 build, whose race after
-   RACING's qualifying ran one lap).
+   (`VroomMultiplayerEnhanced-2.0b-20261211`, replacing the 03.12.2026 build: frames in one
+   mode and cheaper, and the two-player crash fixed).
