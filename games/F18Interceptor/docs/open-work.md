@@ -1,6 +1,6 @@
 # Open work
 
-The release is F/A-18 Interceptor Enhanced 3.0b (11.12.2026, `make dist`): JOTD's 2.0
+The release is F/A-18 Interceptor Enhanced 3.0b (12.12.2026, `make dist`): JOTD's 2.0
 source with the Enhanced framerate (`IFD ENHANCED`, on unless `SHIPPED`; CUSTOM1=1 and
 DCACHE in the four shipped icons). `BUILD=shipped` is JOTD's 2.0 (equivalent to the
 shipped slave, [development.md](development.md)), and `nolimit`, `render2a` and

@@ -1,7 +1,7 @@
 # F/A-18 Interceptor
 
 Intellisoft/Electronic Arts' F/A-18 Interceptor (1988): JOTD's WHDLoad slave 2.0, brought in
-unchanged, and F/A-18 Interceptor Enhanced 3.0b (11.12.2026), the release built from it: the
+unchanged, and F/A-18 Interceptor Enhanced 3.0b (12.12.2026), the release built from it: the
 Enhanced framerate (CUSTOM1, 50 fps on capable machines at the intended game speed;
 docs/open-work.md). The source builds 3.0b unless `SHIPPED`; `BUILD=shipped` is JOTD's 2.0.
 The slave is by JOTD (1.0, 2001, to 2.0, 11.06.2022; 2.0's speed regulation fix is
