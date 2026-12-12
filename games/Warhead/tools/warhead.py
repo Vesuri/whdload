@@ -217,9 +217,9 @@ ROUTE = [
 
 
 # The route to the station close up, the heaviest flight view seen: after the launch, autopilot
-# 5 stops the ship facing the station (object 1); station() then clicks thrust (each click a
-# step, 64 units on the A1200 and 130 on the 68040: steps are per frame) until the station is
-# within NEAR units and stops again with 5.
+# 5 stops the ship facing the station (object 1); station() then clicks thrust (the ship moves
+# about 64 units a tick while the button is down, so a click of HOLD fields 2 or 3 ticks' worth)
+# until the station is within NEAR units and stops again with 5.
 STATION = ROUTE[:6] + [
     ('key', 'm', 100), ('key', 'm', 100), ('key', 'f', 100),
     ('key', 'l', 240),           # launched: out in space
