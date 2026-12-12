@@ -1,0 +1,26 @@
+{
+  "archives": [
+    {
+      "input": "F29Retaliator.lha",
+      "output": "F29RetaliatorEnhanced-{version}-{date}.lha",
+      "replace": {
+        "F29RetaliatorHD/F29Retaliator.Slave": "build:F29Retaliator",
+        "F29RetaliatorHD/ReadMe": "release/ReadMe"
+      },
+      "add": {},
+      "remove": [],
+      "source": {
+        "dir": "F29RetaliatorHD/src",
+        "variants": [
+          "F29Retaliator"
+        ],
+        "keep": [
+          "F29Retaliator.islave.asm",
+          "drawfix1.bin",
+          "drawfix2.bin",
+          "Makefile"
+        ]
+      }
+    }
+  ]
+}

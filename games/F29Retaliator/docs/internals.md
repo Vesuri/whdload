@@ -1,0 +1,88 @@
+# Internals
+
+## The releases
+
+DJ Mike's ReadMe lists four: the early PAL 2-disk release with the intro and scrolling
+credits ("CBM Demo version 2", buggy; he recommends the others), the later PAL 2-disk release
+("Final master v2.4", SPS 22), the Polish 2-disk release (the later one with a packed exe and
+the copylock disabled) and the US 1-disk release ("Final master v4.0"). The imager decrypts
+and unpacks every file, so the installed `loader` and `game` are plain code once
+`resload_LoadFileDecrunch` has unpacked them. There is no Polish installation here.
+
+## The slave
+
+DJ Mike's 2.0 (`src/F29Retaliator.asm`): a direct slave (`ws_Version` 19, `WHDLF_ClearMem`,
+`WHDLF_EmulDivZero`) with 512 KB of chip memory and an optional 16 KB of expansion memory
+(`ws_ExpMem` `-$4000`). Quit key num `*`. `ws_config`: `C1` frame delay, Off or 1 to 10.
+
+`_Start` reads CUSTOM1, clears the palette and, with expansion memory, moves the stack to
+its top. It loads `loader_us` and `game_us` if `loader_us` exists (US: loader at `$1608`,
+game at `$7a10`), else `loader` and `game` (PAL: `$e08` and `$720e`). It checks the code
+(US: game offset `$28`; PAL: loader offset `$28`, `$12024ef9` the early release,
+`$30390000` the later ones; anything else is `TDREASON_WRONGVER`) and applies that release's
+loader and game patch lists with `resload_Patch`. With expansion memory it copies `$34fe`
+bytes of draw code to expansion memory + `$400` and puts a `JMP` there at the original. It
+builds the 32 text-plot routines ([SMC](#text-plot-self-modifying-code)), calls the
+loader's setup at loader offset 8 and jumps to the game.
+
+The game asks the loader for files by name; `_LoadFile` hashes the name to `gdata_<8 hex>`
+and loads that file.
+
+## Patches
+
+Offsets are into the unpacked files (each patch list is applied at the file's load address).
+
+### Loader
+
+| What | Later PAL | Early PAL | US |
+|---|---|---|---|
+| `PL_W 1`: drive DF0: available | `$3e0` | `$3f8` | `$4b6` |
+| `PL_L moveq #1,d0; rts`: pass the disk 1/2 check | `$3f0` | `$408` | `$4c4` |
+| `PL_P _LoadFile`: the file load | `$a2` | `$ba` | `$be` |
+| `PL_R`: drive access | `$5a4 $5b4 $5d2 $5ee` | `$586 $596 $5ae $5ca` | `$642 $652 $66a $686` |
+| `PL_S`: drive access | `$ef0`-`$f08` | `$ec4`-`$edc` | `$f56`-`$f6e` |
+| `PL_L moveq #0,d0; rts`: track load | `$714` | `$6f0` | `$7ac` |
+| `PL_R`: track save | `$996` | `$972` | `$a22` |
+| `PL_PS _KeybCheckLdr`: quit key | `$1092` | `$1066` | `$10f8` |
+
+### Game
+
+| What | Later PAL | Early PAL | US |
+|---|---|---|---|
+| `PL_S`: the trap setup at the start | `$0`-`$14` | `$0`-`$14` | `$0`-`$12` |
+| `PL_PS _CRCCheck`: the code CRC's result (US value not right, never called there) | `$121aa` | | `$124aa` |
+| `PL_R`: the expansion memory check (file cache) | `$26c82` | | `$27074` |
+| `PL_R`: the cache check; `PL_NOPS`: cache traps | | | `$27682`; `$62 $6f6 $adc $100a8` |
+| `PL_S`: the anti-NTSC check | `$620`-`$62a` | `$5e0`-`$5ea` | |
+| `PL_R`: drive access | | `$f20c` | |
+| `PL_PS _KeybCheckGame`: quit key | `$fbfe` | `$fc1e` | `$fd8e` |
+| `PL_PS _FixMemOffset`: buffers placed below the SSP, assumed at the end of chip memory | `$f350` | `$f2f0` | |
+| `PL_PS`: missing blitter waits (BLTAFWM/BLTALWM) | `$db10 $db56` | `$dade $db1c` | `$d872 $d8b8` |
+| `PL_PS _DoFrameDelay` (C1), `PL_GA` the frame counter | `$a8c`, `$fb90` | `$9ba`, `$fbb0` | `$abe`, `$fd20` |
+| `PL_S`/`PL_P`: pilot load | `$12c78`-`$12ca2`, `$12ca8` | `$12834`-`$1285e`, `$12864` | `$12f22`-`$12f58`, `$12f5e` |
+| `PL_S`/`PL_P`: pilot save (once, not three times) | `$12cca`-`$12cd8`, `$12cde` | `$12870`-`$1287e`, `$12884` | `$12f6a`-`$12f70`, `$12f76` |
+| `PL_S`/`PL_P`: high-score load | `$12dce`-`$12df8`, `$12dfe` | `$12898`-`$128c2`, `$128c8` | `$13056`-`$1308c`, `$13092` |
+| `PL_S`/`PL_P`: high-score save | `$12e0a`-`$12e18`, `$12e1e` | `$128d4`-`$128e2`, `$128e8` | `$1309e`-`$130b0`, `$130b6` |
+| `PL_PSS`: empty DBF loops in the sound player, 9 and 2 raster lines | `$23a1c $23aa4` | `$22e06 $22e7e` | `$23dfa $23e82` |
+| `PL_PS`+`PL_S`: copylock passed | `$13f72`-`$148c8` | `$13dbc`-`$14712` | `$14258`-`$14b72` |
+| `PL_B $60`: protection field checks pass | `$6b6 $958` | `$87e` | `$6ac $990` |
+| timed button waits (3 s or fire): Ocean, title | `$11a $140` | `$11c $148` | `$142 $170` |
+| timed button waits: credits and intro | | `$174b2 $174f8 $1752e $17578` | `$17cde $17d2a $17d60 $17daa` |
+| timed button wait: mission | `$13f00` | `$13d4c` | `$141d8` |
+| TRAPV made BVS (fails above a 68000) | `$244a`-`$248c` | `$23b8`-`$23fa` | done by the original |
+| text plot SMC fix | `$114ea`-`$11576` | `$1143a`-`$114c6` | `$117f8`-`$11886` |
+| `PL_GA`: text plot code, its jump slot, the draw code to relocate | `$11590 $11576 $31fa` | `$114e0 $114c6 $41a4` | `$118a0 $11886 $3272` |
+
+### Text plot self-modifying code
+
+The game's character plot copies one of 32 OR/AND combinations of `$14` bytes of code into
+its loop before each character. The slave builds all 32 as complete routines at `$400` (in
+expansion memory when there is some), and the patched plot calls the one for the character
+through a jump slot (`move.l (4,pc),-(sp); rts`).
+
+## Frame delay
+
+The game's physics are tied to its frame rate; an A500 shows 4 to 10 fields a frame
+(DJ Mike's figure). With `CUSTOM1=n`, `_DoFrameDelay` (once a frame) waits until the game's
+field counter reaches the value it set last time, then sets it n fields ahead: at least n
+fields a frame. Not measured here.

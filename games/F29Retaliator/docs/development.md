@@ -1,0 +1,62 @@
+# Development
+
+Only what differs from the repository's `docs/running.md` and `docs/building.md`.
+
+## Inputs
+
+`inputs.sha256` pins the four archives in `tmp/archives/`; `make unpack` installs them. The
+three Retroplay archives are user-supplied (the root `try/`), not downloaded.
+
+| Archive | Unpacks to | Release |
+|---|---|---|
+| `F29Retaliator.lha` (whdload.de) | `tmp/game/F29RetaliatorHD` | the install package: slave, imager, ReadMe, manual, icon, `src/` |
+| `F29Retaliator_v2.0_0022.lha` | `tmp/game/F29Retaliator` | the later PAL 2-disk release (SPS 22, "Final master v2.4") |
+| `F29Retaliator_v2.0_Early2Disk.lha` | `tmp/game/F29RetaliatorEarly` | the early PAL 2-disk release with the intro and credits ("CBM Demo version 2") |
+| `F29Retaliator_v2.0_NTSC.lha` | `tmp/game/F29RetaliatorNTSC` | the US 1-disk release ("Final master v4.0") |
+
+All four carry the same slave (2908 bytes) and ReadMe. The installed files are the imager's
+output, RNC-packed: `loader` and `game` (`loader_us`, `game_us` in the US drawer), the data
+files `gdata_<hash>`, and the saves `pilot.save` and `highs.save`. A run writes the saves
+into `tmp/game/`.
+
+The package's `src/drawfix1.bin` and `drawfix2.bin` are the early release's draw code XOR-ed
+against a later release's, which the imager applies. They are game bytes: they stay in the
+package (`release.json` keeps them as shipped) and never in `src/`.
+
+## Variants
+
+One slave, three variants that build the same bytes and boot different drawers:
+`F29Retaliator` (the default), `F29RetaliatorEarly` and `F29RetaliatorNTSC` (`NTSC=1`). The
+slave picks its patch lists from the files it finds ([internals.md](internals.md)).
+
+## The build against the shipped slave
+
+With the shipped date string the build is byte-identical to the shipped slave. Without it
+the version string says `(xx.xx.2025)` where the shipped one says `(19-Nov-2025)`: same
+length, 12 bytes differ (`release/slaves.sha256` records ours). vasm cannot open Barfly's
+`INCBIN "T:date"` (`-DTDATE`), so check identity with a copy:
+
+```sh
+mkdir -p tmp/shipped-src
+sed 's/"(xx\.xx\.2025)"/"(19-Nov-2025)"/' src/F29Retaliator.asm > tmp/shipped-src/F29Retaliator.asm
+. ../../common/env.sh
+vasmm68k_mot -m68000 -pic -x -devpac -Fhunkexe -nosym -quiet -I$AMIGA_INCLUDE \
+  -I$WHDLOAD/Include -I$WHDLOAD/Src/sources -I$NDK \
+  -o tmp/shipped-src/F29Retaliator.slave tmp/shipped-src/F29Retaliator.asm
+cmp tmp/shipped-src/F29Retaliator.slave tmp/game/F29Retaliator/F29Retaliator.slave
+```
+
+## Running
+
+`SETUP=a500` (the default) and `a1200` (`SETUPS`). Every variant reaches the pilot
+enrolment screen ("USAF Enrolment Databank") within 30 s under `WARP=1`, the Ocean and title
+pictures passing on their own after 3 s each:
+
+```sh
+make serve VARIANT=F29RetaliatorEarly INSTANCE=x WARP=1 WINDOW=none &
+make server INSTANCE=x CMD='wait 30'; make server INSTANCE=x CMD='shot tmp/shots/x.png'
+make server INSTANCE=x CMD=quit
+```
+
+`SLAVE=original` boots the shipped 2.0. `CUSTOM1=<n>` is the frame delay, 1 to 10 (the
+installer's default is 4; [internals.md](internals.md)).
