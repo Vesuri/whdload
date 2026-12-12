@@ -252,9 +252,11 @@ Per step, in `bl_hook` at `$1192`:
    `$3a85f` from the numeric keypad, combines the view's offset angles with `+$80` in
    `$225b8` and is otherwise the object's angles); the outside camera (`$3acea`-`$3acfe`: `$f1d8` builds the
    camera from `$3acea`-`$3acf2` and the viewed object) and its angles (`$3ab4c`, `$3ab4e`);
-   and a key (`$3a83d`, `$3a86c`, `$3a85f`, `$3a869`, `$3a996`, `$3a97e`, the camera's
-   tile `$3aa04`/`$3aa06`).
-2. No in-between frames at a key change (a view change, the camera's tile), a camera cut
+   the terrain's tile (`$3aa04`/`$3aa06`, and its and the quarter tile's index
+   `$3a908`/`$3a909`, which `$f54e` sets before the step's drawing: from the viewed
+   object's tile words in the cockpit, from the camera's `$3acf6`/`$3acfe` outside, tile
+   in bits 22 up); and a key (`$3a83d`, `$3a86c`, `$3a85f`, `$3a869`, `$3a996`, `$3a97e`).
+2. No in-between frames at a key change (a view change), a camera cut
    (an angle of the outside camera moving more than 1800 of 28800 in a step: the demo's
    cuts move it 5045 and 6960, its camera motion at most about 300; none of the key
    changes at them) or pause (`$3a866`). `CUT_HOLD` steps after a cut without
@@ -289,6 +291,19 @@ Per step, in `bl_hook` at `$1192`:
    in-between frame, and a crossing viewed object meant no in-between frames at all:
    about one step in two in the fast chase view. That exact frame costs 20-120 lines more; its
    prediction is the last such frame's cost (`cost_r`, `cost_e` the others').
+   The terrain's tile changing in a step (the camera crossing a tile edge: every few
+   steps in the look down over sea, demo 1 `$2b0`) used to mean no in-between frames,
+   so the view stopped for a step and jumped. Now each in-between frame sets the tile
+   from its blended poses as `$f54e` does (`bl_tile`, before the camera code), and when
+   the step reloads (its exact frame does) a frame past the edge reloads the tiles for
+   its tile once (`ld_tile`: the tile the loaded ones are for, the last step's at the
+   start). Outside, such a frame is drawn a second time on the state it left without the
+   reload, as `ex_redraw` does the exact frame (`bl_again`; else demo 3 lost the aircraft
+   for a field at `$b0`+73 fields). The camera's `$3acea` and `$3acf2` are its x and z in
+   its tile, `-(x & $3fffff)` of `$3acf6`/`$3acfe` (`$1dcca`): across a tile edge they
+   jump a tile, so they are taken from the blended `$3acf6`/`$3acfe` when both steps'
+   snapshots hold that relation (blended straight, the camera went to the middle of the
+   tile: shifted land and no aircraft).
 3. Save hunk 71, hunk 72 from `$43300` (the instruments' per-buffer lists `$437c8`,
    `$437f0`) and hunk 73 (19 KB, `bl_save`). A blend frame writes only hunks 71-73
    (`blenddiff` over cockpit and outside scenes); hunk 73 holds the object passes' lists

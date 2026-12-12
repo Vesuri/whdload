@@ -15,8 +15,7 @@
 ; So the exact frame of every step draws on the state the original's does, and the
 ; picture lags the simulation by one step. Two frames or none: the exact frames then
 ; alternate buffers as the original's do. They are left out when they would not fit
-; before their fields (measured), at camera cuts, view changes, the camera's tile
-; change, terrain reloads and pause.
+; before their fields (measured), at camera cuts, view changes and pause.
 
 	machine	mc68020		; runs on a 68020 or better only
 
@@ -39,10 +38,12 @@ SR_ANG		= 20			; +$66, +$68, +$6a
 SR_MAT		= 26			; +$80 and +$92: two matrices, 9 words each
 SR_SIZE		= 64			; (a power of two: bl_run)
 ; camera after the records
-SC_KEY		= 0			; 12 bytes, a difference means no blending
+SC_KEY		= 0			; 8 bytes, a difference means no blending
+SC_TILE		= 8			; $3aa04, $3aa06: the terrain's tile
 SC_POS		= 12			; $3acea-$3acfe: the outside camera, 6 longs
 SC_ANG		= 36			; $3ab4c, $3ab4e
-SC_SIZE		= 40
+SC_TQ		= 40			; $3a908, $3a909: the tile's and the quarter's index
+SC_SIZE		= 44
 CUT_ANG		= 1800			; a camera angle step above this (22.5 degrees) is a cut
 CUT_HOLD	= 0			; and the steps after a cut without in-between frames
 SNAP_SIZE	= NOBJ*SR_SIZE+SC_SIZE
@@ -234,6 +235,24 @@ ex_redraw
 .out	movem.l	(a7)+,d0-d7/a0-a6
 	rts
 
+; outside, an in-between frame that reloaded terrain for its tile is drawn again without the reload,
+; on the state it left (as ex_redraw does the exact frame; bl_restore follows): a frame
+; that reloads leaves out the objects (the aircraft for a field at a camera tile edge)
+bl_again
+	move.b	bl_trl(pc),d0		; (not bl_cross's: those keep their objects)
+	beq.b	.no
+	move.l	a_h71(pc),a5
+	tst.b	$3a83d-H71(a5)
+	beq.b	.no
+	tst.b	$3a8ee-H71(a5)
+	bne.b	.no
+	lea	bl_redraw(pc),a0
+	st	(a0)
+	bsr	bl_frame
+	lea	bl_redraw(pc),a0
+	clr.b	(a0)
+.no	rts
+
 bl_run
 	move.l	a_h71(pc),a5
 	move.l	bl_cur(pc),a1
@@ -260,8 +279,20 @@ bl_run
 	bne	.cut
 	cmpm.l	(a0)+,(a1)+
 	bne	.cut
-	cmpm.l	(a0)+,(a1)+
-	bne	.cut
+	; the terrain's tile: the in-between frames take theirs from their blended poses
+	; (bl_tile), and reload the tiles where the step does (its exact frame reloads)
+	lea	ld_tile(pc),a2
+	move.l	(a0)+,d0		; the last step's: what the tiles were loaded for
+	move.l	d0,(a2)
+	move.w	SC_TQ-SC_POS(a0),ld_tq-ld_tile(a2)
+	cmp.l	(a1),d0
+	bne.b	.tchg
+	move.w	SC_TQ-SC_TILE(a1),d0
+	cmp.w	SC_TQ-SC_POS(a0),d0
+.tchg	sne	d0
+	addq.l	#4,a1
+	and.b	bl_reload(pc),d0
+	move.b	d0,bl_tchg-ld_tile(a2)
 	; a camera cut changes none of the key: the outside camera's angles jump (the demo's
 	; cuts 5045 and 6960 of 28800; its motion at most about 300 a step)
 	moveq	#2-1,d1
@@ -319,6 +350,7 @@ bl_run
 .frame1
 	SEC_IN	1
 	bsr	bl_frame
+	bsr	bl_again
 	SEC_OUT	1
 	SEC_IN	0
 	bsr	bl_restore
@@ -415,7 +447,14 @@ bl_frame
 	move.l	a_h71(pc),a5
 	move.l	bl_k(pc),d7
 	bsr	bl_blend
-	; the view's matrices and the camera position from the blended poses
+	lea	bl_trl(pc),a0
+	clr.b	(a0)
+	move.b	bl_redraw(pc),d0
+	bne.b	.tdone
+	bsr	bl_tile			; before the camera code, as $f54e in the step
+	lea	bl_trl(pc),a0
+	sne	(a0)
+.tdone	; the view's matrices and the camera position from the blended poses
 	tst.b	$3a83d-H71(a5)
 	bne.b	.out
 	move.l	a_22074(pc),a0
@@ -437,10 +476,16 @@ bl_frame
 	; it draws after the exact frame's reload, without one
 	move.b	bl_redraw(pc),d0
 	bne.b	.norl
-	move.b	bl_cross(pc),d0
+	move.b	bl_trl(pc),d0
 	bne.b	.rl
+	move.b	bl_cross(pc),d0
+	beq.b	.norl
+.rl	lea	ld_tile(pc),a0		; the tiles now loaded
+	move.l	$3aa04-H71(a5),(a0)
+	move.w	$3a908-H71(a5),ld_tq-ld_tile(a0)
+	bra.b	.draw
 .norl	clr.b	$3a910-H71(a5)
-.rl	move.l	a_f770(pc),a0
+.draw	move.l	a_f770(pc),a0
 	jsr	(a0)
 	move.l	a_19d28(pc),a0
 	jsr	(a0)
@@ -699,6 +744,55 @@ back_planes
 	exg	a2,a3
 .0	rts
 
+; the terrain's tile for the blended poses, as $f54e sets it before the step's drawing:
+; the viewed object's tile words in the cockpit, the camera's position outside
+; < a5 = hunk 71  > Z clear: the tiles loaded are not this tile's and the step reloads
+; d0-d3/a0 trashed
+bl_tile
+	tst.b	$3a83d-H71(a5)
+	bne.b	.out
+	lea	$3b23c-H71(a5),a0
+	adda.w	$3a996-H71(a5),a0
+	move.w	$06(a0),d0
+	move.w	$08(a0),d1
+	move.b	$0a(a0),d2
+	bra.b	.set
+.out	move.l	$3acf6-H71(a5),d0
+	move.l	$3acfe-H71(a5),d1
+	and.l	#$1fffffff,d0
+	and.l	#$1fffffff,d1
+	swap	d0
+	swap	d1
+	asr.w	#4,d0			; quarter tiles
+	asr.w	#4,d1
+	bsr.b	.idx
+	move.b	d3,d2
+	asr.w	#2,d0			; tiles
+	asr.w	#2,d1
+.set	bsr.b	.idx			; d3: the tile's index
+	move.w	d0,$3aa04-H71(a5)
+	move.w	d1,$3aa06-H71(a5)
+	move.b	d3,$3a908-H71(a5)
+	move.b	d2,$3a909-H71(a5)
+	tst.b	bl_tchg(pc)
+	beq.b	.done
+	move.l	ld_tile(pc),d3
+	cmp.l	$3aa04-H71(a5),d3
+	bne.b	.done
+	move.w	ld_tq(pc),d3
+	cmp.w	$3a908-H71(a5),d3
+.done	rts				; Z clear: reload (bl_tchg and a new tile)
+; d3 = 15 - 4*(d1&3) - (d0&3), as $f54e's
+.idx	move.w	d1,d3
+	and.w	#3,d3
+	lsl.w	#2,d3
+	move.w	d0,-(a7)
+	and.w	#3,(a7)
+	add.w	(a7)+,d3
+	neg.w	d3
+	add.w	#15,d3
+	rts
+
 ; the poses of this step into the snapshot at a1
 bl_snap
 	movem.l	d2-d7/a2-a3,-(a7)
@@ -725,11 +819,12 @@ bl_snap
 	move.w	$3a996-H71(a5),SC_KEY+4(a1)
 	move.b	$3a97e-H71(a5),SC_KEY+6(a1)
 	clr.b	SC_KEY+7(a1)
-	move.w	$3aa04-H71(a5),SC_KEY+8(a1)
-	move.w	$3aa06-H71(a5),SC_KEY+10(a1)
+	move.w	$3aa04-H71(a5),SC_TILE(a1)
+	move.w	$3aa06-H71(a5),SC_TILE+2(a1)
 	movem.l	$3acea-H71(a5),d0-d5
 	movem.l	d0-d5,SC_POS(a1)
 	move.l	$3ab4c-H71(a5),SC_ANG(a1)
+	move.w	$3a908-H71(a5),SC_TQ(a1)
 	movem.l	(a7)+,d2-d7/a2-a3
 	rts
 
@@ -832,7 +927,23 @@ bl_blend
 	move.l	d0,(a3,d4.w)
 	addq.w	#4,d4
 	dbf	d5,.c
-	lea	$3ab4c-H71(a5),a3
+	; $3acea and $3acf2 are the camera's x and z in its tile, -(x & $3fffff) of $3acf6
+	; and $3acfe: across a tile edge they jump a tile, so from the blended ones
+	move.l	a1,a3
+	bsr.b	.rel
+	bne.b	.ang
+	move.l	a2,a3
+	bsr.b	.rel
+	bne.b	.ang
+	move.l	$3acf6-H71(a5),d0
+	and.l	#$3fffff,d0
+	neg.l	d0
+	move.l	d0,$3acea-H71(a5)
+	move.l	$3acfe-H71(a5),d0
+	and.l	#$3fffff,d0
+	neg.l	d0
+	move.l	d0,$3acf2-H71(a5)
+.ang	lea	$3ab4c-H71(a5),a3
 	moveq	#0,d4
 	moveq	#2-1,d5
 .ca	move.w	SC_ANG(a1,d4.w),d1
@@ -842,6 +953,17 @@ bl_blend
 	addq.w	#2,d4
 	dbf	d5,.ca
 	rts
+; Z set: the snapshot's camera at a3 has $3acea, $3acf2 = -(x & $3fffff); d0 trashed
+.rel	move.l	SC_POS+12(a3),d0
+	and.l	#$3fffff,d0
+	neg.l	d0
+	cmp.l	SC_POS(a3),d0
+	bne.b	.rx
+	move.l	SC_POS+20(a3),d0
+	and.l	#$3fffff,d0
+	neg.l	d0
+	cmp.l	SC_POS+8(a3),d0
+.rx	rts
 
 ; < d1 = from, d2 = to (28800 a turn), d7 = k  > d0; d1-d3 trashed
 lerp_angle
@@ -1115,7 +1237,11 @@ bl_valid	dc.b	0		; bl_prev holds the last step's poses
 bl_reload	dc.b	0		; the step's exact frame reloads terrain tiles
 bl_redraw	dc.b	0		; ex_redraw's frame: no panel work
 bl_cross	dc.b	0		; an object crossed a tile edge this step (bl_blend)
-bl_pad		dc.b	0
+bl_tchg		dc.b	0		; the step's tile changes and its exact frame reloads
+bl_trl		dc.b	0		; this in-between frame reloads for its tile (bl_tile)
+	even
+ld_tile		dc.l	0		; the tile the loaded tiles are for ($3aa04, $3aa06)
+ld_tq		dc.w	0		; and its indices ($3a908, $3a909)
 bl_hold		dc.b	0		; steps after a cut still without in-between frames
 	even
 cost_r		dc.l	0		; lines an exact frame that reloaded terrain took
