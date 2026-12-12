@@ -60,3 +60,16 @@ make server INSTANCE=x CMD=quit
 
 `SLAVE=original` boots the shipped 2.0. `CUSTOM1=<n>` is the frame delay, 1 to 10 (the
 installer's default is 4; [internals.md](internals.md)).
+
+## Flying and profiling
+
+From the enrolment screen: Return, 1 (theatre), 7 (Mission Control), 4 and 1 (mission 1),
+5 (accept) puts the default plane on the runway; `=` (raw `0c`) raises the throttle, and at
+full throttle it lifts off unaided. Hold each key longer than a frame: 14 fields covers the
+A500's 5–6.
+
+The `a1200-040` setup's MMU core records no instructions in `monitor profile`. Profile the
+same 68040 with `EXTRA_ARGS='--cpu=68040-NOMMU' FSUAE=$FSUAE_APROF` and
+`monitor aprof start`/`stop`: with `CACHE` (instruction cache only) the two match.
+Code in ExpMem (the relocated draw code) lies outside aprof's 24-bit window and shows only
+in the header's `high` total. Frames are the executions of game offset `$a8c`, once a pass.

@@ -12,11 +12,24 @@ it; 2.0 has none) and a ReadMe entry above the 2.0 history.
 
 ## Candidates
 
-Not started and not measured; each needs its own investigation first.
-
-1. **Game time and frame rate.** The physics run once a frame, so faster machines play
-   faster and `CUSTOM1` only caps it ([internals.md](internals.md), "Frame delay"). Find
-   the frame loop and what a frame's simulation step depends on; the playbooks'
-   fixed-time and simulation/presentation docs apply.
-2. **Terrain flicker.** DJ Mike reports terrain flickering in and out with position and
+1. **Game time and frame rate.** Measured ([internals.md](internals.md), "Frame loop and game
+   time"): the world takes one fixed step per main-loop pass, and the field counter the loop
+   resets (`$fb8a`) is never read. A step is 0.143 s of flight (7.0 Hz real time); the A500
+   draws 8.8 to 21.5 frames a second (1.25× to 3× real time), the 68040 25 to 37 (3.6× to
+   5.3×). The simulation outside the drawing is about 1 ms of a 27–40 ms 68040 frame.
+   Plan: a fixed tick that lands on a field, the original pass on the tick's first field and
+   interpolated frames after it, state saved and restored around them (the shared
+   simulation-and-presentation playbook). To decide: the tick (7 fields, 7.1 Hz, real time,
+   or a faster pace nearer the A500's), and what the 68000 keeps. To find before building:
+   the simulation writes inside the drawing calls (`$e836`, `$cb4c`, `$2d8e`), the other
+   pass-counted loops (crash, landing, mission end), and the snapshot of what the frames draw
+   (camera, objects, HUD values).
+2. **Frame cost.** Interpolated frames cost what a frame costs now, so the 68040 would stay at
+   25–37 fps until drawing gets cheaper. In order of the measured prize: blitter waits
+   (14–16 ms a frame: the clears wait for the previous frame's blits, and every blit is
+   waited for before the next is set up, so the CPU never works under a blit); the HUD text
+   plot (82 blitter characters a frame, 5.7 ms on the 68040, 16 ms on the A500); then the
+   Chip-bound CPU work (86–96% of it is Chip-bus time on the 68040), which needs the code and
+   tables in Fast memory and so a relocated game (no relocation table exists).
+3. **Terrain flicker.** DJ Mike reports terrain flickering in and out with position and
    camera angle, on an A500 too, and suspects the 3D calculations. Reproduce it first.

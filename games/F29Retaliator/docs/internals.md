@@ -80,9 +80,72 @@ its loop before each character. The slave builds all 32 as complete routines at 
 expansion memory when there is some), and the patched plot calls the one for the character
 through a jump slot (`move.l (4,pc),-(sp); rts`).
 
-## Frame delay
+## Frame loop and game time
 
-The game's physics are tied to its frame rate; an A500 shows 4 to 10 fields a frame
-(DJ Mike's figure). With `CUSTOM1=n`, `_DoFrameDelay` (once a frame) waits until the game's
-field counter reaches the value it set last time, then sets it n fields ahead: at least n
-fields a frame. Not measured here.
+The flight main loop runs from game offset `$6c0` to the branch back at `$aa0`, one pass a
+frame (PAL later release; the other releases are not mapped yet). A pass reads the controls
+(`$b764`), steps the flight model and the objects (`$107fc`, `$aafe`, `$f30`, `$17bfe` to
+`$17af0`), clears the back buffer (`$87ca`: three D-only blitter clears of 8000-byte planes),
+draws the horizon (`$1cef2`), the world (`$2d8e`, polygons through `$100c`) and the cockpit
+and HUD (`$e836`), swaps (`$b0e`: the screen pointers at `$107d6`/`$107da`, 32000 bytes
+each, and the copper lists at `$c0`/`$c4`), waits for the vertical blank (`$fcc6`: until the
+VBL handler clears `$fcc4` or the beam passes line `$e6`), then draws the instruments
+(`$cb4c`). Screens were at `$2e2ea` and `$35fea` in the profiled run.
+
+The level-3 handler at `$fb38` counts fields in `$fb90` (long, free-running), in `$fb8a`
+(reset to 1 at the top of each pass) and toggles `$fb8c` every 11 fields (blinking). **Nothing
+reads `$fb8a`**: only `$6ce` and the handler reference it. `$fb90` feeds only one- and
+two-second timers (`$dc98`/`$dd2c`/`$dec8`, `$1a646`). Everything else steps once a pass.
+
+MEASURED (68040 run, climbing at 894 mph): the player position (three longs at
+`$9fca`) moved 3.07 M units every frame, whether the frame took one field (52 frames) or two
+(27). The A500 run moved 3.07 M too. Altitude is 16384 units a foot (the HUD's altitude
+against the y component), and the manual quotes speeds in mph, so a step moves the plane
+187 ft at 894 mph: **0.143 s of flight, 7.0 steps a second in real time (7.1 fields a step)**.
+
+| Machine, scene | Fields a frame | Frames/s | Game speed against real time |
+|---|---|---|---|
+| A500, runway at mission start | 5–6 (mean 5.7) | 8.8 | 1.25× |
+| A500, climbing (sky only) | 1–3 (mean 2.3) | 21.5 | 3.1× |
+| 68040, runway | 2 | 25.0 | 3.6× |
+| 68040, climbing | 1–2 (mean 1.3) | 37.3 | 5.3× |
+
+The 68040 rows are `a1200-040` with WHDLoad's `CACHE` (instruction cache only); the
+profile itself ran on its core without the MMU model (below).
+
+### Frame delay
+
+With `CUSTOM1=n`, `_DoFrameDelay` (once a frame, at `$a8c`) waits until the field counter
+reaches the value it set last time, then sets it n fields ahead: at least n fields a frame.
+It caps the speed but cannot raise it, and n=7 would hold real time only where the machine
+draws a frame in 7 fields.
+
+## Performance
+
+MEASURED with aprof on `a1200-040` with `--cpu=68040-NOMMU` and `CACHE`, 250 fields each
+(FS-UAE's 040 charges only Chip-bus and multiply/divide time, so the CPU rows are
+instruction-count estimates; blitter and Chip figures are the emulated bus):
+
+| ms a frame | Runway (25 fps) | Climbing (36.4 fps) |
+|---|---|---|
+| WaitBlit `$fe4c` (423 and 317 calls) | 16.3 | 14.0 |
+| VBL wait `$fcc6` | 0.2 | 5.5 |
+| Other CPU work in Chip | 16.7 (86% Chip-bus time) | 7.5 (96%) |
+| Relocated draw code in ExpMem | 4.8 | 0.0 |
+| Frame | 40.0 | 27.5 |
+
+By caller, the blitter waits are the screen clear `$87ca` (7.1 ms on the runway: waiting for
+the previous frame's blits, then each plane), the HUD text plot `$11940` (82 characters, 328
+waits, 5.7 ms in all on the runway), `$3056`, `$1cef2` and `$fcf0`/`$fcf6`/`$fdb6`. The
+simulation outside the drawing is about 1 ms. Inclusive: world `$2d8e` 13.3 ms (runway only),
+cockpit and HUD `$e836` 8.2–8.9 ms, instruments `$cb4c` 3.6–4.0 ms.
+
+The A500 (68000, runway, 125 ms a frame) is CPU-bound: polygon setup `$2de2`, `$13aa`,
+`$2abc`, `$2340` and `$12f6` take 47%, the text plot 13% (16 ms), blitter waits 10%, the
+VBL wait 4%.
+
+**Memory.** It is a 512 KB BaseMem slave: the game (`$720e` on), its data files, both screens,
+the copper lists and every table are in Chip memory. Only ExpMem (16 KB) is elsewhere: the
+stack, the text-plot routines and the `$34fe` bytes of draw code from `$31fa`. The hot
+routines above are all in Chip. Moving more needs the game relocated: it is a plain binary
+with absolute addresses everywhere and no relocation table.
