@@ -223,6 +223,21 @@ def read_word(g, off):
     return int(re.findall(r'0x([0-9a-f]{4})\b', o.split(':', 1)[1])[0], 16)
 
 
+def cmd_peekb(server, g, rest):
+    """peekb OFF... : the byte at each PatchSeg offset (hex), as OFF=VALUE"""
+    was = g.running
+    g.stop()
+    out = []
+    for a in rest.split():
+        off = int(a, 16)
+        o = g.cmd(f'x/1bx {runtime(off):#x}')
+        v = re.findall(r'0x([0-9a-f]{2})\b', o.split(':', 1)[1])[0]
+        out.append(f'{off:x}={v}')
+    if was:
+        g.cont()
+    return ' '.join(out)
+
+
 def cmd_toframe(server, g, rest):
     n = int(rest.split()[0], 16)                          # hex, with or without 0x
     g.stop()
@@ -520,7 +535,7 @@ def cmd_ftrace(server, g, rest):
     return '\n'.join(out) + '\n'
 
 
-server = game_server('f18', commands={'hunks': cmd_hunks, 'frames': cmd_frames, 'toframe': cmd_toframe, 'key': cmd_key, 'menu': cmd_menu,
+server = game_server('f18', commands={'hunks': cmd_hunks, 'frames': cmd_frames, 'toframe': cmd_toframe, 'key': cmd_key, 'peekb': cmd_peekb, 'menu': cmd_menu,
                                       'dump': cmd_dump, 'snap': cmd_snap, 'drawn': cmd_drawn, 'bdrawn': cmd_bdrawn,
                                       'swaps': cmd_swaps, 'blenddiff': cmd_blenddiff,
                                       'shown': cmd_shown, 'sect': cmd_sect, 'ftrace': cmd_ftrace})

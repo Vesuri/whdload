@@ -153,7 +153,7 @@ split" below). **Mixed**: draws, and also writes state the next step reads.
      aircraft, weapons; its static call graph reaches no drawing code), the camera's tile
      (`$3aa04`/`$3aa06`) and the terrain-reload flags `$3a910`; `$22074` the view
      (`$221f0` cockpit, `$22092` outside); `$f45e` the camera position (`$3ab1a`-`$3ab3c`,
-     `$3ab2a`-`$3ab30`) from the viewed object's position (`+$14`-`+$1c`) and matrix (`+$94`
+     `$3ab2a`-`$3ab30`) from the viewed object's position (`+$14`-`+$1c`) and matrix (`+$92`
      up); `$199ac` the altitude band `$3a90c`; `$43f2` terrain zone flags (`$3a923`,
      `$3a924`, `$3a83e`, `$3a982` bit 1; sets `$3a910` on a zone change); `$19a5e` the
      screen-shake sequence (`$3a878`: a table step per frame into `$3a990`, `$3aa3c`,
@@ -245,18 +245,19 @@ late, so the picture lags the simulation by one step (80 ms flying, 140 ms in th
 Per step, in `bl_hook` at `$1192`:
 
 1. Snapshot the poses: for the 17 records of the object table the type (`+$62`), the tile
-   words (`+$06`, `+$0a`), position (`+$14`-`+$1c`), angles (`+$66`-`+$6a`, 28800 a turn)
-   and matrix (`+$94`, 9 words); the outside camera (`$3acea`-`$3acfe`: `$f1d8` builds the
+   words (`+$06`/`+$08` the tile, `+$0a` the quarter tile), position (`+$14`-`+$1c`,
+   absolute: a quarter tile is 2^20, x `+$14`, z `+$1c`), angles (`+$66`-`+$6a`, 28800 a
+   turn) and both matrices (`+$80` and `+$92`, 9 words each: `+$92` the transpose of
+   `+$80`, the objects' drawing turns by it; the cockpit's camera in a look direction,
+   `$3a85f` from the numeric keypad, combines the view's offset angles with `+$80` in
+   `$225b8` and is otherwise the object's angles); the outside camera (`$3acea`-`$3acfe`: `$f1d8` builds the
    camera from `$3acea`-`$3acf2` and the viewed object) and its angles (`$3ab4c`, `$3ab4e`);
    and a key (`$3a83d`, `$3a86c`, `$3a85f`, `$3a869`, `$3a996`, `$3a97e`, the camera's
    tile `$3aa04`/`$3aa06`).
 2. No in-between frames at a key change (a view change, the camera's tile), a camera cut
    (an angle of the outside camera moving more than 1800 of 28800 in a step: the demo's
    cuts move it 5045 and 6960, its camera motion at most about 300; none of the key
-   changes at them), pause (`$3a866`), or a step where the viewed object's tile words
-   (`+$06`, `+$0a`) change: they change a step before the camera's tile (in the key), and
-   the in-between frames of that step drew the view without the aircraft (demo 3, the
-   switch from AILERON ROLL to BREAK TURN, `$c2`). `CUT_HOLD` steps after a cut without
+   changes at them) or pause (`$3a866`). `CUT_HOLD` steps after a cut without
    them: 0 since `ex_redraw` (below); before, the exact frames after a cut lacked the
    aircraft and in-between frames between them showed it.
    The original drops the objects from every exact frame that reloads terrain tiles
@@ -275,9 +276,18 @@ Per step, in `bl_hook` at `$1192`:
    makes field `tick_l`. So a step draws up to `tick_l` - 1 of them by its own timing,
    with no hold-off between steps. A step whose exact frame will reload terrain tiles
    (`$3a910` set at the hook, about one step in ten in the demo's cockpit) has in-between
-   frames too: they call `$f770` with `$3a910` cleared (`bl_restore` puts it back), so the
+   frames too. They call `$f770` with `$3a910` cleared (`bl_restore` puts it back), so the
    reload, which marks every object and loads tiles, stays the exact frame's, and they
-   draw with the tiles already loaded. That exact frame costs 20-120 lines more; its
+   draw with the tiles already loaded; unless an object crosses into another quarter tile
+   in the step (`bl_cross`). Such an object is drawn only from the object lists of the
+   tiles loaded for it: without a reload the in-between frames past the edge drew the view
+   without it (the chase view in demo 1 at `$2f8`), and with one, those on a camera jump
+   with nothing crossing did (the deck at `$4c`). So those frames reload as well, its
+   work buffers left for the exact frame's own reload, and an object keeps the last
+   step's tile words while its blended x and z (`+$14`, `+$1c`) are still in the last
+   step's quarter tile. Objects crossing used to keep this step's pose in every
+   in-between frame, and a crossing viewed object meant no in-between frames at all:
+   about one step in two in the fast chase view. That exact frame costs 20-120 lines more; its
    prediction is the last such frame's cost (`cost_r`, `cost_e` the others').
 3. Save hunk 71, hunk 72 from `$43300` (the instruments' per-buffer lists `$437c8`,
    `$437f0`) and hunk 73 (19 KB, `bl_save`). A blend frame writes only hunks 71-73
@@ -289,9 +299,9 @@ Per step, in `bl_hook` at `$1192`:
    the 7-field demo steps, `$3d539`-`$3d5d9`, `$3d622`-`$3d669` and `$41095`-`$4109f` differ
    from the original's at every compared frame counter; the rest of the state is the
    original's (statecmp), and the drawn 3D view is identical at all 96 (piccmp).
-4. For each, shown at field k (1 to `tick_l` - 1): write the poses k/`tick_l` of the way (objects of the same type and tiles in
-   both snapshots that moved less than 2^20 units; angles the short way round; matrices
-   element by element), run the view's matrix code and the camera on them (`$22074` in the
+4. For each, shown at field k (1 to `tick_l` - 1): write the poses k/`tick_l` of the way
+   (objects of the same type in both snapshots that moved less than 2^20 units; angles the
+   short way round; matrices element by element; the tile words as above), run the view's matrix code and the camera on them (`$22074` in the
    cockpit, `$22188`, the matrix part of `$22092`, outside; then `$f45e`), and draw:
    `$f770`, `$19d28`, `$22e38`, `$1f19c` (as `$11ba`), `$231f6`, the object passes and
    tables (as `$11e0`-`$1274`), the HUD in the cockpit (`$25238`, `$2548a` the dashboard's
@@ -319,6 +329,11 @@ Per step, in `bl_hook` at `$1192`:
    between faded and not (Esc in flight). So `bl_pal` loads, into each list as it is
    published, the fade's level from `$19fa4` while fading, or `*$3a718` while a reload is
    pending, and the game's own swap does the same at its `LoadView` (`bl_swapview`).
+
+The carrier's radar is not blended: its model has 16 orientations, picked by the frame
+counter (`$3a992` & 15 at `$13604`/`$13612`), one a step, so it turns at the step rate
+(12.5 a second flying, 7.1 in the demos). Advancing it in the in-between frames as well
+would turn it 4 to 7 times as fast; the original's speed follows its frame rate.
 
 Then the exact drawing runs on the state the original's runs on. With one in-between frame
 it goes to the buffer of the last exact frame, so a buffer can miss exact frames for a

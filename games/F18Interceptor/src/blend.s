@@ -32,12 +32,12 @@ SWAP_LINE	= 240			; about where WaitBOVP returns in a field
 
 ; snapshot record per object
 SR_TYPE		= 0			; +$62
-SR_TX		= 2			; +$06
-SR_TZ		= 4			; +$0a
+SR_TX		= 2			; +$06, +$08: the tile
+SR_TS		= 6			; +$0a: the quarter tile
 SR_POS		= 8			; +$14, +$18, +$1c
 SR_ANG		= 20			; +$66, +$68, +$6a
-SR_MAT		= 26			; +$94, 9 words
-SR_SIZE		= 44
+SR_MAT		= 26			; +$80 and +$92: two matrices, 9 words each
+SR_SIZE		= 64			; (a power of two: bl_run)
 ; camera after the records
 SC_KEY		= 0			; 12 bytes, a difference means no blending
 SC_POS		= 12			; $3acea-$3acfe: the outside camera, 6 longs
@@ -262,18 +262,6 @@ bl_run
 	bne	.cut
 	cmpm.l	(a0)+,(a1)+
 	bne	.cut
-	; the viewed object crossing into another tile: its tile words change a step before
-	; the camera's (in the key), and in-between frames there drew the view without it
-	move.l	a_h71(pc),a5
-	move.w	$3a996-H71(a5),d0	; its record's offset in the table, 512 a record
-	lsr.w	#8,d0
-	lsr.w	#1,d0
-	mulu.w	#SR_SIZE,d0
-	move.l	bl_prev(pc),a2
-	move.l	bl_cur(pc),a3
-	move.l	SR_TX(a2,d0.l),d1
-	cmp.l	SR_TX(a3,d0.l),d1
-	bne	.none
 	; a camera cut changes none of the key: the outside camera's angles jump (the demo's
 	; cuts 5045 and 6960 of 28800; its motion at most about 300 a step)
 	moveq	#2-1,d1
@@ -321,9 +309,14 @@ bl_run
 	move.l	h73_len(pc),d0
 	bsr	copy
 	SEC_OUT	2
+	bsr	now_rel
+	lea	t_start(pc),a0
+	move.l	d0,(a0)
+	bra.b	.frame1
 .frame	bsr	now_rel
 	lea	t_start(pc),a0
 	move.l	d0,(a0)
+.frame1
 	SEC_IN	1
 	bsr	bl_frame
 	SEC_OUT	1
@@ -437,8 +430,17 @@ bl_frame
 	bsr	panel_save
 	; $1192-$1274 less the simulation's $19a5e
 	move.l	a_h71(pc),a5
-	clr.b	$3a910-H71(a5)		; no terrain reload: the exact frame's (bl_restore)
-	move.l	a_f770(pc),a0
+	; a step that reloads the terrain ($3a910, or the blended camera's $f45e) reloads it
+	; here too: the reload also gathers the tiles' object lists, and an object just past
+	; a tile edge is in none of the old ones. The reload's work buffers stay, hunks 71
+	; and 73 go back (bl_restore), and the exact frame reloads again. Not ex_redraw:
+	; it draws after the exact frame's reload, without one
+	move.b	bl_redraw(pc),d0
+	bne.b	.norl
+	move.b	bl_cross(pc),d0
+	bne.b	.rl
+.norl	clr.b	$3a910-H71(a5)
+.rl	move.l	a_f770(pc),a0
 	jsr	(a0)
 	move.l	a_19d28(pc),a0
 	jsr	(a0)
@@ -699,19 +701,19 @@ back_planes
 
 ; the poses of this step into the snapshot at a1
 bl_snap
+	movem.l	d2-d7/a2-a3,-(a7)
 	lea	$3b23c-H71(a5),a0
 	moveq	#NOBJ-1,d0
 .rec	move.b	$62(a0),SR_TYPE(a1)
-	move.w	$06(a0),SR_TX(a1)
-	move.w	$0a(a0),SR_TZ(a1)
+	move.l	$06(a0),SR_TX(a1)
+	move.w	$0a(a0),SR_TS(a1)
 	move.l	$14(a0),SR_POS(a1)
 	move.l	$18(a0),SR_POS+4(a1)
 	move.l	$1c(a0),SR_POS+8(a1)
 	move.l	$66(a0),SR_ANG(a1)
 	move.w	$6a(a0),SR_ANG+4(a1)
-	movem.l	$94(a0),d1-d4		; 8 words
-	movem.l	d1-d4,SR_MAT(a1)
-	move.w	$a4(a0),SR_MAT+16(a1)
+	movem.l	$80(a0),d1-d7/a2-a3	; 18 words
+	movem.l	d1-d7/a2-a3,SR_MAT(a1)
 	lea	512(a0),a0
 	lea	SR_SIZE(a1),a1
 	dbf	d0,.rec
@@ -728,10 +730,13 @@ bl_snap
 	movem.l	$3acea-H71(a5),d0-d5
 	movem.l	d0-d5,SC_POS(a1)
 	move.l	$3ab4c-H71(a5),SC_ANG(a1)
+	movem.l	(a7)+,d2-d7/a2-a3
 	rts
 
 ; write the poses k/3 (d7) of the way from bl_prev to bl_cur into the live state
 bl_blend
+	lea	bl_cross(pc),a0
+	clr.b	(a0)
 	lea	$3b23c-H71(a5),a0
 	move.l	bl_prev(pc),a1
 	move.l	bl_cur(pc),a2
@@ -740,9 +745,6 @@ bl_blend
 	beq	.skip
 	move.b	SR_TYPE(a1),d0
 	cmp.b	SR_TYPE(a2),d0
-	bne	.skip
-	move.l	SR_TX(a1),d0		; both tile words
-	cmp.l	SR_TX(a2),d0
 	bne	.skip
 	; jumps of 2^20 units (5120 ft) a step are a teleport, not motion
 	moveq	#3-1,d5
@@ -776,9 +778,32 @@ bl_blend
 	move.w	d0,$66(a0,d4.w)
 	addq.w	#2,d4
 	dbf	d5,.a
-	; matrix
+	; across a tile edge the tile words are the last step's while the blended position
+	; ($14 x, $1c z: a quarter tile is 2^20) is still in its quarter tile: the object is
+	; drawn only where its tile words say it is
+	move.l	SR_TX(a1),d0
+	move.w	SR_TS(a1),d1
+	cmp.l	SR_TX(a2),d0
+	bne.b	.tile
+	cmp.w	SR_TS(a2),d1
+	beq.b	.mat
+.tile	lea	bl_cross(pc),a3
+	st	(a3)
+	move.l	SR_POS(a1),d2
+	move.l	$14(a0),d3
+	eor.l	d3,d2
+	and.l	#$fff00000,d2
+	bne.b	.mat
+	move.l	SR_POS+8(a1),d2
+	move.l	$1c(a0),d3
+	eor.l	d3,d2
+	and.l	#$fff00000,d2
+	bne.b	.mat
+	move.l	d0,$06(a0)
+	move.w	d1,$0a(a0)
+.mat	; the matrices
 	moveq	#0,d4
-	moveq	#9-1,d5
+	moveq	#18-1,d5
 .m	move.w	SR_MAT(a2,d4.w),d0
 	move.w	SR_MAT(a1,d4.w),d1
 	ext.l	d0
@@ -787,7 +812,7 @@ bl_blend
 	muls.l	d7,d0
 	divs.l	tick_l(pc),d0
 	add.l	d1,d0
-	move.w	d0,$94(a0,d4.w)
+	move.w	d0,$80(a0,d4.w)
 	addq.w	#2,d4
 	dbf	d5,.m
 .skip	lea	512(a0),a0
@@ -1089,6 +1114,8 @@ ex_last		dc.w	-1		; the buffer of the last exact frame
 bl_valid	dc.b	0		; bl_prev holds the last step's poses
 bl_reload	dc.b	0		; the step's exact frame reloads terrain tiles
 bl_redraw	dc.b	0		; ex_redraw's frame: no panel work
+bl_cross	dc.b	0		; an object crossed a tile edge this step (bl_blend)
+bl_pad		dc.b	0
 bl_hold		dc.b	0		; steps after a cut still without in-between frames
 	even
 cost_r		dc.l	0		; lines an exact frame that reloaded terrain took
