@@ -236,10 +236,8 @@ drawn frame instead of once per step.
 ### The frames between steps
 
 The `enhanced` build (CUSTOM1 on a 68020 or better) runs a step every `tick_l` fields:
-4 while flying (12.5 steps a second on PAL, the speed 2.0 runs at on fast machines; 1.7x
-the flight model's real time) and 7 in the demos (`$3a95e` 3, the rolling demo, or 2, the
-manoeuvres': 7.1 a second, the flight model's real time, a step being 0.139 s). `tick_clock`
-sets it at each swap. The fields after each step's own frame are in-between frames,
+7 (`STEP_FIELDS`), 7.1 steps a second on PAL, the flight model's real time (a step is
+0.139 s), flying and in the demos alike. `tick_clock` sets it at each swap. The fields after each step's own frame are in-between frames,
 blended between the last step and this one. The step's exact frame is then shown a step
 late, so the picture lags the simulation by one step (80 ms flying, 140 ms in the demos).
 Per step, in `bl_hook` at `$1192`:
@@ -356,7 +354,7 @@ Per step, in `bl_hook` at `$1192`:
 
 The carrier's radar is not blended: its model has 16 orientations, picked by the frame
 counter (`$3a992` & 15 at `$13604`/`$13612`), one a step, so it turns at the step rate
-(12.5 a second flying, 7.1 in the demos). Advancing it in the in-between frames as well
+(7.1 a second). Advancing it in the in-between frames as well
 would turn it 4 to 7 times as fast; the original's speed follows its frame rate.
 
 Then the exact drawing runs on the state the original's runs on. With one in-between frame

@@ -487,13 +487,11 @@ pl_main
 	PL_END
 
 	IFD	ENHANCED
-; Enhanced framerate: a simulation step every tick_l fields while flying (blend.s):
-; FLY_FIELDS (12.5 steps a second on PAL, 2.0's speed on fast machines), DEMO_FIELDS in
-; the demos (7.1, the flight model's real time: a step is 0.139 s, internals.md).
+; Enhanced framerate: a simulation step every STEP_FIELDS fields while flying (blend.s):
+; 7.1 steps a second on PAL, the flight model's real time (a step is 0.139 s, internals.md).
 ; The frame $1124 runs unchanged (simulation and its exact draw); the swap waits for
 ; the step's field instead of the game's 15 fps timer.device wait.
-FLY_FIELDS = 4
-DEMO_FIELDS = 7
+STEP_FIELDS = 7
 pl_enhanced
 	PL_START
 	PL_PS	$08286,tick_clock	; the swap's WaitBOVP
@@ -543,15 +541,8 @@ tick_clock
 	bsr	rs_cinval		; the planes and the dashboard's image may change
 	ENDC
 	bra	speed_regulation
-.flying	move.l	a_h71(pc),a0		; the step's length: the demos ($3a95e 3, the rolling
-	moveq	#FLY_FIELDS,d1		; demo; 2, the manoeuvres') at real time
-	move.b	$3a95e-H71(a0),d0
-	cmp.b	#2,d0
-	beq.b	.demo
-	cmp.b	#3,d0
-	bne.b	.len
-.demo	moveq	#DEMO_FIELDS,d1
-.len	lea	tick_l(pc),a0
+.flying	moveq	#STEP_FIELDS,d1		; the step's length: real time, flying and demos
+	lea	tick_l(pc),a0
 	move.l	d1,(a0)
 	move.b	bl_reload(pc),d0	; outside, a frame that reloaded terrain: drawn again
 	beq.b	.noredraw

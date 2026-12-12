@@ -392,7 +392,7 @@ def cmd_blenddiff(server, g, rest):
 def cmd_shown(server, g, rest):
     """shown FIELDS: of FIELDS fields, those that showed a new picture (the enhanced build's
     VBL counters, found through hunk 62's last bytes), and the ticks (frame counter steps)
-    with the fields per tick (4 flying, 7 in the demos)"""
+    with the fields per tick (7)"""
     n = int(rest.split()[0])
     was = g.running
     g.stop()
