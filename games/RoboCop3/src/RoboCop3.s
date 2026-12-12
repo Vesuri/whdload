@@ -1,0 +1,354 @@
+;*---------------------------------------------------------------------------
+; Program:	RoboCop3.s
+; Contents:	Slave for "RoboCop 3" (c) 1992 Ocean
+; Author:	Mr.Larmer/Wanted Team
+; History:	14.07.99 - v1.3 (Mr.Larmer)
+;		Reconstructed from the shipped v1.3 slave (no source was
+;		published); vasm -no-opt rebuilds it byte for byte. Labels and
+;		comments are the reconstruction's.
+; Requires:	WHDLoad 10+
+;---------------------------------------------------------------------------*
+
+		INCLUDE	whdload.i
+		INCLUDE	hardware/custom.i
+		INCLUDE	hardware/dmabits.i
+
+_custom		= $dff000
+
+;======================================================================
+
+_base		SLAVE_HEADER			;ws_Security + ws_ID
+		dc.w	10			;ws_Version
+		dc.w	WHDLF_Disk|WHDLF_NoError|WHDLF_EmulTrap|WHDLF_NoDivZero ;ws_flags
+		dc.l	$100000			;ws_BaseMemSize
+		dc.l	0			;ws_ExecInstall
+		dc.w	_Start-_base		;ws_GameLoader
+		dc.w	0			;ws_CurrentDir
+		dc.w	0			;ws_DontCache
+_keydebug	dc.b	0			;ws_keydebug
+_keyexit	dc.b	$59			;ws_keyexit = F10
+_expmem		dc.l	0			;ws_ExpMem
+		dc.w	_name-_base		;ws_name
+		dc.w	_copy-_base		;ws_copy
+		dc.w	_info-_base		;ws_info
+
+_name		dc.b	"RoboCop 3",0
+_copy		dc.b	"1992 Ocean",0
+_info		dc.b	"installed & fixed by Mr.Larmer",10
+		dc.b	"Version 1.3 (14.07.1999)",0
+		dc.b	0
+		EVEN
+
+;======================================================================
+
+_Start		lea	(_resload,pc),a1
+		move.l	a0,(a1)
+		moveq	#CACRF_EnableI,d0	;instruction cache on
+		move.l	d0,d1
+		jsr	(resload_SetCACR,a0)
+
+		lea	(_tags,pc),a0
+		move.l	(_resload,pc),a2
+		jsr	(resload_Control,a2)
+
+	;the boot block
+		lea	($864).w,a0
+		moveq	#0,d0
+		move.l	#$400,d1
+		moveq	#1,d2
+		bsr.w	_DiskLoad
+
+		move.w	#DMAF_SETCLR|DMAF_MASTER|DMAF_COPPER,(_custom+dmacon).l
+
+	;the boot block's setup routine: two versions of the boot block
+		cmpi.l	#$ebfb2b61,(4,a0)
+		bne.b	.other
+		jsr	($122,a0)
+		bra.b	.boot
+.other		cmpi.l	#$bda4850b,(4,a0)
+		bne.w	_WrongVer
+		jsr	($d6,a0)
+
+	;the loader
+.boot		lea	($864).w,a0
+		move.l	#$3800,d0
+		move.l	#$2000,d1
+		moveq	#1,d2
+		bsr.w	_DiskLoad
+	;the directory
+		lea	($3078).w,a0
+		move.l	#$2c00,d0
+		move.l	#$800,d1
+		moveq	#1,d2
+		bsr.w	_DiskLoad
+
+	;the loader's routines: two returned at once, five jump to ours
+		move.w	#$4e75,d0		;rts
+		move.w	d0,($abc).w
+		move.w	d0,($ac8).w
+		move.w	#$4ef9,d0		;jmp
+		move.w	d0,($8ba).w
+		pea	(_LoadTrack,pc)
+		move.l	(sp)+,($8bc).w
+		move.w	d0,($ad4).w
+		pea	(_SaveTrack,pc)
+		move.l	(sp)+,($ad6).w
+		move.w	d0,($b42).w
+		pea	(_LoadFile,pc)
+		move.l	(sp)+,($b44).w
+		move.w	d0,($11a2).w
+		pea	(_DiskChange,pc)
+		move.l	(sp)+,($11a4).w
+		move.w	d0,($1228).w
+		pea	(_LoadSector,pc)
+		move.l	(sp)+,($122a).w
+		move.w	#$6004,($1b84).w	;bra.b: skips 4 bytes
+		lea	($1dd6).w,a0		;the loader's cache handlers
+		bsr.w	_PatchTraps
+		jsr	($86c).w
+
+	;the main program
+		lea	(_code,pc),a0
+		move.l	a0,d1
+		move.l	#$8cb8,d2
+		bsr.w	_LoadFile
+
+		move.w	#$6002,($149c6).l	;bra.b: skips 2 bytes
+		move.l	#$4e714eb9,($152e0).l	;nop, jsr
+		pea	(_Fix152e0,pc)
+		move.l	(sp)+,($152e4).l
+
+	;PAL ('l') or NTSC ('o') version, and the monitor it needs
+		move.l	(_monitor,pc),d0
+		move.b	($10e54).l,d1
+		cmpi.b	#'l',d1
+		beq.b	_Pal
+		cmpi.b	#'o',d1
+		beq.b	_Ntsc
+
+_WrongVer	subq.l	#8,sp
+		pea	(TDREASON_WRONGVER).w
+_Abort		move.l	(_resload,pc),-(sp)
+		addq.l	#resload_Abort,(sp)
+		rts
+
+_Pal		cmpi.l	#PAL_MONITOR_ID,d0
+		beq.b	_Run
+		clr.l	-(sp)
+		clr.l	-(sp)
+		pea	(TDREASON_MUSTPAL).w
+		bra.b	_Abort
+
+_Ntsc		cmpi.l	#NTSC_MONITOR_ID,d0
+		beq.b	_Run
+		clr.l	-(sp)
+		clr.l	-(sp)
+		pea	(TDREASON_MUSTNTSC).w
+		bra.b	_Abort
+
+_Run		jmp	($8cb8).l
+
+;--------------------------------
+
+_tags		dc.l	WHDLTAG_Private3	;non-zero for registered users
+_registered	dc.l	0
+		dc.l	WHDLTAG_MONITOR_GET
+_monitor	dc.l	0
+		dc.l	TAG_DONE
+
+;--------------------------------
+
+; called from the main program at $152e0 in place of what it did there
+_Fix152e0	sub.l	d0,($30,a0)
+		sub.l	d0,($40,a0)
+		rts
+
+;--------------------------------
+; the game's three cache handlers (exception handlers, hence rte): both caches
+; on, both off, flush
+
+_TrapCacheOn	movem.l	d0-d1/a0-a1,-(sp)
+		move.l	#CACRF_EnableI|CACRF_EnableD,d0
+		move.l	d0,d1
+_SetCACR	move.l	(_resload,pc),a0
+		jsr	(resload_SetCACR,a0)
+		movem.l	(sp)+,d0-d1/a0-a1
+		rte
+
+_TrapCacheOff	movem.l	d0-d1/a0-a1,-(sp)
+		moveq	#0,d0
+		move.l	#CACRF_EnableI|CACRF_EnableD,d1
+		bra.b	_SetCACR
+
+_TrapFlush	movem.l	d0-d1/a0-a1,-(sp)
+		move.l	(_resload,pc),a0
+		jsr	(resload_FlushCache,a0)
+		movem.l	(sp)+,d0-d1/a0-a1
+		rte
+
+;--------------------------------
+; d1 = file name, d2 = destination: find the name's hash in the directory at
+; $3078 (hash, offset on the disk, size), read its first sector, decrunch it
+; (the loader at $de8 reads the rest through _LoadSector), then patch the result
+
+_LoadFile	movem.l	d0-a6,-(sp)
+		move.l	d1,a0
+		move.l	d2,d6
+		moveq	#-1,d0
+.len		addq.l	#1,d0
+		tst.b	(a0)+
+		bne.b	.len
+		move.l	d0,d5
+		subq.l	#1,d0
+		move.l	d1,a0
+		moveq	#0,d1
+		moveq	#0,d2
+		moveq	#0,d3
+		moveq	#0,d4
+.hash		move.b	(a0)+,d4
+		add.b	d4,d1
+		ror.b	d4,d1
+		eor.b	d4,d2
+		rol.b	#1,d2
+		mulu.w	d0,d4
+		sub.l	d4,d3
+		dbf	d0,.hash
+		move.l	d5,d0
+		lsl.l	#8,d0
+		move.b	d1,d0
+		lsl.l	#8,d0
+		move.b	d2,d0
+		lsl.l	#8,d0
+		move.b	d3,d0
+
+		lea	($3078).w,a1
+		move.l	#$5c00,d1
+.find		cmp.l	(a1)+,d0
+		beq.b	.found
+		add.l	(a1)+,d1
+		addq.l	#4,a1
+		bra.b	.find
+
+.found		move.l	d1,($1066).w
+		bsr.w	_LoadSector
+		addi.l	#$200,($1066).w
+		lea	($8a78).l,a0
+		move.l	d6,a1
+		jsr	($de8).w		;decrunch
+
+		lea	($4f250).l,a2
+		cmpi.w	#$33c0,(a2)
+		bne.b	.scan
+		cmpi.l	#$00b00e00,(2,a2)
+		bne.b	.scan
+		move.w	#$6004,(a2)		;skip move.w d0,$b00e00
+
+.scan		exg	a0,a1
+.next		cmpi.w	#$23fc,(a0)
+		bne.b	.1
+		cmpi.l	#$12345678,(2,a0)
+		bne.b	.1
+		cmpi.l	#$00c00000,(6,a0)
+		bne.b	.1
+		move.w	#$603e,(a0)		;skip the move.l #$12345678,$c00000 probe
+.1		cmpi.w	#$41f9,(a0)
+		bne.b	.2
+		cmpi.l	#$07f00000,(2,a0)
+		bne.b	.2
+		move.w	#$606a,(a0)		;skip the lea $7f00000 probe
+		move.l	#$00bfe001,($1fc,a0)	;an address the skipped code set
+.2		cmpi.l	#$2f00203c,(a0)
+		bne.b	.3
+		cmpi.l	#$00001919,(4,a0)
+		bne.b	.3
+		cmpi.l	#$4e7b0002,(8,a0)
+		bne.b	.3
+		move.w	#$4ef9,d0		;at movec d0,cacr code: the handlers
+		bsr.b	_PatchTraps
+.3		addq.l	#2,a0
+		cmp.l	a0,a1
+		bhi.b	.next
+		movem.l	(sp)+,d0-a6
+		rts
+
+; a0 = the game's three cache handlers, at +0, +$10 and +$1c: jump to ours
+_PatchTraps	move.w	d0,(a0)
+		pea	(_TrapCacheOn,pc)
+		move.l	(sp)+,(2,a0)
+		move.w	d0,($10,a0)
+		pea	(_TrapCacheOff,pc)
+		move.l	(sp)+,($12,a0)
+		move.w	d0,($1c,a0)
+		pea	(_TrapFlush,pc)
+		move.l	(sp)+,($1e,a0)
+		rts
+
+;--------------------------------
+
+_LoadSector	lea	($8a78).l,a0
+		move.l	($1066).w,d0
+		move.l	#$200,d1
+		lea	(_disk,pc),a1
+		moveq	#0,d2
+		move.b	(a1),d2
+		bra.w	_DiskLoad
+
+; d1 = the disk's name: its fifth letter is the disk number
+_DiskChange	movem.l	d0-d1/a0-a1,-(sp)
+		move.l	d1,a0
+		moveq	#0,d0
+		move.b	(5,a0),d0
+		subi.b	#'@',d0
+		lea	(_disk,pc),a1
+		move.b	d0,(a1)
+		lea	($3078).w,a0
+		move.l	#$2c00,d0
+		move.l	#$800,d1
+		moveq	#0,d2
+		move.b	(a1),d2
+		bsr.b	_DiskLoad
+		jsr	($f44).w
+		move.l	d0,($106a).w
+		movem.l	(sp)+,d0-d1/a0-a1
+		moveq	#1,d0
+		rts
+
+; d0 = track, a1 = destination
+_LoadTrack	movem.l	d0-d1/a0-a1,-(sp)
+		move.l	a1,a0
+		andi.l	#15,d0
+		mulu.w	#$1600,d0
+		lea	(_disk,pc),a1
+		moveq	#0,d2
+		move.b	(a1),d2
+		bsr.b	_DiskLoad
+		movem.l	(sp)+,d0-d1/a0-a1
+		moveq	#0,d0
+		rts
+
+; the high scores, into Disk.3 (registered users only)
+_SaveTrack	movem.l	d0-d1/a0-a1,-(sp)
+		move.l	(_registered,pc),d2
+		beq.b	.done
+		exg	d0,d1
+		andi.l	#15,d1
+		mulu.w	#$1600,d1
+		lea	(_savename,pc),a0
+		move.l	(_resload,pc),a2
+		jsr	(resload_SaveFileOffset,a2)
+.done		movem.l	(sp)+,d0-d1/a0-a1
+		moveq	#0,d0
+		rts
+
+_disk		dc.b	1
+_savename	dc.b	"Disk.3",0
+_code		dc.b	"CODE",0
+		EVEN
+_resload	dc.l	0
+
+_DiskLoad	movem.l	d0-d1/a0-a2,-(sp)
+		move.l	(_resload,pc),a2
+		jsr	(resload_DiskLoad,a2)
+		movem.l	(sp)+,d0-d1/a0-a2
+		rts
+		dc.w	0			;pads the hunk as shipped (vasm would pad with a nop)
