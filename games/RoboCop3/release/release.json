@@ -1,0 +1,14 @@
+{
+  "archives": [
+    {
+      "input": "RoboCop3.lha",
+      "output": "RoboCop3Enhanced-{version}-{date}.lha",
+      "replace": {
+        "RoboCop3 Install/RoboCop3.Slave": "build:RoboCop3",
+        "RoboCop3 Install/README": "release/ReadMe"
+      },
+      "add": {},
+      "remove": []
+    }
+  ]
+}
