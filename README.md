@@ -40,6 +40,7 @@ ReadMe and only the files that changed replaced. Install it as you would the ori
 | Red Baron Enhanced | JOTD | [3.0b (13.10.2026)](https://github.com/Vesuri/whdload/releases/tag/RedBaronEnhanced-3.0b-20261013) |
 | Road Rash Enhanced | JOTD | [3.0b (11.11.2026)](https://github.com/Vesuri/whdload/releases/tag/RoadRashEnhanced-3.0b-20261111) |
 | Robinson's Requiem Enhanced | CFou! | [2.0b (19.11.2026)](https://github.com/Vesuri/whdload/releases/tag/RobinsonsRequiemEnhanced-2.0b-20261119) |
+| RoboCop 3 Enhanced | Mr.Larmer | not yet released |
 | Star Wars Enhanced | StingRay | [3.0b (16.11.2026)](https://github.com/Vesuri/whdload/releases/tag/StarWarsEnhanced-3.0b-20261116) |
 | Stellar 7 Enhanced | Psygore | [2.0b (07.11.2026)](https://github.com/Vesuri/whdload/releases/tag/Stellar7Enhanced-2.0b-20261107) |
 | Stunt Car Racer Enhanced | Codetapper and StingRay | [2.0b (27.11.2026)](https://github.com/Vesuri/whdload/releases/tag/StuntCarRacerEnhanced-2.0b-20261127) |
