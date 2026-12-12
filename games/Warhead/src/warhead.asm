@@ -807,11 +807,13 @@ _lphase		lea	_lmode(pc),a0
 		beq	.last
 		move.l	($101c).w,d2
 		sub.l	(_ltn-_lmode,a0),d2
+	IFND	FORCEUD
 		bmi	.fr
+	ENDC
 		cmp.b	#3,(_lskip-_lmode,a0)	;behind: no frames for this tick
 		bhs	.fr
 		addq.b	#1,(_lskip-_lmode,a0)
-		bsr	_tick
+		bsr	_ltickud
 		bra	.loop
 .fr		sf	(_lskip-_lmode,a0)
 		move.w	(_lk-_lmode,a0),d0	;halfway from the last tick's
@@ -824,7 +826,7 @@ _lphase		lea	_lmode(pc),a0
 		move.l	($101c).w,d2
 		sub.l	(_ltn-_lmode,a0),d2
 		bmi	.ex
-		bsr	_tick			;the next tick due: not its own
+		bsr	_ltickud		;the next tick due: not its own
 		bra	.loop
 .ex		bsr	.own
 		bra	.loop
@@ -1275,11 +1277,13 @@ _dock		EXPT
 		addq.l	#2,(a0)
 		move.l	($101c).w,d2
 		sub.l	(a0),d2
+	IFND	FORCEUD
 		bmi	.fr
+	ENDC
 		cmp.b	#3,(_dskip-_dtn,a0)	;behind: no frames for this tick
 		bhs	.fr
 		addq.b	#1,(_dskip-_dtn,a0)
-		bsr	_tick
+		bsr	_dtickud
 		bra	.keys
 .fr		sf	(_dskip-_dtn,a0)
 		tst.b	(_dpv-_dtn,a0)
@@ -1290,7 +1294,7 @@ _dock		EXPT
 		move.l	($101c).w,d2
 		sub.l	(a0),d2
 		bmi	.own
-		bsr	_tick			;the next tick due: not its own
+		bsr	_dtickud		;the next tick due: not its own
 		bra	.keys
 .own		moveq	#0,d0
 		bsr	_dfr
@@ -1504,6 +1508,26 @@ _vtests		dc.l	0			;comparisons
 _vbad		dc.l	0			;comparisons with a difference
 _vdiffs		dc.l	0			;longs different, all comparisons
 	ENDC
+; a docked (and with $4fe80) or launch tick without a frame of its own: its presentation's
+; game parts as its frame would run them (the HUD's opening and closing $5923c, the
+; annunciators' counters and sounds $4fe80), their drawing skipped, then counted
+_dtickud	bsr	_skon
+		jsr	$5923c
+		jsr	$4fe80
+		bra	_skoff
+_ltickud	bsr	_skon
+		jsr	$5923c
+_skoff		move.l	a0,-(a7)
+		lea	_skip(pc),a0
+		sf	(a0)
+		move.l	(a7)+,a0
+		bra	_tick
+_skon		move.l	a0,-(a7)
+		lea	_skip(pc),a0
+		st	(a0)
+		move.l	(a7)+,a0
+		rts
+
 ; a tick counted where the game's swap ($5ad2a) would count it, the pause (P: $766c,
 ; set by the keyboard interrupt) waited out first as that swap does: a key to go on
 _tick		tst.w	($766c).w
