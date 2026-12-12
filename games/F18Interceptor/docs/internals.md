@@ -247,10 +247,12 @@ Per step, in `bl_hook` at `$1192`:
 1. Snapshot the poses: for the 17 records of the object table the type (`+$62`), the tile
    words (`+$06`/`+$08` the tile, `+$0a` the quarter tile), position (`+$14`-`+$1c`,
    absolute: a quarter tile is 2^20, x `+$14`, z `+$1c`), angles (`+$66`-`+$6a`, 28800 a
-   turn) and both matrices (`+$80` and `+$92`, 9 words each: `+$92` the transpose of
-   `+$80`, the objects' drawing turns by it; the cockpit's camera in a look direction,
-   `$3a85f` from the numeric keypad, combines the view's offset angles with `+$80` in
-   `$225b8` and is otherwise the object's angles); the outside camera (`$3acea`-`$3acfe`: `$f1d8` builds the
+   turn: the step builds both matrices from them at `$2202c`, `+$80` by `$22b52` and
+   `+$92`, its transpose and what the objects' drawing turns by, by `$22bec` from the
+   negated angles; in every recorded demo state `+$80` is exactly that, `+$92` within 2;
+   the cockpit's camera in a look direction, `$3a85f` from the numeric keypad, turns
+   `+$80` by the view's offset angles and takes angles back out of it in `$225b8`, and is
+   otherwise the object's angles); the outside camera (`$3acea`-`$3acfe`: `$f1d8` builds the
    camera from `$3acea`-`$3acf2` and the viewed object) and its angles (`$3ab4c`, `$3ab4e`);
    the terrain's tile (`$3aa04`/`$3aa06`, and its and the quarter tile's index
    `$3a908`/`$3a909`, which `$f54e` sets before the step's drawing: from the viewed
@@ -316,13 +318,20 @@ Per step, in `bl_hook` at `$1192`:
    original's (statecmp), and the drawn 3D view is identical at all 96 (piccmp).
 4. For each, shown at field k (1 to `tick_l` - 1): write the poses k/`tick_l` of the way
    (objects of the same type in both snapshots that moved less than 2^20 units; angles the
-   short way round; matrices element by element; the tile words as above), run the view's matrix code and the camera on them (`$22074` in the
+   short way round; the matrices built from the blended angles by `$22032`, the step's
+   own code, as element by element they are no rotation; the tile words as above), run the view's matrix code and the camera on them (`$22074` in the
    cockpit, `$22188`, the matrix part of `$22092`, outside; then `$f45e`), and draw:
    `$f770`, `$19d28`, `$22e38`, `$1f19c` (as `$11ba`), `$231f6`, the object passes and
    tables (as `$11e0`-`$1274`), the HUD in the cockpit (`$25238`, `$2548a` the dashboard's
    top over the view, `$27d78` the HUD itself; not when the viewed object is type `$30`, as
    `$12a4`) or the outside view's speed and altitude text (`$26a10`, `$26ade`, `$2697a`,
-   `$26db2`, as `$13f8`), `$1fc58`, `$1fab6`. Not the simulation's `$19a5e`, not `$3d4c`,
+   `$26db2`, as `$13f8`), `$1fc58`, `$1fab6`. In a look direction the camera's angles
+   are blended too (`lk_hook` for the `bsr $225b8` at `$22366`): each step's are taken out
+   of a matrix built from its angles, and blended. Straight down `$225b8`'s pitch cosine
+   is near 0 and the heading and roll come from dividing small elements, so they jitter
+   between poses (the original's frames about 1.5 degrees a step in demo 1's look down);
+   taken from each in-between frame's pose they turned the view 2-5 degrees back and
+   forth a field. Not the simulation's `$19a5e`, not `$3d4c`,
    `$4aa0` (sound), nor the panel's instruments.
 5. The panel's rows (after the view's `$3aa3c` rows: 145-199 in the cockpit, 168-199
    outside, the speed and altitude strip; no in-between frames with a taller panel than

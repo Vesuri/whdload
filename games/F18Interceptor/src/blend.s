@@ -35,7 +35,6 @@ SR_TX		= 2			; +$06, +$08: the tile
 SR_TS		= 6			; +$0a: the quarter tile
 SR_POS		= 8			; +$14, +$18, +$1c
 SR_ANG		= 20			; +$66, +$68, +$6a
-SR_MAT		= 26			; +$80 and +$92: two matrices, 9 words each
 SR_SIZE		= 64			; (a power of two: bl_run)
 ; camera after the records
 SC_KEY		= 0			; 8 bytes, a difference means no blending
@@ -131,6 +130,7 @@ pl_blend
 	PL_START
 	PL_PS	$01192,bl_hook		; jsr $f770, the drawing's first call
 	PL_PS	$082c6,bl_swapview	; the swap's LoadView: the palette first (bl_pal)
+	PL_PSS	$22366,lk_hook,6	; bsr $225b8, movem.l d4-d6,$3ab40: a look direction's camera
 	PL_END
 
 ; < d0 = PatchSeg offset  > d0 = address, 0 past the end
@@ -455,12 +455,16 @@ bl_frame
 	lea	bl_trl(pc),a0
 	sne	(a0)
 .tdone	; the view's matrices and the camera position from the blended poses
+	lea	bl_infr(pc),a0
+	st	(a0)
 	tst.b	$3a83d-H71(a5)
 	bne.b	.out
 	move.l	a_22074(pc),a0
 	bra.b	.view
 .out	move.l	a_22188(pc),a0
 .view	jsr	(a0)
+	lea	bl_infr(pc),a0
+	clr.b	(a0)
 	move.l	a_f45e(pc),a0
 	jsr	(a0)
 	move.l	a_24038(pc),a0
@@ -806,8 +810,6 @@ bl_snap
 	move.l	$1c(a0),SR_POS+8(a1)
 	move.l	$66(a0),SR_ANG(a1)
 	move.w	$6a(a0),SR_ANG+4(a1)
-	movem.l	$80(a0),d1-d7/a2-a3	; 18 words
-	movem.l	d1-d7/a2-a3,SR_MAT(a1)
 	lea	512(a0),a0
 	lea	SR_SIZE(a1),a1
 	dbf	d0,.rec
@@ -832,6 +834,10 @@ bl_snap
 bl_blend
 	lea	bl_cross(pc),a0
 	clr.b	(a0)
+	lea	bl_bl(pc),a0
+	moveq	#NOBJ-1,d0
+.clr	clr.b	(a0)+
+	dbf	d0,.clr
 	lea	$3b23c-H71(a5),a0
 	move.l	bl_prev(pc),a1
 	move.l	bl_cur(pc),a2
@@ -896,20 +902,19 @@ bl_blend
 	bne.b	.mat
 	move.l	d0,$06(a0)
 	move.w	d1,$0a(a0)
-.mat	; the matrices
-	moveq	#0,d4
-	moveq	#18-1,d5
-.m	move.w	SR_MAT(a2,d4.w),d0
-	move.w	SR_MAT(a1,d4.w),d1
-	ext.l	d0
-	ext.l	d1
-	sub.l	d1,d0
-	muls.l	d7,d0
-	divs.l	tick_l(pc),d0
-	add.l	d1,d0
-	move.w	d0,$80(a0,d4.w)
-	addq.w	#2,d4
-	dbf	d5,.m
+.mat	; the matrices from the blended angles, as the step builds them ($2202c: +$80
+	; from +$66-+$6a, +$92 from their negations); blended element by element they are
+	; not rotations, and the look directions' camera ($225b8) takes angles back out of
+	; +$80: near straight down that turned the view back between the steps
+	movem.l	d0-d7/a0-a3,-(a7)
+	move.l	a0,a1
+	movem.w	$66(a1),d4-d6
+	move.l	a_22032(pc),a0
+	jsr	(a0)
+	movem.l	(a7)+,d0-d7/a0-a3
+	lea	bl_bl+NOBJ-1(pc),a3
+	sub.w	d6,a3
+	st	(a3)
 .skip	lea	512(a0),a0
 	lea	SR_SIZE(a1),a1
 	lea	SR_SIZE(a2),a2
@@ -964,6 +969,71 @@ bl_blend
 	neg.l	d0
 	cmp.l	SC_POS+8(a3),d0
 .rx	rts
+
+; a look direction's camera ($22366 in $22074): $225b8 takes the camera's angles out of
+; the object's +$80 (a4) turned by the look's offsets (d0, d2, d4). Straight down the
+; pitch's cosine is near 0 and the heading and roll come from dividing small elements, so
+; they jitter from one pose to the next (the original's frames too, about 1.5 degrees);
+; in an in-between frame they are blended from the two steps' instead, each taken from a
+; matrix built from that step's angles (as $2202c builds +$80). > d4-d6 into $3ab40
+lk_hook
+	movem.l	d0-d3/d7/a0-a6,-(a7)
+	lea	lk_off(pc),a2
+	movem.w	d0/d2/d4,(a2)
+	move.b	bl_infr(pc),d1
+	beq	.exact
+	move.l	a_h71(pc),a5
+	lea	$3b23c-H71(a5),a2
+	move.l	a0,d1
+	sub.l	a2,d1
+	lsr.l	#8,d1
+	lsr.l	#1,d1			; the object (512 bytes a record)
+	cmp.l	#NOBJ,d1
+	bhs	.exact
+	lea	bl_bl(pc),a2
+	tst.b	(a2,d1.l)		; not blended: at this step's pose
+	beq	.exact
+	lsl.l	#6,d1			; SR_SIZE
+	move.l	d1,a6
+	move.l	bl_prev(pc),a3
+	add.l	a6,a3
+	bsr.b	.end
+	lea	lk_a(pc),a2
+	movem.l	d4-d6,(a2)
+	move.l	bl_cur(pc),a3
+	add.l	a6,a3
+	bsr.b	.end
+	move.l	bl_k(pc),d7
+	lea	lk_a(pc),a2
+	move.l	d4,d2
+	move.l	(a2)+,d1
+	bsr	lerp_angle
+	move.l	d0,d4
+	move.l	d5,d2
+	move.l	(a2)+,d1
+	bsr	lerp_angle
+	move.l	d0,d5
+	move.l	d6,d2
+	move.l	(a2)+,d1
+	bsr	lerp_angle
+	move.l	d0,d6
+	bra.b	.store
+.exact	movem.w	lk_off(pc),d0/d2/d4
+	move.l	a_225b8(pc),a0
+	jsr	(a0)
+.store	move.l	a_h71(pc),a5
+	movem.l	d4-d6,$3ab40-H71(a5)
+	movem.l	(a7)+,d0-d3/d7/a0-a6
+	rts
+; the camera's angles at the snapshot record a3's pose > d4-d6; d0-d7, a0-a4 trashed
+.end	movem.w	SR_ANG(a3),d0/d2/d4
+	lea	lk_m(pc),a1
+	move.l	a_22b52(pc),a0
+	jsr	(a0)
+	movem.w	lk_off(pc),d0/d2/d4
+	lea	lk_m(pc),a4
+	move.l	a_225b8(pc),a0
+	jmp	(a0)
 
 ; < d1 = from, d2 = to (28800 a turn), d7 = k  > d0; d1-d3 trashed
 lerp_angle
@@ -1199,6 +1269,9 @@ a_22074	dc.l	$22074
 a_22188	dc.l	$22188
 a_f45e	dc.l	$0f45e
 a_24038	dc.l	$24038
+a_22032	dc.l	$22032		; +$80 and +$92 from the angles d4-d6, a1 the object
+a_22b52	dc.l	$22b52		; a matrix at a1 from the angles d0, d2, d4
+a_225b8	dc.l	$225b8		; a look direction's camera angles
 a_48f64	dc.l	$48f64		; graphics.WaitBOVP stub
 a_48f0c	dc.l	$48f0c		; graphics.LoadView stub
 a_48e9c	dc.l	$48e9c		; graphics.LoadRGB4 stub
@@ -1242,6 +1315,12 @@ bl_trl		dc.b	0		; this in-between frame reloads for its tile (bl_tile)
 	even
 ld_tile		dc.l	0		; the tile the loaded tiles are for ($3aa04, $3aa06)
 ld_tq		dc.w	0		; and its indices ($3a908, $3a909)
+lk_off		dc.w	0,0,0		; lk_hook: the look's offset angles
+lk_a		dc.l	0,0,0		; the camera's angles at the last step's pose
+lk_m		dcb.w	9,0		; a matrix from a step's angles
+bl_infr		dc.b	0		; in an in-between frame's view code (lk_hook)
+bl_bl		dcb.b	NOBJ,0		; the objects bl_blend blended
+	even
 bl_hold		dc.b	0		; steps after a cut still without in-between frames
 	even
 cost_r		dc.l	0		; lines an exact frame that reloaded terrain took
