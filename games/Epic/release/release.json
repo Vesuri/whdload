@@ -1,0 +1,25 @@
+{
+  "archives": [
+    {
+      "input": "Epic.lha",
+      "output": "EpicEnhanced-{version}-{date}.lha",
+      "replace": {
+        "EpicInstall/Epic.slave": "build:Epic",
+        "EpicInstall/Epic_1MB.slave": "build:Epic1MB",
+        "EpicInstall/README": "release/ReadMe"
+      },
+      "add": {},
+      "remove": [],
+      "source": {
+        "dir": "EpicInstall/source",
+        "variants": [
+          "Epic"
+        ],
+        "keep": [
+          "Epic_kick_HD.s",
+          "Makefile_windows.mak"
+        ]
+      }
+    }
+  ]
+}
