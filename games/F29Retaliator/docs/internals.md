@@ -97,18 +97,28 @@ The level-3 handler at `$fb38` counts fields in `$fb90` (long, free-running), in
 reads `$fb8a`**: only `$6ce` and the handler reference it. `$fb90` feeds only one- and
 two-second timers (`$dc98`/`$dd2c`/`$dec8`, `$1a646`). Everything else steps once a pass.
 
-MEASURED (68040 run, climbing at 894 mph): the player position (three longs at
+MEASURED (68040 run, climbing at a HUD speed of 894): the player position (three longs at
 `$9fca`) moved 3.07 M units every frame, whether the frame took one field (52 frames) or two
-(27). The A500 run moved 3.07 M too. Altitude is 16384 units a foot (the HUD's altitude
-against the y component), and the manual quotes speeds in mph, so a step moves the plane
-187 ft at 894 mph: **0.143 s of flight, 7.0 steps a second in real time (7.1 fields a step)**.
+(27). The A500 run moved 3.07 M too.
+
+**The step is 1/8 s, and the HUD speed is knots.** The flight model (`$b764`, state at `$b724`;
+`$b7d8`-`$b81c` convert it to the drawing's coordinates) moves the aircraft each step by
+speed (`$b75c`, a long; the HUD shows its low word `$b75e`) x 864 / 512 = speed x 1.6875
+(`$c61c`-`$c628`), the feet a second in a knot, in its own units, which `$c676` shifts
+left 11 into world units. The world has 16384 units a foot (the HUD's altitude against the y
+component), so a flight-model unit is 1/8 ft and a step moves speed x 1.6875 / 8 ft: 1/8 s
+of flight at that many knots. At 894 kt that is 3.09 M units, against the 3.07 M measured.
+**8 steps a second in real time, 6.25 fields a step.** (The manual's speeds are in mph, but
+its gear and flap limits, 240/320 and 260/360, are the numbers `$183c8` compares the knots
+with.) G (`$b744`, x10) is a modelled value from speed and stick (`$c142`), slewed by at most
+0.8 a step, not derived from the trajectory.
 
 | Machine, scene | Fields a frame | Frames/s | Game speed against real time |
 |---|---|---|---|
-| A500, runway at mission start | 5–6 (mean 5.7) | 8.8 | 1.25× |
-| A500, climbing (sky only) | 1–3 (mean 2.3) | 21.5 | 3.1× |
-| 68040, runway | 2 | 25.0 | 3.6× |
-| 68040, climbing | 1–2 (mean 1.3) | 37.3 | 5.3× |
+| A500, runway at mission start | 5–6 (mean 5.7) | 8.8 | 1.1× |
+| A500, climbing (sky only) | 1–3 (mean 2.3) | 21.5 | 2.7× |
+| 68040, runway | 2 | 25.0 | 3.1× |
+| 68040, climbing | 1–2 (mean 1.3) | 37.3 | 4.7× |
 
 The 68040 rows are `a1200-040` with WHDLoad's `CACHE` (instruction cache only); the
 profile itself ran on its core without the MMU model (below).
@@ -117,13 +127,13 @@ profile itself ran on its core without the MMU model (below).
 
 With `CUSTOM1=n`, `_DoFrameDelay` (once a frame, at `$a8c`) waits until the field counter
 reaches the value it set last time, then sets it n fields ahead: at least n fields a frame.
-It caps the speed but cannot raise it, and n=7 would hold real time only where the machine
-draws a frame in 7 fields.
+It caps the speed but cannot raise it, and no n holds real time (6.25 fields a frame).
 
 ## Enhanced framerate
 
 `CUSTOM2` on a 68020 or better (`src/F29RetaliatorEnhanced.s`; later PAL release only so
-far). The world steps every 7 fields (7.1 Hz, the flight model's real time), and frames are
+far). The world steps every 6.25 fields (8 Hz, the flight model's real time; step time is
+counted in quarter fields, so steps land on fields 6, 6, 6 and 7 apart), and frames are
 drawn between steps with the camera, the player's aircraft and the other objects blended.
 
 **What a step keeps.** A write census (`tools/census.py`: the main loop replayed in Unicorn
@@ -161,18 +171,19 @@ at `$4000`).
 **The loop.** `_EnSnap` replaces the clear's call: it keeps the last two steps' camera and
 player poses (no blend after a view change or a gap of more than 3 steps). `_EnFrames`
 replaces the swap: it runs `$183c8`, then draws frames. Each goes to the first field F it can
-make (after the last one shown, and its last cost from now) with both poses k = F - T
-sevenths of the way from the previous step's to the last one's (T the step's field on the
-7-field cadence), runs the main loop's camera setup and the drawing calls in the original
-order, puts the live poses back, swaps in the field before F, and draws the instruments
-after the VBL. When F lies past the step, the next step runs first (T += 7; more than a step
-behind, the time is dropped), up to a frame early. The picture lags the simulation by a step.
+make (after the last one shown, and its last cost from now) with both poses k = 4F - T
+twenty-fifths of the way from the previous step's to the last one's (T the step's time in
+quarter fields on the 25-quarter cadence), runs the main loop's camera setup and the drawing
+calls in the original order, puts the live poses back, swaps in the field before F, and
+draws the instruments after the VBL. When F lies past the step, the next step runs first (T
++= 25; more than a step behind, the time is dropped), up to a frame early. The picture lags
+the simulation by a step.
 
-MEASURED (`WARP=1`, runway): the 68040 steps every 7.08 fields with a frame every 2 (25
-fps); the A1200 (68020) every 7.05 with a frame every 4; the A500 with `CUSTOM2=1` keeps
-the original loop (5.76 fields a frame). The camera the world drawing sees moves the same
-amount every frame across steps (404,334 units every 2 fields at 410 mph), and its speed is
-the HUD's within its rounding.
+MEASURED (`WARP=1`): the 68040 steps every 6.25 fields on the runway with a frame every 2.4;
+the A500 with `CUSTOM2=1` keeps the original loop (5.76 fields a frame). In flight the
+aircraft covered 4835 ft in 200 fields (1209 ft/s) at a HUD speed of 714 kt (1205 ft/s). The
+camera the world drawing sees moves the same amount every frame across steps. (The A1200
+figure, a frame every 4 fields, was measured with the earlier 7-field step.)
 
 The throttle keys count once a step instead of once a pass, so holding `=` raises it at the
 same rate on every machine. The radar sweep and the attitude ball are drawn by `$cb4c` once a

@@ -11,8 +11,9 @@ it; 2.0 has none) and a ReadMe entry above the 2.0 history.
 ## Candidates
 
 1. **Enhanced framerate** ([internals.md](internals.md), "Enhanced framerate"). Decided
-   (13.12.2026): a 7-field step (7.1 Hz, real time) on a 68020 or better, `CUSTOM2`; the 68000
-   keeps the original loop. Done: the step, frames with the camera, the player's aircraft and
+   (13.12.2026): a real-time step on a 68020 or better, `CUSTOM2`; the 68000 keeps the
+   original loop. The step is 6.25 fields (8 Hz, the flight model's 1/8 s; first taken as 7
+   fields from reading the HUD speed as mph). Done: the step, frames with the camera, the player's aircraft and
    the objects blended (checked with cannon shells), cockpit and outside views, the later PAL
    release. Next: check enemy aircraft, missiles and explosions in a combat scene; the other pass-counted loops (crash, ejection, landing, mission
    end) and pause; the radar sweep's rate; the early PAL and US releases; then a version,

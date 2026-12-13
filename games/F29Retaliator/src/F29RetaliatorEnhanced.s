@@ -1,7 +1,8 @@
 ;---------------------------------------------------------------------------
-; Enhanced framerate (CUSTOM2, 68020 or better): the world steps every EN_TICK
-; fields, and the frames between steps are drawn with the camera blended between
-; the last two steps.
+; Enhanced framerate (CUSTOM2, 68020 or better): the world steps every 6.25
+; fields (EN_TICK quarter fields: 6, 6, 6, 7), and the frames between steps are
+; drawn with the camera, the player's aircraft and the objects blended between the
+; last two steps.
 ;
 ; The flight main loop (game $6c0-$aa0, one pass a frame) keeps its simulation
 ; calls and loses its pure drawing: the clear, horizon, own aircraft, world,
@@ -10,9 +11,9 @@
 ; writes: x, y, z longs and three angle words), where the original would draw
 ; it. At the swap ($a44) _EnFrames runs the warnings call it replaced, then draws
 ; frames: each one goes to the first field F it can make (after the last one
-; shown, and its last cost from now), with the camera k = F-T of EN_TICK of the
-; way from the previous step's to this one's (T the step's field on the fixed
-; cadence). A frame for k = EN_TICK is the step's own pose, as the original drew
+; shown, and its last cost from now), with the poses k = F-T quarter fields of
+; EN_TICK of the way from the previous step's to this one's (T the step's time on
+; the fixed cadence). A frame for k = EN_TICK is the step's own pose, as the original drew
 ; it. When F lies past the step (k > EN_TICK) the next step runs first, T moving
 ; on by EN_TICK; more than a step behind, the time is dropped. Each frame runs the
 ; game's drawing calls in the original order and puts the live camera back after.
@@ -21,7 +22,8 @@
 ; framerate".
 ;---------------------------------------------------------------------------
 
-EN_TICK		equ	7			; fields a step: 7.1 Hz, the flight model's real time
+EN_Q		equ	4			; step time counts quarter fields
+EN_TICK		equ	25			; a step: 6.25 fields, 8 Hz, the flight model's 1/8 s
 EN_GAP		equ	3*EN_TICK		; a longer gap between steps restarts the blend
 
 G		equ	GAMEADDR_PAL
@@ -86,7 +88,7 @@ _PL_Game_PAL_Enh
 _Enhanced	dc.b	0
 _EnValid	dc.b	0				; a step has been snapshot
 _EnView		dc.w	-1				; the view at the last step
-_EnT		dc.l	0				; field of the last step
+_EnT		dc.l	0				; time of the last step, in quarter fields
 _EnShown	dc.l	0				; field of the last frame shown
 _EnCost		dc.l	2				; fields from a frame's start to its swap
 _EnPrev		ds.b	CAM_SIZE			; camera at the previous step
@@ -116,6 +118,7 @@ _EnSnap		movem.l	d0-d2/a0-a2,-(sp)
 		cmp.w	_EnView(pc),d2
 		bne	.restart
 		move.l	d0,d1
+		lsl.l	#2,d1				; EN_Q
 		sub.l	_EnT(pc),d1			; signed: a step runs up to a frame early
 		cmp.l	#EN_GAP,d1
 		bgt	.restart
@@ -130,7 +133,9 @@ _EnSnap		movem.l	d0-d2/a0-a2,-(sp)
 		dbf	d1,.copy
 		rts
 .restart	lea	_EnT(pc),a1			; no blend: previous = last = live, the step starts now
-		move.l	d0,(a1)
+		move.l	d0,d1
+		lsl.l	#2,d1				; EN_Q
+		move.l	d1,(a1)
 		lea	_EnShown(pc),a1
 		move.l	d0,(a1)
 		lea	_EnView(pc),a1
@@ -179,7 +184,8 @@ _EnFrames	movem.l	d0-d7/a0-a6,-(sp)
 		bhs	.target
 		move.l	d3,d2
 .target		move.l	d2,d7				; d7 = target field F
-		sub.l	_EnT(pc),d2			; k = F - T
+		lsl.l	#2,d2				; k = F - T, in quarter fields (EN_Q)
+		sub.l	_EnT(pc),d2
 		cmp.l	#EN_TICK,d2
 		bhi	.step				; past this step: the next one first
 .k		move.l	d2,d6				; d6 = k
@@ -212,13 +218,15 @@ _EnFrames	movem.l	d0-d7/a0-a6,-(sp)
 		move.w	#2,G_BLITMODE
 		bra	.frame
 .step		move.l	_EnT(pc),d0			; the next step's time, on the fixed cadence
-		addq.l	#EN_TICK,d0
+		add.l	#EN_TICK,d0
 		move.l	d7,d1				; more than a step behind: drop the time
+		lsl.l	#2,d1				; EN_Q
 		sub.l	d0,d1
 		cmp.l	#EN_TICK,d1
 		bls	.next
 		move.l	d7,d0
-		subq.l	#EN_TICK,d0
+		lsl.l	#2,d0
+		sub.l	#EN_TICK,d0
 .next		lea	_EnT(pc),a0
 		move.l	d0,(a0)
 		movem.l	(sp)+,d0-d7/a0-a6
