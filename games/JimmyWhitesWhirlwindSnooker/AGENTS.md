@@ -1,0 +1,23 @@
+# Jimmy White's Whirlwind Snooker
+
+Archer Maclean's Jimmy White's Whirlwind Snooker (1991, Virgin) as JOTD's WHDLoad slave 2.2,
+brought in unchanged; no improvement work has been done yet. The slave is JOTD's 2.1 and 2.2
+(2022) on John Girvin's (Girv, Halibut Software) 1.x (1998) and 2.00 (2004), all credited in
+the ReadMe. Its source is kept in JOTD's whdload_slaves (`J/JimmyWhiteSnooker/usr` at
+b6abf976), so game.conf `AUTHOR` is JOTD and `UPSTREAM` that path.
+The repository's rules and shared docs are in the root `AGENTS.md` and `docs/index.md`;
+this file and `docs/` here hold only what is specific to this game.
+
+Read `docs/open-work.md` first.
+
+| Doc | Read it for |
+|---|---|
+| `docs/open-work.md` | where the work stands and the ordered next items |
+| `docs/development.md` | what differs from the shared workflow: inputs, the SaveDat files, the build against the shipped slave |
+| `docs/internals.md` | the releases, how it loads, every slave patch, the saves |
+
+The slave source is `src/JimmyWhiteSnookerHD.s`; `src/JimmyWhiteSnooker.islave.s` and
+`src/SaveGame.s` are Girv's RawDIC imagers for the game and its saves, not built.
+`game.sh` copies the two `SaveDat` files the slave includes from the install package
+([development.md](docs/development.md)). There is no `tools/` yet: `make serve` and
+`make server` drive the game.

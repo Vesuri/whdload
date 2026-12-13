@@ -1,0 +1,27 @@
+{
+  "archives": [
+    {
+      "input": "JimmyWhitesWhirlwindSnooke.lha",
+      "output": "JimmyWhitesWhirlwindSnookerEnhanced-{version}-{date}.lha",
+      "replace": {
+        "JimmyWhiteSnookerInstall/JimmyWhiteSnooker.slave": "build:JimmyWhitesSnooker",
+        "JimmyWhiteSnookerInstall/ReadMe": "release/ReadMe"
+      },
+      "add": {},
+      "remove": [],
+      "source": {
+        "dir": "JimmyWhiteSnookerInstall/source",
+        "variants": [
+          "JimmyWhitesSnooker"
+        ],
+        "keep": [
+          "JimmyWhiteSnooker.islave.s",
+          "SaveGame.s",
+          "SaveDat.6CA.RNC",
+          "SaveDat.6B4.RNC",
+          "Makefile_windows.mak"
+        ]
+      }
+    }
+  ]
+}
