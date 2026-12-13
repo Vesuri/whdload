@@ -95,8 +95,7 @@ _info		dc.b	"Installed and fixed by",10,"Dark Angel & DJ Mike",-1
 		dc.b	0
 		even
 _config
-		dc.b	"C1:L:Frame Delay:Off,1,2,3,4,5,6,7,8,9,10;"
-		dc.b	"C2:B:Enhanced framerate (68020+);"
+		dc.b	"C1:B:Real-time speed (smooth on 68020+);"
 		dc.b	0
 		even
 
@@ -161,15 +160,15 @@ _Start		lea	(_resload,pc),a1
 
 		lea     (_CustomTags,pc),a0
                 jsr     (resload_Control,a2)
-		; Enhanced framerate: CUSTOM2 on a 68020 or better
-		move.l	_Custom2(pc),d0
+		; Real-time speed: CUSTOM1, the enhanced framerate on a 68020 or better
+		move.l	_Custom1(pc),d0
 		beq	.noEnh
 		move.l	_AttnFlags(pc),d0
 		btst	#1,d0				; AFB_68020
 		beq	.noEnh
 		lea	_Enhanced(pc),a0
 		st	(a0)
-.noEnh
+.noEnh		bsr	_EnMeasure
 
 		; Clear palette
 		lea	$dff180,a0
@@ -221,6 +220,9 @@ _Start		lea	(_resload,pc),a1
 		lea	_PL_Game_US(pc),a0
 		move.l	a4,a1
 		jsr	resload_Patch(a2)
+		lea	_EnA_US(pc),a0
+		lea	_PL_Game_US_Enh(pc),a1
+		bsr	_EnSetup
 		bra	.runGame
 
 .pal		; assume one of the PAL/Europe versions
@@ -246,11 +248,9 @@ _Start		lea	(_resload,pc),a1
 		lea	_PL_Game_PAL(pc),a0
 		move.l	a4,a1
 		jsr	resload_Patch(a2)
-		move.b	_Enhanced(pc),d0
-		beq	.runGame
-		lea	_PL_Game_PAL_Enh(pc),a0
-		move.l	a4,a1
-		jsr	resload_Patch(a2)
+		lea	_EnA(pc),a0
+		lea	_PL_Game_PAL_Enh(pc),a1
+		bsr	_EnSetup
 		bra	.runGame
 .demo		; demo early release
 		lea	_PL_Loader_Demo(pc),a0
@@ -259,7 +259,11 @@ _Start		lea	(_resload,pc),a1
 		lea	_PL_Game_Demo(pc),a0
 		move.l	a4,a1
 		jsr	resload_Patch(a2)
+		lea	_EnA_Demo(pc),a0
+		lea	_PL_Game_Demo_Enh(pc),a1
+		bsr	_EnSetup
 .runGame
+		move.l	_resload(pc),a2
 		; if expmem present, relocate some draw code
 		move.l	_expmem(pc),d0
 		beq	.noExpReloc
@@ -395,7 +399,7 @@ _PL_Game_PAL	PL_START
 		PL_PS	$db10,_BlitWaitFix		; Missing blitter wait
 		PL_PS	$db56,_BlitWaitFix2		; Missing blitter wait
 		PL_IFC1
-		PL_PS	$a8c,_DoFrameDelay		; add frame delay for fast setups
+		PL_PS	$a8c,_RealTimeCap		; real time on a 68000
 		PL_GA	$fb90,_FrameCountAddr
 		PL_ENDIF
 		; Pilot/highscores
@@ -475,7 +479,7 @@ _PL_Game_Demo	PL_START
 		PL_PS	$dade,_BlitWaitFix		; Missing blitter wait
 		PL_PSS	$db1c,.BlitWaitFix2,2		; Missing blitter wait
 		PL_IFC1
-		PL_PS	$9ba,_DoFrameDelay		; add frame delay for fast setups
+		PL_PS	$9ba,_RealTimeCap		; real time on a 68000
 		PL_GA	$fbb0,_FrameCountAddr
 		PL_ENDIF
 		; Pilot/highscores
@@ -576,7 +580,7 @@ _PL_Game_US	PL_START
 		PL_PS	$d872,_BlitWaitFix		; Missing blitter wait
 		PL_PS	$d8b8,_BlitWaitFix2		; Missing blitter wait
 		PL_IFC1
-		PL_PS	$abe,_DoFrameDelay		; add frame delay for fast setups
+		PL_PS	$abe,_RealTimeCap		; real time on a 68000
 		PL_GA	$fd20,_FrameCountAddr
 		PL_ENDIF
 		; Pilot/highscores
@@ -706,28 +710,36 @@ _BlitWaitFix2	bsr	_BlitWait
 		move.w	d0,$dff044
 		rts
 
-_FrameCountAddr	dc.l	-1				; address of game's frame count
-_NextFrameCount	dc.l	0				; next frame count frame delay waits until
-; Optional frame delay for very fast setups.
-_DoFrameDelay	movem.l	d0-d1/a0,-(sp)
-		move.b	_Enhanced(pc),d0		; the tick paces enhanced mode
+_FrameCountAddr	dc.l	-1				; address of game's field counter
+_CapT		dc.l	0				; the next frame's time, quarter fields
+; Real-time speed on a 68000 (CUSTOM1; DJ Mike's frame delay before): the
+; original loop, a frame no sooner than a step (1/8 s) after the last. Once a
+; frame, at the main loop's end. The enhanced framerate paces itself.
+_RealTimeCap	movem.l	d0-d1/a0,-(sp)
+		move.b	_Enhanced(pc),d0
 		bne	.skip
-		move.l	_FrameCountAddr(pc),a0		; a0 = game frame count ptr
-		move.l	_NextFrameCount(pc),d1		; d1 = required frame count
-	IFD	SLVDEBUG
+		move.l	_FrameCountAddr(pc),a0
+		move.l	_CapT(pc),d1			; d1 = T
 		move.l	(a0),d0
-		sub.l	_NextFrameCount(pc),d0
-		move.w	d0,$100
-	ENDC
-.wait		move.l	(a0),d0				; d0 = current frame count
+		lsl.l	#2,d0				; quarter fields
+		sub.l	d0,d1
+		subq.l	#EN_Q,d1			; far ahead: the counter moved back
+		cmp.l	_EnTick(pc),d1
+		ble	.wait
+		move.l	d0,d1
+		bra	.set
+.wait		move.l	_CapT(pc),d1
+.wait1		move.l	(a0),d0
+		lsl.l	#2,d0
 		cmp.l	d1,d0
-		blo	.wait
-		; reached frame count - update for next time
-		moveq	#0,d1
-		move.b	_FrameDelay(pc),d1
-		add.l	d1,d0
-		lea	_NextFrameCount(pc),a0
-		move.l	d0,(a0)
+		blt	.wait1
+		subq.l	#EN_Q-1,d0			; late: no catching up, the next a step on
+		cmp.l	d0,d1
+		bge	.set
+		move.l	d0,d1
+.set		add.l	_EnTick(pc),d1
+		lea	_CapT(pc),a0
+		move.l	d1,(a0)
 .skip		movem.l	(sp)+,d0-d1/a0
 		; original code
 		cmpi.w	#$191,($10,a0)
@@ -898,10 +910,7 @@ _end		move.l	(_resload,pc),-(a7)
 
 _resload	dc.l	0			;address of resident loader
 _CustomTags	dc.l	WHDLTAG_CUSTOM1_GET
-		dc.b	0,0,0
-_FrameDelay	dc.b	0
-		dc.l	WHDLTAG_CUSTOM2_GET
-_Custom2	dc.l	0
+_Custom1	dc.l	0
 		dc.l	WHDLTAG_ATTNFLAGS_GET
 _AttnFlags	dc.l	0
 		dc.l	0			;TAG_DONE

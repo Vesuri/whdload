@@ -12,10 +12,12 @@ and unpacks every file, so the installed `loader` and `game` are plain code once
 ## The slave
 
 DJ Mike's 2.0 (`src/F29Retaliator.asm`): a direct slave (`ws_Version` 19, `WHDLF_ClearMem`,
-`WHDLF_EmulDivZero`) with 512 KB of chip memory and an optional 16 KB of expansion memory
-(`ws_ExpMem` `-$4000`). Quit key num `*`. `ws_config`: `C1` frame delay, Off or 1 to 10.
+`WHDLF_EmulDivZero`) with 512 KB of chip memory and an optional 32 KB of expansion memory
+(`ws_ExpMem` `-$8000`; 2.0 asked for 16 KB). Quit key num `*`. `ws_config`: `C1` real-time
+speed (2.0's frame delay, Off or 1 to 10, before; any old value turns it on).
 
-`_Start` reads CUSTOM1, clears the palette and, with expansion memory, moves the stack to
+`_Start` reads CUSTOM1 and the CPU, measures the display's field rate (`_EnMeasure`: the
+lines past 255 in a field, 57 at 50 Hz and 7 at 60 Hz), clears the palette and, with expansion memory, moves the stack to
 its top. It loads `loader_us` and `game_us` if `loader_us` exists (US: loader at `$1608`,
 game at `$7a10`), else `loader` and `game` (PAL: `$e08` and `$720e`). It checks the code
 (US: game offset `$28`; PAL: loader offset `$28`, `$12024ef9` the early release,
@@ -123,18 +125,34 @@ with.) G (`$b744`, x10) is a modelled value from speed and stick (`$c142`), slew
 The 68040 rows are `a1200-040` with WHDLoad's `CACHE` (instruction cache only); the
 profile itself ran on its core without the MMU model (below).
 
-### Frame delay
+### Real-time speed on a 68000
 
-With `CUSTOM1=n`, `_DoFrameDelay` (once a frame, at `$a8c`) waits until the field counter
-reaches the value it set last time, then sets it n fields ahead: at least n fields a frame.
-It caps the speed but cannot raise it, and no n holds real time (6.25 fields a frame).
+`CUSTOM1` on a 68000: `_RealTimeCap` (once a frame, at `$a8c`; early PAL `$9ba`, US `$abe`,
+where 2.0's frame delay sat) holds each frame to a step after the last, in quarter fields:
+25 at 50 Hz, 30 at 60 Hz, so frames land 6, 6, 6 and 7 fields apart at 50 Hz. Late, it does
+not catch up. It caps the speed but cannot raise it; frames slower than a step stay slow as
+in the original. 2.0's frame delay waited a whole number of fields, and none of them is
+real time.
+
+MEASURED (`WARP=1`, runway): the A500 at 6.22 fields a frame (6, 6, 6, 7; 5.63 without
+`CUSTOM1`), the US release on an NTSC A500 at 7.49.
 
 ## Enhanced framerate
 
-`CUSTOM2` on a 68020 or better (`src/F29RetaliatorEnhanced.s`; later PAL release only so
-far). The world steps every 6.25 fields (8 Hz, the flight model's real time; step time is
-counted in quarter fields, so steps land on fields 6, 6, 6 and 7 apart), and frames are
-drawn between steps with the camera, the player's aircraft and the other objects blended.
+`CUSTOM1` on a 68020 or better (`src/F29RetaliatorEnhanced.s`), all three releases. The
+world steps every 1/8 s (8 Hz, the flight model's real time: 6.25 fields at 50 Hz, 7.5 at
+60 Hz; step time is counted in quarter fields, so at 50 Hz steps land on fields 6, 6, 6 and
+7 apart), and frames are drawn between steps with the camera, the player's aircraft and the
+other objects blended. Offsets below are the later PAL release's.
+
+**Releases.** `_EnA` holds the game addresses the code uses, the later PAL release's as
+assembled; `_EnSetup` copies the early PAL or US release's table over it and applies that
+release's patch list. The code reaches the addresses through 68020 memory-indirect modes.
+The three main loops line up call for call with two exceptions: the early release's swap
+`$a3c` does not build the copper list (the main loop calls `$f470` after it, and frames do
+the same), and it has no warnings call. The US release's object records are shorter: the
+type at +78 and 90-byte debris records. Its flight code scales speed by 864/512 like the
+PAL releases' (`$c392`; early `$c834`), so its step is 1/8 s too.
 
 **What a step keeps.** A write census (`tools/census.py`: the main loop replayed in Unicorn
 from a dump taken at `$6c0`, each write put down to the main-loop call that made it) on the
@@ -179,11 +197,12 @@ draws the instruments after the VBL. When F lies past the step, the next step ru
 += 25; more than a step behind, the time is dropped), up to a frame early. The picture lags
 the simulation by a step.
 
-MEASURED (`WARP=1`): the 68040 steps every 6.25 fields on the runway with a frame every 2.4;
-the A500 with `CUSTOM2=1` keeps the original loop (5.76 fields a frame). In flight the
-aircraft covered 4835 ft in 200 fields (1209 ft/s) at a HUD speed of 714 kt (1205 ft/s). The
-camera the world drawing sees moves the same amount every frame across steps. (The A1200
-figure, a frame every 4 fields, was measured with the earlier 7-field step.)
+MEASURED (`WARP=1`, runway, fields a step and a frame): later PAL on the 68040 (`CACHE`)
+6.25 and 2.4, on the A1200 6.26 and 4.0, on the A1200-030 (`CACHE`) 6.24 and 3.0; early PAL
+on the 68040 6.26 and 2.9; the US release on the 68040 at 60 Hz 7.50 and 3.0. In flight the
+later PAL aircraft covered 4835 ft in 200 fields (1209 ft/s) at a HUD speed of 714 kt (1205
+ft/s). The camera the world drawing sees moves the same amount every frame across steps;
+the outside view follows the aircraft smoothly in all three releases.
 
 The throttle keys count once a step instead of once a pass, so holding `=` raises it at the
 same rate on every machine. The radar sweep and the attitude ball are drawn by `$cb4c` once a

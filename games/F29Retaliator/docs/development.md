@@ -59,15 +59,19 @@ make server INSTANCE=x CMD='wait 30'; make server INSTANCE=x CMD='shot tmp/shots
 make server INSTANCE=x CMD=quit
 ```
 
-`SLAVE=original` boots the shipped 2.0. `CUSTOM1=<n>` is the frame delay, 1 to 10 (the
-installer's default is 4; [internals.md](internals.md)).
+`SLAVE=original` boots the shipped 2.0. `WHD_ARGS='CUSTOM1=1'` is the real-time speed: the
+enhanced framerate on a 68020 or better, a cap on the 68000 ([internals.md](internals.md);
+2.0's installer sets `CUSTOM1=4`, its frame delay, which now turns it on).
 
 ## Flying and profiling
 
 From the enrolment screen: Return, 1 (theatre), 7 (Mission Control), 4 and 1 (mission 1),
 5 (accept) puts the default plane on the runway; `=` (raw `0c`) raises the throttle, and at
 full throttle it lifts off unaided. Hold each key longer than a frame: 14 fields covers the
-A500's 5–6.
+A500's 5–6. The early PAL and US releases play an intro first: send the keys after 3000 and
+3600 fields from boot. The early release then asks for the aircraft (click a name panel
+with the mouse, `monitor mouse` in steps) and has no mission set: at Mission Control, 3 and
+1 choose mission 1, 5 accepts.
 
 The `a1200-040` setup's MMU core records no instructions in `monitor profile`. Profile the
 same 68040 with `EXTRA_ARGS='--cpu=68040-NOMMU' FSUAE=$FSUAE_APROF` and
