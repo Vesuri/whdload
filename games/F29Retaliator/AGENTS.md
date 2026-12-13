@@ -18,4 +18,5 @@ Read `docs/open-work.md` first.
 
 The slave source is `src/F29Retaliator.asm`; `src/F29Retaliator.islave.asm` is the RawDIC
 imager, not assembled here (it includes the package's `drawfix*.bin`, which are not in git).
-There is no `tools/` yet: `make serve` and `make server` drive the game.
+`make serve` and `make server` drive the game; `tools/census.py` replays the flight main loop
+in Unicorn from a dump and lists what each call writes ([internals.md](docs/internals.md)).

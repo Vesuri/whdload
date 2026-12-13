@@ -120,6 +120,52 @@ reaches the value it set last time, then sets it n fields ahead: at least n fiel
 It caps the speed but cannot raise it, and n=7 would hold real time only where the machine
 draws a frame in 7 fields.
 
+## Enhanced framerate
+
+`CUSTOM2` on a 68020 or better (`src/F29RetaliatorEnhanced.s`; later PAL release only so
+far). The world steps every 7 fields (7.1 Hz, the flight model's real time), and frames are
+drawn between steps with the camera and the player's aircraft blended.
+
+**What a step keeps.** A write census (`tools/census.py`: the main loop replayed in Unicorn
+from a dump taken at `$6c0`, each write put down to the main-loop call that made it) on the
+runway and in low flight. Pure drawing, left out of the step: the clear `$87ca` (call site
+`$7ec`), horizon `$1cef2` (`$7f2`), own aircraft `$af1a` (`$818`), world `$2d8e` (`$824`),
+cockpit and HUD `$e836` (`$a04`), messages `$26dc6` (`$a10`), the swap `$b0e`, the VBL wait
+`$fcc6` and the instruments `$cb4c`. The simulation reads nothing they write but `$fdae`
+(the blit mode, set before use). Kept in the step although they sit among the drawing calls:
+the object sort `$1d8f2` (`$804`; it sorts against the camera into the object records, and
+`$1f764` at `$8ac` and the collision test `$1d8cc` at `$8dc` read the result), the object
+scripts `$1d978` (`$80a`), `$1d1de` (`$81e`, per-pass counters), the collision passes
+`$17d70` and `$18892` (`$82a`, `$830`), sound `$23970` and the warnings `$183c8`.
+
+**What the drawing reads from the step.** The camera (18 bytes at `$9fb6`: x, y, z longs,
+angles `$9fc2`, `$9fc4`, `$9fc6`, written by `$aafe`), which `$70e`-`$744` copy to
+`$143a`-`$1445` and turn into the matrix at `$1446` (`$f30`); the player's pose (`$9fca`:
+x, y, z, angles `$9fd6`-`$9fda`), which the outside views' aircraft `$af1a` and the HUD
+read; the object lists; and HUD values. Angles are byte offsets into the sine table at
+`$689a`: 4096 a turn, in steps of 4.
+
+**The loop.** `_EnSnap` replaces the clear's call: it keeps the last two steps' camera and
+player poses (no blend after a view change or a gap of more than 3 steps). `_EnFrames`
+replaces the swap: it runs `$183c8`, then draws frames. Each goes to the first field F it can
+make (after the last one shown, and its last cost from now) with both poses k = F - T
+sevenths of the way from the previous step's to the last one's (T the step's field on the
+7-field cadence), runs the main loop's camera setup and the drawing calls in the original
+order, puts the live poses back, swaps in the field before F, and draws the instruments
+after the VBL. When F lies past the step, the next step runs first (T += 7; more than a step
+behind, the time is dropped), up to a frame early. The picture lags the simulation by a step.
+
+MEASURED (`WARP=1`, runway): the 68040 steps every 7.08 fields with a frame every 2 (25
+fps); the A1200 (68020) every 7.05 with a frame every 4; the A500 with `CUSTOM2=1` keeps
+the original loop (5.76 fields a frame). The camera the world drawing sees moves the same
+amount every frame across steps (404,334 units every 2 fields at 410 mph), and its speed is
+the HUD's within its rounding.
+
+The throttle keys count once a step instead of once a pass, so holding `=` raises it at the
+same rate on every machine. The radar sweep and the attitude ball are drawn by `$cb4c` once a
+frame, so the sweep turns with the frame rate as in the original; the attitude ball differs
+between the two buffers in the original as well.
+
 ## Performance
 
 MEASURED with aprof on `a1200-040` with `--cpu=68040-NOMMU` and `CACHE`, 250 fields each

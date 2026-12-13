@@ -95,6 +95,7 @@ _info		dc.b	"Installed and fixed by",10,"Dark Angel & DJ Mike",-1
 		even
 _config
 		dc.b	"C1:L:Frame Delay:Off,1,2,3,4,5,6,7,8,9,10;"
+		dc.b	"C2:B:Enhanced framerate (68020+);"
 		dc.b	0
 		even
 
@@ -159,6 +160,15 @@ _Start		lea	(_resload,pc),a1
 
 		lea     (_CustomTags,pc),a0
                 jsr     (resload_Control,a2)
+		; Enhanced framerate: CUSTOM2 on a 68020 or better
+		move.l	_Custom2(pc),d0
+		beq	.noEnh
+		move.l	_AttnFlags(pc),d0
+		btst	#1,d0				; AFB_68020
+		beq	.noEnh
+		lea	_Enhanced(pc),a0
+		st	(a0)
+.noEnh
 
 		; Clear palette
 		lea	$dff180,a0
@@ -227,6 +237,11 @@ _Start		lea	(_resload,pc),a1
 		move.l	a3,a1
 		jsr	resload_Patch(a2)
 		lea	_PL_Game_PAL(pc),a0
+		move.l	a4,a1
+		jsr	resload_Patch(a2)
+		move.b	_Enhanced(pc),d0
+		beq	.runGame
+		lea	_PL_Game_PAL_Enh(pc),a0
 		move.l	a4,a1
 		jsr	resload_Patch(a2)
 		bra	.runGame
@@ -688,6 +703,8 @@ _FrameCountAddr	dc.l	-1				; address of game's frame count
 _NextFrameCount	dc.l	0				; next frame count frame delay waits until
 ; Optional frame delay for very fast setups.
 _DoFrameDelay	movem.l	d0-d1/a0,-(sp)
+		move.b	_Enhanced(pc),d0		; the tick paces enhanced mode
+		bne	.skip
 		move.l	_FrameCountAddr(pc),a0		; a0 = game frame count ptr
 		move.l	_NextFrameCount(pc),d1		; d1 = required frame count
 	IFD	SLVDEBUG
@@ -704,10 +721,12 @@ _DoFrameDelay	movem.l	d0-d1/a0,-(sp)
 		add.l	d1,d0
 		lea	_NextFrameCount(pc),a0
 		move.l	d0,(a0)
-		movem.l	(sp)+,d0-d1/a0
+.skip		movem.l	(sp)+,d0-d1/a0
 		; original code
 		cmpi.w	#$191,($10,a0)
 		rts
+
+	INCLUDE	F29RetaliatorEnhanced.s
 
 _FlushCache	move.l	_resload(pc),a0
 		jsr	resload_FlushCache(a0)
@@ -874,6 +893,10 @@ _resload	dc.l	0			;address of resident loader
 _CustomTags	dc.l	WHDLTAG_CUSTOM1_GET
 		dc.b	0,0,0
 _FrameDelay	dc.b	0
+		dc.l	WHDLTAG_CUSTOM2_GET
+_Custom2	dc.l	0
+		dc.l	WHDLTAG_ATTNFLAGS_GET
+_AttnFlags	dc.l	0
 		dc.l	0			;TAG_DONE
 _DrawRelocAddr	dc.l	0			; address of draw code to relocate to expmem
 _data		dc.b	"data",0

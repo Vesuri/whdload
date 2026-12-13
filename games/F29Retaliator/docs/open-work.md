@@ -1,10 +1,8 @@
 # Open work
 
-No slave changes yet. `src/` is DJ Mike's 2.0 source as the install package ships it; the
-game directory only sets it up on the repository layout: it unpacks, builds (byte-identical
-to the shipped slave given its date string, [development.md](development.md)), and boots
-every variant to the pilot enrolment screen on the a500, and the later PAL release on the
-a1200.
+`src/` is DJ Mike's 2.0 source with the enhanced framerate added (item 1); without
+`CUSTOM2`, or on a 68000, the slave runs the game as 2.0 does. Every variant boots to the
+pilot enrolment screen on the a500, and the later PAL release on the a1200.
 
 Nothing is released from here. A release needs a new slave version with a
 `$VER: <name> <version> (dd.mm.yyyy)` string (the packager reads the version and date from
@@ -12,18 +10,14 @@ it; 2.0 has none) and a ReadMe entry above the 2.0 history.
 
 ## Candidates
 
-1. **Game time and frame rate.** Measured ([internals.md](internals.md), "Frame loop and game
-   time"): the world takes one fixed step per main-loop pass, and the field counter the loop
-   resets (`$fb8a`) is never read. A step is 0.143 s of flight (7.0 Hz real time); the A500
-   draws 8.8 to 21.5 frames a second (1.25× to 3× real time), the 68040 25 to 37 (3.6× to
-   5.3×). The simulation outside the drawing is about 1 ms of a 27–40 ms 68040 frame.
-   Plan: a fixed tick that lands on a field, the original pass on the tick's first field and
-   interpolated frames after it, state saved and restored around them (the shared
-   simulation-and-presentation playbook). To decide: the tick (7 fields, 7.1 Hz, real time,
-   or a faster pace nearer the A500's), and what the 68000 keeps. To find before building:
-   the simulation writes inside the drawing calls (`$e836`, `$cb4c`, `$2d8e`), the other
-   pass-counted loops (crash, landing, mission end), and the snapshot of what the frames draw
-   (camera, objects, HUD values).
+1. **Enhanced framerate** ([internals.md](internals.md), "Enhanced framerate"). Decided
+   (13.12.2026): a 7-field step (7.1 Hz, real time) on a 68020 or better, `CUSTOM2`; the 68000
+   keeps the original loop. Done: the step, frames with the camera and the player's aircraft
+   blended, cockpit and outside views, the later PAL release. Next: blend the moving objects
+   (other aircraft, missiles, ground vehicles; a census in a scene with them for what moves
+   and where it is kept); the other pass-counted loops (crash, ejection, landing, mission
+   end) and pause; the radar sweep's rate; the early PAL and US releases; then a version,
+   the ReadMe line and the machine matrix.
 2. **Frame cost.** Interpolated frames cost what a frame costs now, so the 68040 would stay at
    25–37 fps until drawing gets cheaper. In order of the measured prize: blitter waits
    (14–16 ms a frame: the clears wait for the previous frame's blits, and every blit is
