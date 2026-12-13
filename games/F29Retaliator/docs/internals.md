@@ -85,7 +85,8 @@ through a jump slot (`move.l (4,pc),-(sp); rts`).
 ## Frame loop and game time
 
 The flight main loop runs from game offset `$6c0` to the branch back at `$aa0`, one pass a
-frame (PAL later release; the other releases are not mapped yet). A pass reads the controls
+frame (later PAL release; the early PAL loop is at `$5ea`-`$9d0` and the US one at
+`$6f8`-`$ad2`, mapped in "Enhanced framerate"). A pass reads the controls
 (`$b764`), steps the flight model and the objects (`$107fc`, `$aafe`, `$f30`, `$17bfe` to
 `$17af0`), clears the back buffer (`$87ca`: three D-only blitter clears of 8000-byte planes),
 draws the horizon (`$1cef2`), the world (`$2d8e`, polygons through `$100c`) and the cockpit
@@ -187,7 +188,11 @@ counters. The tables are in ExpMem past the stack (`EXPMEM_SIZE` is `$8000`, the
 at `$4000`).
 
 **The loop.** `_EnSnap` replaces the clear's call: it keeps the last two steps' camera and
-player poses (no blend after a view change or a gap of more than 3 steps). `_EnFrames`
+player poses. It starts again without a blend after a gap of more than 3 steps (a pause)
+or a camera cut: a change of the outside view `$a0b2`, the cockpit's look `$a0b8` (front,
+rear, left, right; early PAL `$a46c`, US `$9e3e`) or, in view 8, the object it follows
+`$186a6` (early `$18012`, US `$18950`), so nothing slides from one view into the next. Zoom
+(`$b228`, `$b22e`, 20 or 100 units a key) blends like any camera move. `_EnFrames`
 replaces the swap: it runs `$183c8`, then draws frames. Each goes to the first field F it can
 make (after the last one shown, and its last cost from now) with both poses k = 4F - T
 twenty-fifths of the way from the previous step's to the last one's (T the step's time in
@@ -197,6 +202,11 @@ draws the instruments after the VBL. When F lies past the step, the next step ru
 += 25; more than a step behind, the time is dropped), up to a frame early. The picture lags
 the simulation by a step.
 
+MEASURED (`WARP=1`, in flight after take-off, fields a step and a frame, 2.1b): A500
+(cap) 6.24 a frame, A1200 6.24 and 3.0, A1200-030 and 68040 (`CACHE`) 6.29 and 2.0; early
+PAL on the 68040 6.29 and 2.0, US on the 68040 7.50 and 2.0. The four machines were at the
+same altitude and speed at the same time after take-off.
+
 MEASURED (`WARP=1`, runway, fields a step and a frame): later PAL on the 68040 (`CACHE`)
 6.25 and 2.4, on the A1200 6.26 and 4.0, on the A1200-030 (`CACHE`) 6.24 and 3.0; early PAL
 on the 68040 6.26 and 2.9; the US release on the 68040 at 60 Hz 7.50 and 3.0. In flight the
@@ -205,9 +215,28 @@ ft/s). The camera the world drawing sees moves the same amount every frame acros
 the outside view follows the aircraft smoothly in all three releases.
 
 The throttle keys count once a step instead of once a pass, so holding `=` raises it at the
-same rate on every machine. The radar sweep and the attitude ball are drawn by `$cb4c` once a
-frame, so the sweep turns with the frame rate as in the original; the attitude ball differs
-between the two buffers in the original as well.
+same rate on every machine. The instruments `$cb4c` run once a frame. Two of their counters
+went by frames: the radar sweep `$da18` (`$d73c` subtracts `$40` a frame, `$7fc` a turn: 32
+frames) and the warning beep's `$d1fc` (`$d178`, sound 5 every 21 frames while it holds;
+the early release has none). `_EnSweep` turns the sweep `$40` a step, by the quarter fields
+since the last frame with the remainder carried (a turn in 4 s), and `_EnBeep` counts the
+beep in steps (early PAL sweep `$d782`/`$da28`; US `$d4b4`/`$d77a` and `$cef0`/`$cf74`). The
+attitude ball differs between the two buffers in the original as well.
+
+**The end of a flight.** No other loop draws the flight: the main loop is the only caller
+of the HUD and the instruments, and leaves at `$a9a` when the end state `$a1e4` is set (3
+crashed, 4 landed, 5 and 1 after ejecting, 20 quit; `$232d8` runs the debrief). Crashing,
+ejecting and landing are states of the main loop counted in passes, now steps: ejecting
+shows the outside view (4) while `$a0bc` counts down from 14, the same passes as the
+original. Pause holds the simulation in the main loop; the blend starts again after it.
+
+MEASURED (68040, `CACHE`, enhanced): pause held the position over 200 fields and the
+aircraft went on at its real-time rate after it; ejecting at 300 ft ended in the debrief
+after 22 passes (137 fields); diving in went to "You crashed" and Q on the runway to "You
+landed ok"; switching to the left view drew the new view in the next frame; a Sidewinder
+fired at 20000 ft closed on the centre frame by frame; the sweep turned 63.9 units a step.
+A touchdown was not scripted (it crashed past the runway's end), and no combat was reached:
+enemy aircraft go through the same object path as the missile and the shells.
 
 ## Performance
 

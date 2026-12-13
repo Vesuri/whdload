@@ -2,13 +2,16 @@
 ; Program:	F29Retaliator.asm
 ; Contents:	Slave for "F-29 Retaliator" (c) 1989 Ocean
 ; Author:	DJ Mike
-; Version:	2.0
+; Version:	2.1b
 ; Requires:	WHDLoad 19+, 512k chip ram
 ; Copyright:	Public Domain
 ; Language:	68000 Assembler
 ; Translator:	vasm
 ;---------------------------------------------------------------------------*
 ; History:
+; Version 2.1b (2026-12-14) by Vesuri
+; - Real-time speed (CUSTOM1) replaces the frame delay: the enhanced
+;   framerate on a 68020 or better, a real-time cap on a 68000
 ; Version 2.0 (2025-11-20) by DJ Mike
 ; - Patch rewritten
 ; - Two more versions supported (Polish release, 1-disc US release)
@@ -73,26 +76,13 @@ _expmem		dc.l	-EXPMEM_SIZE		;ws_ExpMem (OPTIONAL)
 		
 _name		dc.b	"F-29 Retaliator",0
 _copy		dc.b	"1989 Ocean Software",0
-_info		dc.b	"Installed and fixed by",10,"Dark Angel & DJ Mike",-1
+_info		dc.b	"Installed and fixed by",10,"Dark Angel & DJ Mike",10
+		dc.b	"Enhanced by Vesuri",-1
 	IFD	SLVDEBUG
 		dc.b	"!!! WARNING !!! DEBUG BUILD !!! "
 	ENDIF
-		dc.b	"Version 2.0 "
-		IFD	TDATE
-		dc.b	"("
-		INCBIN	"T:date"
-		dc.b	")"
-		ELSE
- 		IFD	BARFLY
-		dc.b	"("
-		DOSCMD	"newdate2 cutcr sm noday >T:date"
-		INCBIN	"T:date"
-		dc.b	")"
-		ELSE
-		dc.b	"(xx.xx.2025)"
-		ENDC
-		ENDC
-		dc.b	0
+		dc.b	"Version 2.1b (14.12.2026)",0
+		dc.b	"$VER: F29Retaliator.Slave 2.1b (14.12.2026)",0
 		even
 _config
 		dc.b	"C1:B:Real-time speed (smooth on 68020+);"

@@ -76,6 +76,10 @@ EA_OBJMATRIX	rs.l	1			; an object's matrix (+58) from its angles (+38)
 EA_DEBRIS	rs.l	1			; debris ring: base, end, start, limit longs
 EA_OTYPE	rs.l	1			; offset of an object record's type word
 EA_DEBRISLEN	rs.l	1			; length of a debris record
+EA_LOOK		rs.l	1			; word, the cockpit's look: front, rear, left, right
+EA_TRACK	rs.l	1			; long, the object view 8 follows
+EA_SWEEP	rs.l	1			; word, the radar sweep's angle
+EA_BEEP		rs.l	1			; word, frames between warning beeps (none early)
 EA_SIZE		rs.b	0
 
 ; Later PAL release, game at GAMEADDR_PAL. The table _EnSetup copies the others over.
@@ -83,18 +87,18 @@ G		equ	GAMEADDR_PAL
 _EnA		dc.l	G+$fb90,G+$9fb6,G+$9fca,G+$143a,G+$f30,G+$87ca,G+$1cef2
 		dc.l	G+$2cfc,G+$2cf8,G+$1d8f2,G+$af1a,G+$2d8e,G+$e836,G+$26dc6
 		dc.l	G+$b0e,0,G+$183c8,G+$cb4c,G+$fdae,G+$a0b2,G+$fc8,G+$2d00
-		dc.l	G+$1178,G+$1d0b8,92,104
+		dc.l	G+$1178,G+$1d0b8,92,104,G+$a0b8,G+$186a6,G+$da18,G+$d1fc
 ; Early PAL release ("Demo 2"), game at GAMEADDR_PAL
 _EnA_Demo	dc.l	G+$fbb0,G+$a36e,G+$a382,G+$13a4,G+$e9a,G+$8b88,G+$1c5da
 		dc.l	G+$2c6a,G+$2c66,G+$1cff6,G+$b1de,G+$2cfc,G+$e800,G+$26194
 		dc.l	G+$a3c,G+$f470,0,G+$cd60,G+$fdd4,G+$a464,G+$f32,G+$2c6e
-		dc.l	G+$10e2,G+$1c7a0,92,104
+		dc.l	G+$10e2,G+$1c7a0,92,104,G+$a46c,G+$18012,G+$da28,0
 ; US release, game at GAMEADDR_US: smaller object records
 U		equ	GAMEADDR_US
 _EnA_US		dc.l	U+$fd20,U+$9d3c,U+$9d50,U+$1458,U+$f46,U+$8848,U+$1d20c
 		dc.l	U+$2d58,U+$2d54,U+$1dc5e,U+$ac9c,U+$2dea,U+$e5ea,U+$271bc
 		dc.l	U+$b50,0,U+$18672,U+$c8be,U+$ff3e,U+$9e38,U+$fde,U+$2d5c
-		dc.l	U+$118e,U+$1d3d4,78,90
+		dc.l	U+$118e,U+$1d3d4,78,90,U+$9e3e,U+$18950,U+$d77a,U+$cf74
 	IFNE	_EnA_Demo-_EnA-EA_SIZE
 		FAIL	the address table's length
 	ENDC
@@ -111,6 +115,8 @@ _PL_Game_PAL_Enh
 		PL_PS	$a44,_EnFrames			; swap, warnings, VBL wait, instruments
 		PL_SA	$a4a,$a62
 		PL_PS	$fc8,_EnObj			; objects: recorded in the step, blended in frames
+		PL_PSS	$d73c,_EnSweep,2		; radar sweep: by time, not by frame
+		PL_PS	$d178,_EnBeep			; warning beep: counted in steps
 		PL_END
 
 _PL_Game_Demo_Enh
@@ -124,6 +130,7 @@ _PL_Game_Demo_Enh
 		PL_PS	$98a,_EnFrames			; swap, copper list, VBL wait, instruments
 		PL_SA	$990,$9a8
 		PL_PS	$f32,_EnObj			; $fc8
+		PL_PSS	$d782,_EnSweep,2		; $d73c
 		PL_END
 
 _PL_Game_US_Enh
@@ -137,6 +144,8 @@ _PL_Game_US_Enh
 		PL_PS	$a76,_EnFrames			; $a44
 		PL_SA	$a7c,$a94
 		PL_PS	$fde,_EnObj			; $fc8
+		PL_PSS	$d4b4,_EnSweep,2		; $d73c
+		PL_PS	$cef0,_EnBeep			; $d178
 		PL_END
 
 ; The step in quarter fields, from the lines past 255 in a field: a PAL field
@@ -176,7 +185,8 @@ _EnSetup	move.b	_Enhanced(pc),d0
 _EnTick		dc.l	EN_TICK				; a step, in quarter fields of the display
 _Enhanced	dc.b	0
 _EnValid	dc.b	0				; a step has been snapshot
-_EnView		dc.w	-1				; the view at the last step
+_EnView		dc.l	-1				; the view and look at the last step
+_EnTrack	dc.l	0				; the object view 8 followed then
 _EnT		dc.l	0				; time of the last step, in quarter fields
 _EnShown	dc.l	0				; field of the last frame shown
 _EnCost		dc.l	2				; fields from a frame's start to its swap
@@ -193,18 +203,29 @@ _EnPrevTab	dc.l	0
 _EnRestN	dc.w	0				; objects blended in this frame
 _EnFind		dc.w	0				; where the last search hit
 _EnK		dc.l	0				; this frame's k
+_EnSwT		dc.l	0				; the sweep's last time, quarter fields
+_EnSwR		dc.l	0				; and its remainder
+_EnBeepT	dc.l	0				; the step the beep counter last counted
 
 		machine	68020
 
 ; At the step's drawing point: snapshot the camera.
-_EnSnap		movem.l	d0-d2/a0-a2,-(sp)
+_EnSnap		movem.l	d0-d3/a0-a2,-(sp)
 		lea	_EnCur(pc),a1
 		lea	_EnPrev(pc),a2
 		move.l	([_EnA+EA_FIELDS,pc]),d0
-		move.w	([_EnA+EA_VIEW,pc]),d2
+		move.w	([_EnA+EA_VIEW,pc]),d2		; a camera cut: view, look or followed object
+		moveq	#0,d3
+		cmp.w	#8,d2
+		bne	.notrack
+		move.l	([_EnA+EA_TRACK,pc]),d3
+.notrack	swap	d2
+		move.w	([_EnA+EA_LOOK,pc]),d2
 		tst.b	_EnValid(pc)
 		beq	.restart
-		cmp.w	_EnView(pc),d2
+		cmp.l	_EnView(pc),d2
+		bne	.restart
+		cmp.l	_EnTrack(pc),d3
 		bne	.restart
 		move.l	d0,d1
 		lsl.l	#2,d1				; EN_Q
@@ -228,7 +249,8 @@ _EnSnap		movem.l	d0-d2/a0-a2,-(sp)
 		lea	_EnShown(pc),a1
 		move.l	d0,(a1)
 		lea	_EnView(pc),a1
-		move.w	d2,(a1)
+		move.l	d2,(a1)+
+		move.l	d3,(a1)
 		lea	_EnValid(pc),a1
 		sf	(a1)				; .done: no objects to blend from
 		lea	_EnCur(pc),a1
@@ -256,7 +278,7 @@ _EnSnap		movem.l	d0-d2/a0-a2,-(sp)
 		st	(a0)
 .mode		lea	_EnMode(pc),a0
 		move.b	#1,(a0)
-		movem.l	(sp)+,d0-d2/a0-a2
+		movem.l	(sp)+,d0-d3/a0-a2
 		rts
 
 ; At the swap: the warnings call it replaced, then frames until the next step is due.
@@ -525,6 +547,51 @@ _EnObj		move.b	_EnMode(pc),d0
 .orig		move.l	_EnA+EA_CAMCOPY(pc),a2			; the replaced code
 		movem.l	O_POS(a1),d0-d2
 		addq.l	#4,(sp)
+		rts
+
+;---------------------------------------------------------------------------
+; The instruments run once a frame. The radar sweep turned $40 a frame (32 frames
+; a turn): it turns $40 a step instead, by the time since the last frame. And the
+; warning beep's counter ($d1fc, 21 frames between beeps) counts steps.
+
+; Replaces "subi.w #$40,sweep" (the andi.w #$7fc after it stays).
+_EnSweep	movem.l	d0-d1/a0,-(sp)
+		move.l	([_EnA+EA_FIELDS,pc]),d0
+		lsl.l	#2,d0				; EN_Q
+		move.l	d0,d1
+		lea	_EnSwT(pc),a0
+		sub.l	(a0),d1				; quarter fields since the last frame
+		move.l	d0,(a0)
+		cmp.l	#EN_GAP,d1			; a pause or the first frame: no turn
+		bls	.turn
+		moveq	#0,d1
+.turn		lsl.l	#4,d1				; $40 a step, in units of 4
+		add.l	_EnSwR(pc),d1
+		divu.w	_EnTick+2(pc),d1		; low word the units, high the remainder
+		move.l	d1,d0
+		clr.w	d0
+		swap	d0
+		lea	_EnSwR(pc),a0
+		move.l	d0,(a0)
+		lsl.w	#2,d1
+		move.l	_EnA+EA_SWEEP(pc),a0
+		sub.w	d1,(a0)
+		movem.l	(sp)+,d0-d1/a0
+		rts
+
+; Replaces "subq.w #1,beep"; the bpl after it skips the beep while N is clear.
+_EnBeep		movem.l	d0/a0,-(sp)
+		move.l	_EnT(pc),d0
+		cmp.l	_EnBeepT(pc),d0
+		beq	.same
+		lea	_EnBeepT(pc),a0
+		move.l	d0,(a0)
+		move.l	_EnA+EA_BEEP(pc),a0
+		subq.w	#1,(a0)
+		movem.l	(sp)+,d0/a0			; movem and rts keep the flags
+		rts
+.same		movem.l	(sp)+,d0/a0
+		andi.b	#$f7,ccr			; N clear: no beep this frame
 		rts
 
 ; Find a1 in the table a3 of d3 entries, from where the last search hit.
