@@ -45,6 +45,26 @@ G_WARN		equ	G+$183c8
 G_INSTR		equ	G+$cb4c
 G_BLITMODE	equ	G+$fdae
 G_VIEW		equ	G+$a0b2			; 0 the cockpit, 1-9 outside views
+G_OBJXFORM	equ	G+$fc8			; an object into camera space (+26), then jmp (a5)
+G_DRAWLIST	equ	G+$2d00			; the draw-list insert G_OBJXFORM goes on to
+G_OBJMATRIX	equ	G+$1178			; an object's matrix (+58) from its angles (+38)
+G_DEBRIS	equ	G+$1d0b8		; debris ring: base, end, start, limit longs; 104-byte records
+
+; object records
+O_POS		equ	14			; x, y, z longs
+O_ANG		equ	38			; three angle words
+O_TYPE		equ	92
+O_MAT		equ	58			; 9 words from O_ANG
+O_LIMIT		equ	$10000000		; a step moving an object farther is not blended
+
+; the object tables, in ExpMem past EXPMEM_STACK
+OBJ_N		equ	128			; objects recorded a step
+OE_ADDR		equ	0
+OE_TYPE		equ	4
+OE_POSE		equ	6			; position and angles as in a pose
+OE_SIZE		equ	6+POSE
+RE_SIZE		equ	4+12+6+18		; restore: address, position, angles, matrix
+REST_N		equ	(EXPMEM_SIZE-EXPMEM_STACK-2*OBJ_N*OE_SIZE)/RE_SIZE
 
 POSE		equ	18			; a pose: x, y, z longs, three angle words
 CAM_SIZE	equ	2*POSE			; the camera's pose, then the player's
@@ -60,6 +80,7 @@ _PL_Game_PAL_Enh
 		PL_S	$a10,6				; messages
 		PL_PS	$a44,_EnFrames			; swap, warnings, VBL wait, instruments
 		PL_SA	$a4a,$a62
+		PL_PS	$fc8,_EnObj			; objects: recorded in the step, blended in frames
 		PL_END
 
 _Enhanced	dc.b	0
@@ -71,7 +92,16 @@ _EnCost		dc.l	2				; fields from a frame's start to its swap
 _EnPrev		ds.b	CAM_SIZE			; camera at the previous step
 _EnCur		ds.b	CAM_SIZE			; camera at the last step
 _EnLive		ds.b	CAM_SIZE+COPY_SIZE		; live camera and copy while a frame draws
+_EnMode		dc.b	0				; 1 the step records objects, 2 a frame blends them
 		even
+_EnBuf		dc.l	0				; the object tables (ExpMem), 0 without
+_EnCurN		dc.w	0				; objects recorded in the last step
+_EnPrevN	dc.w	0				; in the step before
+_EnCurTab	dc.l	0
+_EnPrevTab	dc.l	0
+_EnRestN	dc.w	0				; objects blended in this frame
+_EnFind		dc.w	0				; where the last search hit
+_EnK		dc.l	0				; this frame's k
 
 		machine	68020
 
@@ -106,7 +136,7 @@ _EnSnap		movem.l	d0-d2/a0-a2,-(sp)
 		lea	_EnView(pc),a1
 		move.w	d2,(a1)
 		lea	_EnValid(pc),a1
-		st	(a1)
+		sf	(a1)				; .done: no objects to blend from
 		lea	_EnCur(pc),a1
 		lea	G_CAM,a0
 		bsr	.same
@@ -118,11 +148,27 @@ _EnSnap		movem.l	d0-d2/a0-a2,-(sp)
 		move.w	(a0)+,(a1)+
 		dbf	d1,.copy2
 		rts
-.done		movem.l	(sp)+,d0-d2/a0-a2
+.done		lea	_EnCurTab(pc),a0		; the objects: previous = last, record anew
+		move.l	(a0),d0
+		move.l	4(a0),(a0)
+		move.l	d0,4(a0)
+		lea	_EnCurN(pc),a0
+		move.w	(a0),2(a0)
+		clr.w	(a0)
+		tst.b	_EnValid(pc)			; a restart cleared it: nothing to blend from
+		bne	.mode
+		clr.w	2(a0)
+		lea	_EnValid(pc),a0
+		st	(a0)
+.mode		lea	_EnMode(pc),a0
+		move.b	#1,(a0)
+		movem.l	(sp)+,d0-d2/a0-a2
 		rts
 
 ; At the swap: the warnings call it replaced, then frames until the next step is due.
 _EnFrames	movem.l	d0-d7/a0-a6,-(sp)
+		lea	_EnMode(pc),a0
+		clr.b	(a0)
 		jsr	G_WARN
 .frame		move.l	G_FIELDS,d0			; d0 = now
 		move.l	_EnShown(pc),d2
@@ -182,6 +228,8 @@ _EnFrames	movem.l	d0-d7/a0-a6,-(sp)
 ; d0 = k
 _EnDraw		movem.l	d0-d7/a0-a6,-(sp)
 		move.l	d0,d7
+		lea	_EnK(pc),a0
+		move.l	d0,(a0)
 		lea	_EnLive(pc),a1			; keep the live poses and camera copy
 		lea	G_CAM,a0
 		moveq	#POSE/2-1,d1
@@ -217,13 +265,28 @@ _EnDraw		movem.l	d0-d7/a0-a6,-(sp)
 		jsr	G_HORIZON
 		clr.l	G_SORTN1
 		clr.l	G_SORTN2
+		lea	_EnMode(pc),a0			; objects from here on are blended
+		move.b	#2,(a0)
 		jsr	G_SORT
 		tst.w	G_PLAYERY
 		bpl	.noown
 		jsr	G_OWN
-.noown		jsr	G_WORLD
+.noown		move.l	G_DEBRIS+8,a1			; the debris, as $1d1de draws it
+.debris		cmp.l	G_DEBRIS+4,a1
+		beq	.nodebris
+		lea	G_DRAWLIST,a5
+		jsr	G_OBJXFORM
+		lea	104(a1),a1
+		cmp.l	G_DEBRIS+12,a1
+		blo	.debris
+		move.l	G_DEBRIS,a1
+		bra	.debris
+.nodebris	jsr	G_WORLD
 		jsr	G_HUD
 		jsr	G_MSG
+		lea	_EnMode(pc),a0
+		clr.b	(a0)
+		bsr	_EnRestore
 		lea	_EnLive(pc),a0			; the live poses and camera copy back
 		lea	G_CAM,a1
 		moveq	#POSE/2-1,d1
@@ -238,6 +301,173 @@ _EnDraw		movem.l	d0-d7/a0-a6,-(sp)
 .rest2		move.w	(a0)+,(a1)+
 		dbf	d1,.rest2
 		movem.l	(sp)+,d0-d7/a0-a6
+		rts
+
+;---------------------------------------------------------------------------
+; Objects. Every object the drawing sees goes through G_OBJXFORM, from the
+; sort's tree query, the debris and the outside views' own aircraft. In the step
+; (mode 1) it records the object; in a frame (mode 2) an object recorded in both
+; of the last two steps gets its blended position and angles (and the matrix
+; rebuilt when it turned), put back by _EnRestore after the frame.
+; a1 = object record. Replaces "lea $143a(pc),a2; movem.l 14(a1),d0-d2".
+_EnObj		move.b	_EnMode(pc),d0
+		beq	.orig
+		move.l	_EnBuf(pc),d1
+		beq	.orig
+		movem.l	d2-d7/a0/a2-a6,-(sp)
+		cmp.b	#1,d0
+		bne	.blend
+		move.w	_EnCurN(pc),d0			; record it
+		cmp.w	#OBJ_N,d0
+		bhs	.out
+		lea	_EnCurN(pc),a0
+		addq.w	#1,(a0)
+		mulu.w	#OE_SIZE,d0
+		move.l	_EnCurTab(pc),a0
+		add.l	d0,a0
+		move.l	a1,(a0)+
+		move.w	O_TYPE(a1),(a0)+
+		movem.l	O_POS(a1),d0-d2
+		movem.l	d0-d2,(a0)
+		move.l	O_ANG(a1),12(a0)
+		move.w	O_ANG+4(a1),16(a0)
+		bra	.out
+.blend		move.l	_EnCurTab(pc),a3
+		move.w	_EnCurN(pc),d3
+		bsr	_EnSearch
+		beq	.out
+		move.l	a0,a4				; a4 = last step's entry
+		move.l	_EnPrevTab(pc),a3
+		move.w	_EnPrevN(pc),d3
+		bsr	_EnSearch
+		beq	.out				; a0 = the previous step's
+		move.w	OE_TYPE(a0),d0
+		cmp.w	OE_TYPE(a4),d0
+		bne	.out
+		lea	OE_POSE(a0),a0
+		lea	OE_POSE(a4),a4
+		moveq	#POSE/4-1,d1			; unmoved: nothing to do
+		move.l	a0,a2
+		move.l	a4,a3
+.same		cmpm.l	(a2)+,(a3)+
+		dbne	d1,.same
+		bne	.moved
+		cmpm.w	(a2)+,(a3)+
+		beq	.out
+.moved		moveq	#3-1,d1				; too far: a new object in an old record
+.far		move.l	(a4,d1.w*4),d0
+		sub.l	(a0,d1.w*4),d0
+		bpl	.abs
+		neg.l	d0
+.abs		cmp.l	#O_LIMIT,d0
+		bhs	.out
+		dbf	d1,.far
+		move.w	_EnRestN(pc),d0			; keep the record's own
+		cmp.w	#REST_N,d0
+		bhs	.out
+		lea	_EnRestN(pc),a2
+		addq.w	#1,(a2)
+		mulu.w	#RE_SIZE,d0
+		move.l	_EnBuf(pc),a2
+		add.l	#2*OBJ_N*OE_SIZE,a2
+		add.l	d0,a2
+		move.l	a1,(a2)+
+		movem.l	O_POS(a1),d0-d2
+		movem.l	d0-d2,(a2)
+		move.l	O_ANG(a1),12(a2)
+		move.w	O_ANG+4(a1),16(a2)
+		lea	O_MAT(a1),a3
+		lea	18(a2),a2
+		moveq	#9-1,d0
+.savem		move.w	(a3)+,(a2)+
+		dbf	d0,.savem
+		lea	_EnK(pc),a2			; blend into the record
+		move.l	(a2),d7
+		move.l	a4,a2				; pose layout: x, y, z, angles
+		move.l	a0,a3
+		move.l	a1,-(sp)
+		lea	-POSE(sp),sp
+		move.l	a3,a0
+		move.l	a2,a1
+		move.l	sp,a2
+		bsr	_EnBlend
+		move.l	POSE(sp),a1
+		movem.l	(sp),d0-d2
+		movem.l	d0-d2,O_POS(a1)
+		move.l	12(sp),d0
+		move.w	16(sp),d1
+		lea	POSE+4(sp),sp
+		move.l	O_ANG(a1),d2
+		move.w	O_ANG+4(a1),d3
+		move.l	d0,O_ANG(a1)
+		move.w	d1,O_ANG+4(a1)
+		cmp.l	d0,d2				; turned: rebuild its matrix
+		bne	.matrix
+		cmp.w	d1,d3
+		beq	.out
+.matrix		move.l	a1,-(sp)
+		jsr	G_OBJMATRIX
+		move.l	(sp)+,a1
+.out		movem.l	(sp)+,d2-d7/a0/a2-a6
+.orig		lea	G_CAMCOPY,a2			; the replaced code
+		movem.l	O_POS(a1),d0-d2
+		addq.l	#4,(sp)
+		rts
+
+; Find a1 in the table a3 of d3 entries, from where the last search hit.
+; Out: a0 = the entry, Z clear when found. d0-d2 trashed.
+_EnSearch	tst.w	d3
+		beq	.none
+		move.w	_EnFind(pc),d0
+		cmp.w	d3,d0
+		blo	.from
+		moveq	#0,d0
+.from		move.w	d3,d1
+		subq.w	#1,d1
+.look		move.w	d0,d2
+		mulu.w	#OE_SIZE,d2
+		lea	(a3,d2.l),a0
+		cmp.l	(a0),a1
+		beq	.hit
+		addq.w	#1,d0
+		cmp.w	d3,d0
+		blo	.next
+		moveq	#0,d0
+.next		dbf	d1,.look
+.none		moveq	#0,d0				; Z set: not found
+		rts
+.hit		addq.w	#1,d0
+		lea	_EnFind(pc),a0
+		move.w	d0,(a0)
+		lea	(a3,d2.l),a0
+		moveq	#1,d0				; Z clear
+		rts
+
+; Put back the records a frame blended, last first.
+_EnRestore	movem.l	d0-d4/a0-a2,-(sp)
+		move.w	_EnRestN(pc),d4
+		beq	.done
+		move.l	_EnBuf(pc),a2
+		add.l	#2*OBJ_N*OE_SIZE,a2
+		move.w	d4,d0
+		mulu.w	#RE_SIZE,d0
+		add.l	d0,a2
+		subq.w	#1,d4
+.each		lea	-RE_SIZE(a2),a2
+		move.l	(a2),a1
+		movem.l	4(a2),d0-d2
+		movem.l	d0-d2,O_POS(a1)
+		move.l	16(a2),O_ANG(a1)
+		move.w	20(a2),O_ANG+4(a1)
+		lea	22(a2),a0
+		lea	O_MAT(a1),a1
+		moveq	#9-1,d0
+.mat		move.w	(a0)+,(a1)+
+		dbf	d0,.mat
+		dbf	d4,.each
+		lea	_EnRestN(pc),a0
+		clr.w	(a0)
+.done		movem.l	(sp)+,d0-d4/a0-a2
 		rts
 
 ; Blend a pose k/EN_TICK of the way from (a0)+ to (a1)+ into (a2)+.

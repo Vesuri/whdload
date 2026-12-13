@@ -12,12 +12,12 @@ it; 2.0 has none) and a ReadMe entry above the 2.0 history.
 
 1. **Enhanced framerate** ([internals.md](internals.md), "Enhanced framerate"). Decided
    (13.12.2026): a 7-field step (7.1 Hz, real time) on a 68020 or better, `CUSTOM2`; the 68000
-   keeps the original loop. Done: the step, frames with the camera and the player's aircraft
-   blended, cockpit and outside views, the later PAL release. Next: blend the moving objects
-   (other aircraft, missiles, ground vehicles; a census in a scene with them for what moves
-   and where it is kept); the other pass-counted loops (crash, ejection, landing, mission
+   keeps the original loop. Done: the step, frames with the camera, the player's aircraft and
+   the objects blended (checked with cannon shells), cockpit and outside views, the later PAL
+   release. Next: check enemy aircraft, missiles and explosions in a combat scene; the other pass-counted loops (crash, ejection, landing, mission
    end) and pause; the radar sweep's rate; the early PAL and US releases; then a version,
-   the ReadMe line and the machine matrix.
+   the ReadMe line and the machine matrix. ExpMem grew from 16 to 32 KB for the object
+   tables, on the 68000 too (a direct slave has no allocator).
 2. **Frame cost.** Interpolated frames cost what a frame costs now, so the 68040 would stay at
    25–37 fps until drawing gets cheaper. In order of the measured prize: blitter waits
    (14–16 ms a frame: the clears wait for the previous frame's blits, and every blit is

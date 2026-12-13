@@ -49,7 +49,8 @@ LOADERADDR_US	equ	$1608
 GAMEADDR_PAL	equ	$720e
 GAMEADDR_US	equ	$7a10
 BASEMEM_SIZE	equ	$80000
-EXPMEM_SIZE	equ	$4000
+EXPMEM_STACK	equ	$4000			; text plot code, relocated draw code, stack
+EXPMEM_SIZE	equ	$8000			; then the enhanced framerate's object tables
 
 _base		SLAVE_HEADER			;ws_Security + ws_ID
 		dc.w	19			;ws_Version
@@ -182,8 +183,14 @@ _Start		lea	(_resload,pc),a1
 		lea	_CharPlotBaseAddr(pc),a0
 		move.l	d0,(a0)
 		; SP to fast mem
-		add.l	#EXPMEM_SIZE,d0
+		add.l	#EXPMEM_STACK,d0
 		move.l	d0,sp
+		lea	_EnBuf(pc),a0			; the enhanced framerate's object tables
+		move.l	d0,(a0)
+		lea	_EnCurTab(pc),a0
+		move.l	d0,(a0)+
+		add.l	#OBJ_N*OE_SIZE,d0
+		move.l	d0,(a0)
 .noExpMem
 		move.l	_resload(pc),a2
 		; Look for US loader exe file first

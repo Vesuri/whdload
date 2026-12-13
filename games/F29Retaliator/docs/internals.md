@@ -124,7 +124,7 @@ draws a frame in 7 fields.
 
 `CUSTOM2` on a 68020 or better (`src/F29RetaliatorEnhanced.s`; later PAL release only so
 far). The world steps every 7 fields (7.1 Hz, the flight model's real time), and frames are
-drawn between steps with the camera and the player's aircraft blended.
+drawn between steps with the camera, the player's aircraft and the other objects blended.
 
 **What a step keeps.** A write census (`tools/census.py`: the main loop replayed in Unicorn
 from a dump taken at `$6c0`, each write put down to the main-loop call that made it) on the
@@ -144,6 +144,19 @@ angles `$9fc2`, `$9fc4`, `$9fc6`, written by `$aafe`), which `$70e`-`$744` copy 
 x, y, z, angles `$9fd6`-`$9fda`), which the outside views' aircraft `$af1a` and the HUD
 read; the object lists; and HUD values. Angles are byte offsets into the sine table at
 `$689a`: 4096 a turn, in steps of 4.
+
+**Objects.** Every object the drawing sees goes through `$fc8` (into camera space at record
++26, then the draw-list insert `$2d00`): from the sort's k-d tree query (children at +94/+98,
+split on x and z), the debris ring of `$1d1de` (104-byte records; base, end, start and limit
+pointers at `$1d0b8`) and the outside views' own aircraft. Records keep the position at +14
+(x, y, z), angles at +38/+40/+42, the matrix built from them at +58 (`$1178`) and the type
+at +92. `_EnObj` replaces `$fc8`'s first two instructions: in the step it records each
+object (address, type, position, angles; 128 a step), in a frame an object recorded in both
+of the last two steps, of the same type and not moved more than `$10000000`, gets its
+blended position and angles and a rebuilt matrix if it turned; `_EnRestore` puts the records
+back after the frame. Frames draw the debris with a copy of `$1d1de`'s loop without its
+counters. The tables are in ExpMem past the stack (`EXPMEM_SIZE` is `$8000`, the stack stays
+at `$4000`).
 
 **The loop.** `_EnSnap` replaces the clear's call: it keeps the last two steps' camera and
 player poses (no blend after a view change or a gap of more than 3 steps). `_EnFrames`
