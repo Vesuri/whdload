@@ -16,7 +16,9 @@ repeatable, and no 68020 or better is capped by the boot benchmark. Step 4.2 (th
 Fast RAM) was tried and dropped: the game reads and writes its stack area at fixed addresses.
 Steps 4.1 and 5.1 are done: with Fast memory the frame is drawn in a Fast buffer and its
 view copied to Chip once, which takes the a1200-040's camera route from 25.0 to 37.8 fps and
-a demo game from 40.8 to 44.1. Next is step 5.3. The details and figures are in [internals.md](internals.md) (the
+a demo game from 40.8 to 44.1. Steps 5.3 (the ball and filler tables and the ball variables
+in Fast RAM) and 3.3 (the swap's window to line 300) took the route to 43-45 fps. Next: decide
+on steps 5.4 and 5.5. The details and figures are in [internals.md](internals.md) (the
 frame loop, shots, what moves per frame, Enhanced framerate, memory, measurements).
 
 - **Game time is already right for the balls.** A shot is simulated before it is shown, one
@@ -138,33 +140,44 @@ draw every frame in about 0.9 field or less. The prizes are from the 040 profile
    44.5; the a1200-030 from 25.2 to 30.5 and from 40.2 to 41.0. The ball drawing's
    variables (`$1507e`-`$150a3`, absolute longs) followed: about 900 accesses less, the route
    from 38.8 to 39.2 fps on the 040, the demo the same (43.4, VERIFY builds, the same shots).
-   Where a frame's time goes
-   now (aprof of the route on the 040, the build before this one): the copy to Chip takes
-   about 0.2 field (14,300 colour clocks, about 2 a longword: the bus's rate); turning the
-   camera runs at 49.5 fps, and zooming out shows every frame for 2 fields but finishes its
-   drawing within the next field (`took` 1), so those frames are just over a field. Still
-   to do, in order of size (Chip accesses a frame over 14 replayed frames, before this step):
-   - the transformed vertices and the structures below `$4a00` (`$400`-`$4a00`: about 2,300)
-     and the polygon and ball structures `$4a00`-`$4f00` (about 530), register-addressed:
-     extend `census.py` to record which instruction set each address register, to find
-     their base-address loads, and patch those to copies in the expansion memory;
-   - a copy of only the longwords that changed since the frame the Chip buffer holds (it
-     changed 0-66% of them in the 14 frames, 66% while the camera turned). This needs a Fast
-     shadow of each screen, and is safe only if nothing else writes the view between
-     frames; the game does draw on the shown screen (`$26c70`, `$3bc6a`, `$183f4`), so it
-     needs a check in a debug build over a demo game, the route and the menus first.
+   That is as far as this step goes:
+   - **The transformed vertices and the polygon and ball structures (`$400`-`$4f00`) cannot
+     move.** They are linked by word pointers (`movea.w 14(a1),a2`, `movea.w (a3)+,a4`,
+     `move.w a3,20(a0)`), which only reach the first 32 KB. In the full-table view they
+     are about 6,300 of a frame's 17,800 Chip accesses, the largest share after the copy
+     (6,840).
+   - **Copying only the changed longwords does not pay.** Comparing a longword with a shadow
+     copy costs about what writing it to Chip does on this CPU, and the frames that are too
+     slow change most of the screen (66% while the camera turned), besides the game's
+     drawing on the shown screen (`$26c70`, `$3bc6a`, `$183f4`).
+   - **The data cache.** WHDLoad's `CACHE` turns on only the instruction cache (CACR
+     `$8000`, also with the MMU). `DCACHE` (CACR `$80008000`) let the full-table frames
+     reach their copy 13 lines sooner (257 against 270, the 040 without MMU model, where
+     FS-UAE does not cache Chip RAM) but did not change the route's or the demo's rate.
+   Where the time goes in the slowest view, the whole table while zooming (the timing build,
+   [development.md](development.md#driving-and-measuring)): the copy starts about 257-270
+   lines after the swap and takes about 63, so the frame needs about 335 lines against 313
+   in a field. Turning, with part of the table in view, starts its copy at 182-192.
 4. **The absolute-addressed globals**, only if still short: the transforms (`$1329a`,
    `$137d8`, `$13ee8`, `$1480e`, `$1491e`: about 0.2 field of Chip time together) reach their
    globals at `$4f00` by absolute words, which cannot point to Fast RAM. Re-host those routines
    in the slave with their globals in the expansion memory, the same arithmetic, entered from
-   the originals (`PL_P`), checked by `framecheck`.
+   the originals (`PL_P`), checked by `framecheck`. In the full-table view the globals are
+   about 1,900 Chip accesses a frame (about 17 lines of the 22 the frame is over); the
+   structures they work on (step 5.3) stay in Chip either way. Every other routine that
+   reads those globals would have to follow, so this is the largest piece of work left.
 5. **Triple buffering**, if the heaviest views still take more than a field: a third screen
    (32 KB of Chip beyond `$80000`, so `ws_BaseMemSize` grows) lets drawing go on while a
    finished frame waits for its window, giving rates between 25 and 50 (5 frames in 6 fields,
-   say). Only with step 3.2, so that each frame shows its own field's record.
+   say). Only with step 3.2, so that each frame shows its own field's record. A `BaseMem`
+   over 512 KB no longer runs on a 512 KB Chip machine, and step 3.3 already gives frames
+   just over a field rates between 25 and 50, so the gain is smaller than it was.
 
-Step 5.3 is next: the route still draws a third of its frames in two fields on the
-a1200-040. The A1200 without Fast RAM stays well under 50; the A500 does not change.
+Steps 5.1-5.3 and 3.3 are done. On the a1200-040 with `CACHE` the camera route runs at
+43-45 fps: turning at 50, the full-table zoom at about 39 (79 frames in 100 fields), whose
+frames take about 7% more than a field. Next is the user's choice between steps 5.4 and 5.5
+(above) or stopping here for validation. The A1200 without Fast RAM stays well under 50;
+the A500 does not change.
 
 ### 6. Validation and release
 
