@@ -275,8 +275,38 @@ The A500 (68000, runway, 125 ms a frame) is CPU-bound: polygon setup `$2de2`, `$
 `$2abc`, `$2340` and `$12f6` take 47%, the text plot 13% (16 ms), blitter waits 10%, the
 VBL wait 4%.
 
+**Enhanced frames on a 68040.** The enhanced loop draws a frame and then waits for its field,
+so a frame's cost decides whole fields: under 20 ms is 50 fps, under 40 ms 25 fps. MEASURED
+(aprof as above, `CUSTOM1=1`, frames counted at the swap `$b0e`):
+
+| ms a frame | Flight, before | Flight, now | Runway, before | Runway, now |
+|---|---|---|---|---|
+| Blitter waits `$fe4c` | 15.6 | 7.9 | 16.5 | 7.4 |
+| Clear `$87ca` | 8.0 | 5.3 (CPU 3.6) | 7.6 | 5.0 |
+| Text plot `$11940` | 3.9 | 2.8 | 6.8 | 5.4 |
+| A frame's drawing (`_EnDraw`) | 22.7 | 19.6 | 34.0 | 31.4 |
+| Instruments `$cb4c` | 3.6 | 3.6 | 3.6 | 3.6 |
+| Frames | 25 fps | 25 fps | 17 fps | 25 fps |
+
+On a 68040 or 68060 (`_PL_Game_*_Fast`) the CPU does two blitter jobs. `_EnClear` fills the
+first plane and clears the third while the blitter clears the fourth, the clear's last blit,
+leaving the registers, a0 and d1 as the original. `_EnChar` plots text as the four blits did
+(each row shifted by `x & 15` with the row before carried in, the colour bit's 1s or 0s under
+the glyph). While a frame draws, four characters share a screen word, so it gathers their
+masks in ExpMem (the end of the object tables) and writes each word once, when a character
+needs another word, when a blit waits (`$fe4c`, `_EnWaitBlit`) or when the frame ends;
+elsewhere it writes straight through. The runway scene and the enrolment screens are
+pixel-identical to the blitter's (only the ALT light's blink and the sweep, by time, differ).
+The 68020 and 68030 keep the blitter: on the A1200 the CPU clear and text made flight frames
+4 fields instead of 3, and the A1200-030 stayed at 2.
+
+Flight still takes about 23 ms a frame. What is left is blitter-bound (the fills of `$2f92`
+and `$3056`, the panel's `$fdb6`/`$fcf0`/`$fcf6`, the horizon and the clear's ground: 7.9 ms
+of waits with no CPU work to overlap) and Chip-bound CPU work.
+
 **Memory.** It is a 512 KB BaseMem slave: the game (`$720e` on), its data files, both screens,
-the copper lists and every table are in Chip memory. Only ExpMem (16 KB) is elsewhere: the
-stack, the text-plot routines and the `$34fe` bytes of draw code from `$31fa`. The hot
+the copper lists and every table are in Chip memory. Only ExpMem (32 KB) is elsewhere: the
+stack, the text-plot routines, the `$34fe` bytes of draw code from `$31fa` and the enhanced
+framerate's tables. The hot
 routines above are all in Chip. Moving more needs the game relocated: it is a plain binary
 with absolute addresses everywhere and no relocation table.

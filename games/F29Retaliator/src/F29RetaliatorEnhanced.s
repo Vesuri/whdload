@@ -44,7 +44,9 @@ OE_TYPE		equ	4
 OE_POSE		equ	6			; position and angles as in a pose
 OE_SIZE		equ	6+POSE
 RE_SIZE		equ	4+12+6+18		; restore: address, position, angles, matrix
-REST_N		equ	(EXPMEM_SIZE-EXPMEM_STACK-2*OBJ_N*OE_SIZE)/RE_SIZE
+TX_SIZE		equ	4*5*4			; text: set and clear masks, 4 planes by 5 rows
+REST_N		equ	(EXPMEM_SIZE-EXPMEM_STACK-2*OBJ_N*OE_SIZE-TX_SIZE)/RE_SIZE
+TX_OFF		equ	2*OBJ_N*OE_SIZE+REST_N*RE_SIZE	; the text masks in the tables
 
 POSE		equ	18			; a pose: x, y, z longs, three angle words
 CAM_SIZE	equ	2*POSE			; the camera's pose, then the player's
@@ -83,6 +85,11 @@ EA_TRACK	rs.l	1			; long, the object view 8 follows
 EA_SWEEP	rs.l	1			; word, the radar sweep's angle
 EA_BEEP		rs.l	1			; word, frames between warning beeps (none early)
 EA_STATE	rs.l	1			; word, the flight's end state (the main loop leaves on it)
+EA_CLRWIN	rs.l	1			; long, the 3D window in the back buffer (the clear's)
+EA_CLRH		rs.l	1			; word, its height in lines
+EA_CLRMOD	rs.l	1			; word, its modulo in bytes, then its width in words
+EA_TXPOS	rs.l	1			; words: text x, y, colour (one bit a plane)
+EA_FONT		rs.l	1			; the text glyphs, 5 rows of a word each
 EA_SIZE		rs.b	0
 
 ; Later PAL release, game at GAMEADDR_PAL. The table _EnSetup copies the others over.
@@ -91,17 +98,20 @@ _EnA		dc.l	G+$fb90,G+$9fb6,G+$9fca,G+$143a,G+$f30,G+$87ca,G+$1cef2
 		dc.l	G+$2cfc,G+$2cf8,G+$1d8f2,G+$af1a,G+$2d8e,G+$e836,G+$26dc6
 		dc.l	G+$b0e,0,G+$183c8,G+$cb4c,G+$fdae,G+$a0b2,G+$fc8,G+$2d00
 		dc.l	G+$1178,G+$1d0b8,92,104,G+$a0b8,G+$186a6,G+$da18,G+$d1fc,G+$a1e4
+		dc.l	G+$9fa0,G+$9fa4,G+$8f9c,G+$118f2,G+$11ef6
 ; Early PAL release ("Demo 2"), game at GAMEADDR_PAL
 _EnA_Demo	dc.l	G+$fbb0,G+$a36e,G+$a382,G+$13a4,G+$e9a,G+$8b88,G+$1c5da
 		dc.l	G+$2c6a,G+$2c66,G+$1cff6,G+$b1de,G+$2cfc,G+$e800,G+$26194
 		dc.l	G+$a3c,G+$f470,0,G+$cd60,G+$fdd4,G+$a464,G+$f32,G+$2c6e
 		dc.l	G+$10e2,G+$1c7a0,92,104,G+$a46c,G+$18012,G+$da28,0,G+$a50c
+		dc.l	G+$a358,G+$a35c,G+$935a,G+$11842,G+$11e46
 ; US release, game at GAMEADDR_US: smaller object records
 U		equ	GAMEADDR_US
 _EnA_US		dc.l	U+$fd20,U+$9d3c,U+$9d50,U+$1458,U+$f46,U+$8848,U+$1d20c
 		dc.l	U+$2d58,U+$2d54,U+$1dc5e,U+$ac9c,U+$2dea,U+$e5ea,U+$271bc
 		dc.l	U+$b50,0,U+$18672,U+$c8be,U+$ff3e,U+$9e38,U+$fde,U+$2d5c
 		dc.l	U+$118e,U+$1d3d4,78,90,U+$9e3e,U+$18950,U+$d77a,U+$cf74,U+$9f6c
+		dc.l	U+$9d26,U+$9d2a,U+$901a,U+$11c0e,U+$12214
 	IFNE	_EnA_Demo-_EnA-EA_SIZE
 		FAIL	the address table's length
 	ENDC
@@ -121,6 +131,15 @@ _PL_Game_PAL_Enh
 		PL_PS	$d178,_EnBeep			; warning beep: counted in steps
 		PL_END
 
+; On a 68040 or 68060 the CPU clears and plots text faster than waited blits.
+_PL_Game_PAL_Fast
+		PL_START
+		PL_PS	$87ca,_EnClear			; the clear by the CPU
+		PL_S	$87d0,$8850-$87d0
+		PL_P	$11940,_EnChar			; the text plot by the CPU
+		PL_P	$fe4c,_EnWaitBlit		; every blit waits here: the text goes first
+		PL_END
+
 _PL_Game_Demo_Enh
 		PL_START
 		PL_PS	$782,_EnSnap			; $7ec
@@ -132,6 +151,14 @@ _PL_Game_Demo_Enh
 		PL_SA	$990,$9a8
 		PL_PS	$f32,_EnObj			; $fc8
 		PL_PSS	$d782,_EnSweep,2		; $d73c
+		PL_END
+
+_PL_Game_Demo_Fast
+		PL_START
+		PL_PS	$8b88,_EnClear			; $87ca
+		PL_S	$8b8e,$8c0e-$8b8e
+		PL_P	$11890,_EnChar			; $11940
+		PL_P	$fe70,_EnWaitBlit		; $fe4c
 		PL_END
 
 _PL_Game_US_Enh
@@ -146,6 +173,14 @@ _PL_Game_US_Enh
 		PL_PS	$fde,_EnObj			; $fc8
 		PL_PSS	$d4b4,_EnSweep,2		; $d73c
 		PL_PS	$cef0,_EnBeep			; $d178
+		PL_END
+
+_PL_Game_US_Fast
+		PL_START
+		PL_PS	$8848,_EnClear			; $87ca
+		PL_S	$884e,$88ce-$884e
+		PL_P	$11c64,_EnChar			; $11940
+		PL_P	$ffdc,_EnWaitBlit		; $fe4c
 		PL_END
 
 ; The step in quarter fields, from the lines past 255 in a field: a PAL field
@@ -169,7 +204,8 @@ _EnMeasure	movem.l	d0-d1/a0,-(sp)
 		rts
 
 ; With the enhanced framerate on: this release's addresses into _EnA and its
-; patches. a0 = the address table, a1 = the patch list, a4 = the game. 68000 code.
+; patches, and on a 68040 or 68060 the CPU drawing. a0 = the address table,
+; a1 = the patch list, a3 = the 68040 list, a4 = the game. 68000 code.
 _EnSetup	move.b	_Enhanced(pc),d0
 		beq	.off
 		lea	_EnA(pc),a2
@@ -177,6 +213,13 @@ _EnSetup	move.b	_Enhanced(pc),d0
 .copy		move.l	(a0)+,(a2)+
 		dbf	d0,.copy
 		move.l	a1,a0
+		move.l	a4,a1
+		move.l	_resload(pc),a2
+		jsr	resload_Patch(a2)
+		move.l	_AttnFlags(pc),d0
+		btst	#3,d0				; AFB_68040 (a 68060 sets it too)
+		beq	.off
+		move.l	a3,a0
 		move.l	a4,a1
 		move.l	_resload(pc),a2
 		jsr	resload_Patch(a2)
@@ -206,6 +249,10 @@ _EnK		dc.l	0				; this frame's k
 _EnSwT		dc.l	0				; the sweep's last time, quarter fields
 _EnSwR		dc.l	0				; and its remainder
 _EnBeepT	dc.l	0				; the step the beep counter last counted
+_EnTxPrev	dc.w	0				; the text plot's last glyph row (the blitter's carry)
+_EnTxAddr	dc.l	0				; the screen word the text masks are for, 0 none
+_EnTxOn		dc.b	0				; gather text: only while a frame draws
+		even
 
 		machine	68020
 
@@ -390,6 +437,8 @@ _EnDraw		movem.l	d0-d7/a0-a6,-(sp)
 		move.w	12(a0),d2
 		jsr	([_EnA+EA_MATRIX,pc])
 		; the drawing calls of $7ec-$830 and $a04-$a10
+		lea	_EnTxOn(pc),a0			; text gathers from here to the frame's end
+		st	(a0)
 		jsr	([_EnA+EA_CLEAR,pc])
 		jsr	([_EnA+EA_HORIZON,pc])
 		move.l	_EnA+EA_SORTN1(pc),a0
@@ -424,6 +473,9 @@ _EnDraw		movem.l	d0-d7/a0-a6,-(sp)
 		move.w	(sp)+,(a0)
 		lea	_EnMode(pc),a0
 		clr.b	(a0)
+		lea	_EnTxOn(pc),a0
+		sf	(a0)
+		bsr	_EnTxFlush
 		bsr	_EnRestore
 		lea	_EnLive(pc),a0			; the live poses and camera copy back
 		move.l	_EnA+EA_CAM(pc),a1
@@ -596,6 +648,188 @@ _EnBeep		movem.l	d0/a0,-(sp)
 		rts
 .same		movem.l	(sp)+,d0/a0
 		andi.b	#$f7,ccr			; N clear: no beep this frame
+		rts
+
+;---------------------------------------------------------------------------
+; Frame cost: two blitter jobs the CPU does faster on a 68020 or better, where
+; every blit was waited for before the next.
+
+; The clear ($87ca): over the 3D window, the first plane all ones, the third
+; and fourth zero (the second is all drawn over), as its three waited blits did.
+; The blitter clears the fourth, as the last of them, while the CPU fills the
+; other two; it leaves the blitter registers, a0 and d1 as the original did.
+_EnClear	bsr	_EnTxFlush
+		movem.l	d0/d2-d5/a1-a2,-(sp)
+		BLITWAIT
+		lea	_custom,a1
+		move.l	_EnA+EA_CLRMOD(pc),a2
+		move.w	(a2)+,d3			; d3 = modulo
+		move.w	(a2),d4				; d4 = width in words
+		move.w	([_EnA+EA_CLRH,pc]),d5		; d5 = height
+		move.w	d5,d1				; the blit size
+		lsl.w	#6,d1
+		or.w	d4,d1
+		move.l	([_EnA+EA_CLRWIN,pc]),a0
+		move.l	#$ffffffff,bltafwm(a1)
+		move.w	d3,bltdmod(a1)
+		move.l	#$01f00000,bltcon0(a1)
+		clr.w	bltadat(a1)
+		pea	$5dc0(a0)
+		move.l	(sp),bltdpt(a1)
+		move.w	d1,bltsize(a1)			; the fourth plane, under way
+		move.w	d1,-(sp)
+		moveq	#-1,d0
+		bsr	.plane
+		lea	$3e80(a0),a0
+		moveq	#0,d0
+		bsr	.plane
+		move.w	(sp)+,d1
+		move.l	(sp)+,a0			; a0 = the fourth plane, as the original left it
+		movem.l	(sp)+,d0/d2-d5/a1-a2
+		rts
+.plane		move.l	a0,a2
+		move.w	d5,d2
+		subq.w	#1,d2
+		bmi	.done
+.row		move.w	d4,d1
+		lsr.w	#1,d1
+		bra	.l2
+.l1		move.l	d0,(a2)+
+.l2		dbf	d1,.l1
+		btst	#0,d4
+		beq	.even
+		move.w	d0,(a2)+
+.even		add.w	d3,a2
+		dbf	d2,.row
+.done		rts
+
+;---------------------------------------------------------------------------
+; The text plot ($11940): a character d0 at x, y in the back buffer a5, x moving
+; on 4. Its four waited blits (one a plane, 1 word by 5 lines, shifted by x & 15,
+; minterm $ca: the glyph's 1s where the colour bit is set, 0s where it is not),
+; with the blitter's carry of the row before. Four characters share a screen
+; word, so while a frame draws (_EnTxOn) the masks gather in ExpMem and the word
+; is written once, when the next character is for another word, a blit waits
+; or the frame ends (_EnTxFlush). Elsewhere (menus) it writes straight through.
+_EnChar		movem.l	d1/d6/a3-a4,-(sp)
+		move.l	_EnA+EA_TXPOS(pc),a1
+		move.w	4(a1),d7			; colour
+		move.w	2(a1),d3			; y
+		mulu.w	#40,d3
+		move.l	a5,a2
+		add.l	d3,a2
+		move.w	(a1),d2				; x
+		move.w	d2,d3
+		lsr.w	#4,d3
+		add.w	d3,d3
+		add.w	d3,a2				; a2 = the screen word
+		addq.w	#4,(a1)
+		and.w	#15,d2				; d2 = shift
+		and.w	#$3f,d0
+		mulu.w	#10,d0
+		move.l	_EnA+EA_FONT(pc),a0
+		add.l	d0,a0
+		move.l	_EnBuf(pc),d0
+		beq	.direct
+		tst.b	_EnTxOn(pc)
+		beq	.direct
+		cmp.l	_EnTxAddr(pc),a2
+		beq	.gather
+		bsr	_EnTxFlush			; another word: the last one out
+		move.l	d0,a4
+		add.l	#TX_OFF,a4
+		moveq	#4*5-1,d1
+.zero		clr.l	(a4)+
+		dbf	d1,.zero
+		lea	_EnTxAddr(pc),a1
+		move.l	a2,(a1)
+.gather		move.l	d0,a4
+		add.l	#TX_OFF,a4			; a4 = set : clear masks, plane by row
+		move.w	_EnTxPrev(pc),d3
+		moveq	#4-1,d6
+.gplane		move.l	a0,a3
+		moveq	#5-1,d1
+.grow		swap	d3
+		move.w	(a3)+,d3
+		move.l	d3,d4
+		lsr.l	d2,d4				; d4 = the mask
+		move.w	d4,d5
+		not.w	d5
+		and.w	d5,(a4)				; this glyph decides its own bits
+		and.w	d5,2(a4)
+		btst	#0,d7
+		beq	.gclr
+		or.w	d4,(a4)
+		bra	.gnext
+.gclr		or.w	d4,2(a4)
+.gnext		addq.l	#4,a4
+		dbf	d1,.grow
+		lsr.w	#1,d7
+		dbf	d6,.gplane
+		bra	.out
+.direct		BLITWAIT				; without ExpMem: straight to the screen
+		move.w	_EnTxPrev(pc),d3
+		moveq	#4-1,d6
+.plane		move.l	a0,a3
+		move.l	a2,a1
+		moveq	#5-1,d1
+.row		swap	d3
+		move.w	(a3)+,d3			; d3 = row before : row
+		move.l	d3,d4
+		lsr.l	d2,d4				; the mask the blit wrote through
+		btst	#0,d7
+		beq	.clear
+		or.w	d4,(a1)
+		bra	.next
+.clear		not.w	d4
+		and.w	d4,(a1)
+.next		lea	40(a1),a1
+		dbf	d1,.row
+		lsr.w	#1,d7
+		lea	$1f40(a2),a2
+		dbf	d6,.plane
+.out		lea	_EnTxPrev(pc),a1
+		move.w	d3,(a1)
+		move.w	([_EnA+EA_TXPOS,pc],4),d7	; d7 the colour, as the original left it
+		movem.l	(sp)+,d1/d6/a3-a4
+		rts
+
+; Write the gathered text word out, once the blitter is done with the screen.
+; Keeps every register.
+_EnTxFlush	tst.l	_EnTxAddr(pc)
+		beq	.none
+		movem.l	d0-d4/a0-a2,-(sp)
+		lea	_EnTxAddr(pc),a0
+		move.l	(a0),a1
+		clr.l	(a0)
+		BLITWAIT
+		move.l	_EnBuf(pc),a0
+		add.l	#TX_OFF,a0
+		moveq	#4-1,d2
+.plane		move.l	a1,a2
+		moveq	#5-1,d1
+.row		move.w	(a0)+,d0			; set
+		move.w	(a0)+,d3			; clear
+		move.w	d0,d4
+		or.w	d3,d4
+		beq	.skip
+		not.w	d3
+		move.w	(a2),d4
+		and.w	d3,d4
+		or.w	d0,d4
+		move.w	d4,(a2)
+.skip		lea	40(a2),a2
+		dbf	d1,.row
+		lea	$1f40(a1),a1
+		dbf	d2,.plane
+		movem.l	(sp)+,d0-d4/a0-a2
+.none		rts
+
+; The game's blitter wait: the gathered text goes out first.
+_EnWaitBlit	tst.l	_EnTxAddr(pc)
+		beq	.wait
+		bra	_EnTxFlush
+.wait		BLITWAIT
 		rts
 
 ; Find a1 in the table a3 of d3 entries, from where the last search hit.

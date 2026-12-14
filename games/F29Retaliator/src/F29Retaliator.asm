@@ -212,7 +212,10 @@ _Start		lea	(_resload,pc),a1
 		jsr	resload_Patch(a2)
 		lea	_EnA_US(pc),a0
 		lea	_PL_Game_US_Enh(pc),a1
+		move.l	a3,-(sp)			; the loader
+		lea	_PL_Game_US_Fast(pc),a3
 		bsr	_EnSetup
+		move.l	(sp)+,a3
 		bra	.runGame
 
 .pal		; assume one of the PAL/Europe versions
@@ -240,7 +243,10 @@ _Start		lea	(_resload,pc),a1
 		jsr	resload_Patch(a2)
 		lea	_EnA(pc),a0
 		lea	_PL_Game_PAL_Enh(pc),a1
+		move.l	a3,-(sp)			; the loader
+		lea	_PL_Game_PAL_Fast(pc),a3
 		bsr	_EnSetup
+		move.l	(sp)+,a3
 		bra	.runGame
 .demo		; demo early release
 		lea	_PL_Loader_Demo(pc),a0
@@ -251,7 +257,10 @@ _Start		lea	(_resload,pc),a1
 		jsr	resload_Patch(a2)
 		lea	_EnA_Demo(pc),a0
 		lea	_PL_Game_Demo_Enh(pc),a1
+		move.l	a3,-(sp)			; the loader
+		lea	_PL_Game_Demo_Fast(pc),a3
 		bsr	_EnSetup
+		move.l	(sp)+,a3
 .runGame
 		move.l	_resload(pc),a2
 		; if expmem present, relocate some draw code
