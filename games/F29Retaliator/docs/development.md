@@ -75,7 +75,8 @@ with the mouse, `monitor mouse` in steps) and has no mission set: at Mission Con
 1 choose mission 1, 5 accepts.
 
 Return, 1 (American desert), 6 (Zulu Alert) from the enrolment screen starts in the air,
-diving, with an enemy aircraft below to the right (at about heading 20, 4300 ft).
+diving, with an enemy aircraft below to the right: turn right at once and it is at about
+heading 330.
 
 The `a1200-040` setup's MMU core records no instructions in `monitor profile`. Profile the
 same 68040 with `EXTRA_ARGS='--cpu=68040-NOMMU' FSUAE=$FSUAE_APROF` and
