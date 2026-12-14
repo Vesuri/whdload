@@ -67,10 +67,13 @@ a1200-030 if it gets there), measured on the camera route and a demo game.
 2. Make each item depend on time, not on frames (decided 2026-12-14): the camera turns and
    moves at the same speed at any frame rate, only smoother where frames come faster, up to
    one frame a field. The swap already knows the fields since the previous swap (`$5a46`):
-   advance each animation by that many fields' worth per frame, in field-sized steps (half of
-   today's per-frame step, whose speed at the 030/040's 25 fps is the reference), carrying
-   fractions, so a camera move ends on the same field at 50, 25 or 12.5 fps. The TV camera's
-   per-frame halving becomes a per-field factor (1 - 1/√2, applied once per field owed). For
+   advance each animation by that many fields' worth per frame, in field-sized steps,
+   carrying fractions, so a camera move ends on the same field at any frame rate. The
+   reference speed is one original per-frame step every `CAMERA_FIELDS` fields, a constant
+   in the slave that is easy to change: 3 to begin with (16.7 Hz, about the A500's speed;
+   decided 2026-12-14), so a field-sized step is a third of the original step. The TV
+   camera's per-frame halving becomes a per-field factor (2^(-1/3) for 3 fields), applied
+   once per field owed. For
    the mouse control find the per-frame step that changes the zoom total and make it per field.
 3. Check: on the a1200-040 the camera route ends at the same camera with the option on (50 fps)
    as off (25 fps); a camera move takes the same fields; the shot records are unchanged.
@@ -147,7 +150,8 @@ under 50; the A500 does not change.
 ### Decisions
 
 1. **The camera's rate** (decided 2026-12-14): time-based, the same speed at any frame rate
-   and smoother up to the display rate (step 2.2).
+   and smoother up to the display rate (step 2.2), at one original step per `CAMERA_FIELDS`
+   fields: a constant, 3 to begin with (16.7 Hz, about the A500's speed).
 2. **How far to go** (2026-12-14): steps 1-5.3 first; whether the re-hosted transforms (5.4)
    and triple buffering (5.5) are needed is decided after those are measured.
 3. **Shot computation.** No frame is drawn while a shot is computed and while the computer
