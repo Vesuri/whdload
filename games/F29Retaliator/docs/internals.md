@@ -193,6 +193,17 @@ back after the frame. Frames draw the debris with a copy of `$1d1de`'s loop with
 counters. The tables are in ExpMem past the stack (`EXPMEM_SIZE` is `$8000`, the stack stays
 at `$4000`).
 
+**Fine pitch.** The flight model keeps pitch in 1/64 degree (a word at `$ba52`, early PAL
+`$bc66`, US `$b7c4`: 180 x 64 is level, 90-270 degrees in level flight), and `$b810`-`$b820`
+give the drawing whole degrees (x 4096 / 360, in steps of 4); roll is whole degrees in the
+model itself, yaw 1/64. Held back, the stick pitches 1.875 degrees a step, so the drawn pitch
+moved 1 or 2 degrees a step and a slow pull none on some steps: blended frames then turned
+in bursts. `_EnFine` gives the recorded poses the fine pitch (x 4096 / (360 x 64), steps of
+4, 0.35 degree) where the whole degrees, converted as the game does, match the pose, and
+the camera's too where it had the player's pitch (the cockpit). The game's own state keeps
+its whole degrees. MEASURED (68040, stick held back): the frames' pitch moves 4 or 8 units a
+frame, against steps of 8 to 24 units before.
+
 **The loop.** `_EnSnap` replaces the clear's call: it keeps the last two steps' camera and
 player poses. It starts again without a blend after a gap of more than 3 steps (a pause)
 or a camera cut: a change of the outside view `$a0b2`, the cockpit's look `$a0b8` (front,

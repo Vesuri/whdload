@@ -90,6 +90,7 @@ EA_CLRH		rs.l	1			; word, its height in lines
 EA_CLRMOD	rs.l	1			; word, its modulo in bytes, then its width in words
 EA_TXPOS	rs.l	1			; words: text x, y, colour (one bit a plane)
 EA_FONT		rs.l	1			; the text glyphs, 5 rows of a word each
+EA_FINEP	rs.l	1			; word, the flight model's pitch in 1/64 degree
 EA_SIZE		rs.b	0
 
 ; Later PAL release, game at GAMEADDR_PAL. The table _EnSetup copies the others over.
@@ -98,20 +99,20 @@ _EnA		dc.l	G+$fb90,G+$9fb6,G+$9fca,G+$143a,G+$f30,G+$87ca,G+$1cef2
 		dc.l	G+$2cfc,G+$2cf8,G+$1d8f2,G+$af1a,G+$2d8e,G+$e836,G+$26dc6
 		dc.l	G+$b0e,0,G+$183c8,G+$cb4c,G+$fdae,G+$a0b2,G+$fc8,G+$2d00
 		dc.l	G+$1178,G+$1d0b8,92,104,G+$a0b8,G+$186a6,G+$da18,G+$d1fc,G+$a1e4
-		dc.l	G+$9fa0,G+$9fa4,G+$8f9c,G+$118f2,G+$11ef6
+		dc.l	G+$9fa0,G+$9fa4,G+$8f9c,G+$118f2,G+$11ef6,G+$ba52
 ; Early PAL release ("Demo 2"), game at GAMEADDR_PAL
 _EnA_Demo	dc.l	G+$fbb0,G+$a36e,G+$a382,G+$13a4,G+$e9a,G+$8b88,G+$1c5da
 		dc.l	G+$2c6a,G+$2c66,G+$1cff6,G+$b1de,G+$2cfc,G+$e800,G+$26194
 		dc.l	G+$a3c,G+$f470,0,G+$cd60,G+$fdd4,G+$a464,G+$f32,G+$2c6e
 		dc.l	G+$10e2,G+$1c7a0,92,104,G+$a46c,G+$18012,G+$da28,0,G+$a50c
-		dc.l	G+$a358,G+$a35c,G+$935a,G+$11842,G+$11e46
+		dc.l	G+$a358,G+$a35c,G+$935a,G+$11842,G+$11e46,G+$bc66
 ; US release, game at GAMEADDR_US: smaller object records
 U		equ	GAMEADDR_US
 _EnA_US		dc.l	U+$fd20,U+$9d3c,U+$9d50,U+$1458,U+$f46,U+$8848,U+$1d20c
 		dc.l	U+$2d58,U+$2d54,U+$1dc5e,U+$ac9c,U+$2dea,U+$e5ea,U+$271bc
 		dc.l	U+$b50,0,U+$18672,U+$c8be,U+$ff3e,U+$9e38,U+$fde,U+$2d5c
 		dc.l	U+$118e,U+$1d3d4,78,90,U+$9e3e,U+$18950,U+$d77a,U+$cf74,U+$9f6c
-		dc.l	U+$9d26,U+$9d2a,U+$901a,U+$11c0e,U+$12214
+		dc.l	U+$9d26,U+$9d2a,U+$901a,U+$11c0e,U+$12214,U+$b7c4
 	IFNE	_EnA_Demo-_EnA-EA_SIZE
 		FAIL	the address table's length
 	ENDC
@@ -305,13 +306,17 @@ _EnSnap		movem.l	d0-d3/a0-a2,-(sp)
 		bsr	.same
 		move.l	_EnA+EA_PLAYER(pc),a0
 		bsr	.same
+		lea	_EnPrev(pc),a1
+		bsr	_EnFine
 		bra	.done
 .same		moveq	#POSE/2-1,d1
 .copy2		move.w	(a0),(a2)+
 		move.w	(a0)+,(a1)+
 		dbf	d1,.copy2
 		rts
-.done		lea	_EnCurTab(pc),a0		; the objects: previous = last, record anew
+.done		lea	_EnCur(pc),a1
+		bsr	_EnFine
+		lea	_EnCurTab(pc),a0		; the objects: previous = last, record anew
 		move.l	(a0),d0
 		move.l	4(a0),(a0)
 		move.l	d0,4(a0)
@@ -327,6 +332,59 @@ _EnSnap		movem.l	d0-d3/a0-a2,-(sp)
 		move.b	#1,(a0)
 		movem.l	(sp)+,d0-d3/a0-a2
 		rts
+
+; The flight model keeps pitch in 1/64 degree (EA_FINEP, 90-270 degrees for level
+; flight) and $b7fa-$b822 give the drawing whole degrees: a slow pull moved the nose
+; a degree on some steps and none on others. Where the whole degrees match the
+; recorded pose, the poses take the fine pitch, in the drawing's steps of 4 (0.35
+; degree); the camera too where it had the player's pitch (the cockpit).
+; a1 = a camera and player pose pair.
+_EnFine		moveq	#90,d2				; whole degrees, as $b7fa-$b822
+		move.w	([_EnA+EA_FINEP,pc]),d1
+		asr.w	#6,d1
+		bsr	.deg
+		ext.l	d1				; x 4096 / 360
+		moveq	#12,d0
+		asl.l	d0,d1
+		divs.w	#360,d1
+		and.w	#$ffc,d1
+		cmp.w	POSE+14(a1),d1
+		bne	.no
+		move.w	#90*64,d2			; then the 1/64 degrees
+		move.w	([_EnA+EA_FINEP,pc]),d1
+		bsr	.deg
+		ext.l	d1				; x 4096 / (360 x 64)
+		asl.l	#3,d1
+		divs.w	#45,d1
+		and.w	#$ffc,d1
+		move.w	POSE+14(a1),d0
+		move.w	d1,POSE+14(a1)
+		cmp.w	14(a1),d0
+		bne	.no
+		move.w	d1,14(a1)
+.no		rts
+.deg		move.w	d2,d0				; d1 to -90..90 degrees as $bf7a, d2 = 90
+		neg.w	d0
+		cmp.w	d0,d1
+		bge	.deg1
+		add.w	d2,d1
+		add.w	d2,d1
+		add.w	d2,d1
+		add.w	d2,d1
+.deg1		cmp.w	d2,d1
+		ble	.deg3
+		move.w	d2,d0
+		add.w	d2,d0
+		add.w	d2,d0
+		cmp.w	d0,d1
+		blt	.deg2
+		sub.w	d2,d1
+		sub.w	d0,d1
+		rts
+.deg2		neg.w	d1
+		add.w	d2,d1
+		add.w	d2,d1
+.deg3		rts
 
 ; At the swap: the warnings call it replaced, then frames until the next step is due.
 _EnFrames	movem.l	d0-d7/a0-a6,-(sp)
