@@ -2,14 +2,14 @@
 ; Program:	F29Retaliator.asm
 ; Contents:	Slave for "F-29 Retaliator" (c) 1989 Ocean
 ; Author:	DJ Mike
-; Version:	2.1b
+; Version:	3.0b
 ; Requires:	WHDLoad 19+, 512k chip ram
 ; Copyright:	Public Domain
 ; Language:	68000 Assembler
 ; Translator:	vasm
 ;---------------------------------------------------------------------------*
 ; History:
-; Version 2.1b (2026-12-14) by Vesuri
+; Version 3.0b (2026-12-14) by Vesuri
 ; - Real-time speed (CUSTOM1) replaces the frame delay: the enhanced
 ;   framerate on a 68020 or better, a real-time cap on a 68000
 ; Version 2.0 (2025-11-20) by DJ Mike
@@ -81,8 +81,8 @@ _info		dc.b	"Installed and fixed by",10,"Dark Angel & DJ Mike",10
 	IFD	SLVDEBUG
 		dc.b	"!!! WARNING !!! DEBUG BUILD !!! "
 	ENDIF
-		dc.b	"Version 2.1b (14.12.2026)",0
-		dc.b	"$VER: F29Retaliator.Slave 2.1b (14.12.2026)",0
+		dc.b	"Version 3.0b (14.12.2026)",0
+		dc.b	"$VER: F29Retaliator.Slave 3.0b (14.12.2026)",0
 		even
 _config
 		dc.b	"C1:B:Real-time speed (smooth on 68020+);"

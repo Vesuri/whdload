@@ -32,7 +32,7 @@ slave picks its patch lists from the files it finds ([internals.md](internals.md
 ## The build against the shipped slave
 
 The imported source (the import commit in `git log`) builds byte-identical to the shipped
-slave given its date string; 2.1b has changed `src/` since. Without the date the version
+slave given its date string; 3.0b has changed `src/` since. Without the date the version
 string says `(xx.xx.2025)` where the shipped one says `(19-Nov-2025)`: same length, 12 bytes
 differ. `release/slaves.sha256` records the current build. vasm cannot open Barfly's
 `INCBIN "T:date"` (`-DTDATE`), so check the imported source with a copy:

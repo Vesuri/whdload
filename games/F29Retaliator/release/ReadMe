@@ -51,7 +51,7 @@ FEATURES
 
 HISTORY
 
-Version 2.1b (2026-12-14) by Vesuri:
+Version 3.0b (2026-12-14) by Vesuri:
 - Real-time speed (CUSTOM1, set in the installed icons; replaces the frame
   delay): the game no longer runs too fast on fast machines
 - Smooth motion on a 68020 or better, at the same game speed whatever the
@@ -122,7 +122,7 @@ with caches enabled, you may find it is too fast. I've added a frame delay
 feature to compensate. The installer defaults to a setting of 4, but since
 A500 speed varies from 4-10 depending on what's on screen, you may wish
 to set this higher (or lower if you really want).
-[Since 2.1b the real-time speed option (CUSTOM1) replaces the frame delay.]
+[Since 3.0b the real-time speed option (CUSTOM1) replaces the frame delay.]
 
 There are residual problems with the game's draw code where some terrain
 flickers in and out depending on your position and the camera angle, but I

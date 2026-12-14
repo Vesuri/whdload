@@ -1,11 +1,11 @@
 # Open work
 
-`src/` is DJ Mike's 2.0 source as 2.1b: a real-time speed option, `CUSTOM1`, in place of
+`src/` is DJ Mike's 2.0 source as 3.0b: a real-time speed option, `CUSTOM1`, in place of
 its frame delay ([internals.md](internals.md), "Enhanced framerate" and "Real-time speed on
 a 68000"); without it the slave runs the game as 2.0 does. Every variant boots to the
 pilot enrolment screen on the a500, and the later PAL release on the a1200.
 
-2.1b is ready to release (`make release`): the slave carries its `$VER`, the ReadMe its
+3.0b is ready to release (`make release`): the slave carries its `$VER`, the ReadMe its
 history entry, and `make dist` passes. The installer is DJ Mike's; its `Custom1=4` turns
 the option on.
 

@@ -202,7 +202,7 @@ draws the instruments after the VBL. When F lies past the step, the next step ru
 += 25; more than a step behind, the time is dropped), up to a frame early. The picture lags
 the simulation by a step.
 
-MEASURED (`WARP=1`, in flight after take-off, fields a step and a frame, 2.1b): A500
+MEASURED (`WARP=1`, in flight after take-off, fields a step and a frame, 3.0b): A500
 (cap) 6.24 a frame, A1200 6.24 and 3.0, A1200-030 and 68040 (`CACHE`) 6.29 and 2.0; early
 PAL on the 68040 6.29 and 2.0, US on the 68040 7.50 and 2.0. The four machines were at the
 same altitude and speed at the same time after take-off.
