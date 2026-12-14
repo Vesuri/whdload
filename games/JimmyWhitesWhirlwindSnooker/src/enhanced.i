@@ -13,6 +13,8 @@
 ;     count before the cut to the overview ($61e8),
 ;   - the camera moves ($bfbc): from where they start to the target in
 ;     (steps) x CAMERA_FIELDS fields.
+; The swap takes every 68020 or better as speed class 0 (a frame may take one
+; field), whatever the boot benchmark measured on its Chip-bus timing.
 ; Steps scaled from per frame to per field carry their remainders, so that
 ; nothing is lost over a move.
 ;---------------------------------------------------------------------------
@@ -47,6 +49,8 @@ G_MOVE_LAST	= $c080		; the camera move's last frame: on the target
 _enh_pl_v2	PL_START
 	PL_PSS	$3b766,enh_Swap,2	; the swap: count the frame's fields
 	PL_PSS	$3b7ca,enh_Swap,2	; and the swap that does not wait
+	PL_L	$3b720,$74004e71	; moveq #0,d2, nop: speed class 0 whatever
+					; the boot benchmark ($28446) measured
 	PL_PS	$adfc,enh_IconHeading	; camera icons: the step per field
 	PL_PS	$ae36,enh_IconPitch
 	PL_PS	$ae5c,enh_IconPitch

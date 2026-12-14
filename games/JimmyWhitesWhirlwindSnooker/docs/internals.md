@@ -164,6 +164,7 @@ frames come faster:
 | Patch | What |
 |---|---|
 | `PL_PSS $3b766`, `$3b7ca` | both swaps: also count the fields since the previous swap (`enh_n`, at most 6) |
+| `PL_L $3b720` | the swap takes speed class 0 (`moveq #0,d2`), whatever the boot benchmark measured; `$5a00` keeps its result |
 | `PL_PS $adfc $ae36 $ae5c $b320 $b344` | the camera icons' steps x `enh_n` / `CAMERA_FIELDS`, the remainder carried |
 | `PL_PSS $ad52` | their speed-up: +2 every `CAMERA_FIELDS` fields |
 | `PL_PS $93d4 $9634` | the TV camera's pitch steps, scaled the same way |

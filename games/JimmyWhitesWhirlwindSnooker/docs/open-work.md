@@ -11,8 +11,8 @@ ReadMe entry above JOTD's history.
 
 ## Enhanced framerate: where it stands
 
-Steps 1.2 and 2 are done: the camera moves by time, and a VERIFY build makes demo games
-repeatable. Next is step 3. The details and figures are in [internals.md](internals.md) (the
+Steps 1.2, 2 and 3.1 are done: the camera moves by time, a VERIFY build makes demo games
+repeatable, and no 68020 or better is capped by the boot benchmark. Next is step 4. The details and figures are in [internals.md](internals.md) (the
 frame loop, shots, what moves per frame, Enhanced framerate, memory, measurements).
 
 - **Game time is already right for the balls.** A shot is simulated before it is shown, one
@@ -74,8 +74,9 @@ the cue) that the demo game does not reach.
 
 ### 3. Frame pacing (enhanced only)
 
-1. Force speed class 0 after the benchmark (`$28498`), so that no 68020 or better is capped at
-   2 fields by the benchmark; real Chip timing can differ from FS-UAE's.
+1. Done: with the option the swap takes speed class 0 (`$3b720`, its only reader), so no
+   68020 or better is capped at 2 or 3 fields by the benchmark; real Chip timing can differ
+   from FS-UAE's.
 2. Optional, if the balls look a field late at 50 fps or uneven when frames alternate between
    1 and 2 fields: take the record of the field the frame will be shown in (`$5b78` + the
    fields until the swap, clamped to `$5b7a`) instead of the field it starts in. The records
