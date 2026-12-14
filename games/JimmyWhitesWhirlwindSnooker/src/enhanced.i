@@ -58,6 +58,12 @@ G_VIEWBOTTOM	= $140ce	; word: the view's last line
 G_NARROW	= $5aa4		; word: the narrow view (the side panel shown)
 G_BALLTAB0	= $56b10	; the balls' line tables, for the back buffer
 G_BALLTAB4	= $570a0	; with G_BUFSEL 0 and 4
+G_BALLTABS	= $568a0	; the first entry of G_BALLTAB0 (line -156)
+G_BALLDUMMY	= $57630	; where off-view lines draw
+G_BALLBUILD	= $15956	; builds both tables for the view
+G_FILL		= $160e2	; the fillers' mask tables, built by G_FILLBUILD
+G_FILLEND	= $169e2
+G_FILLBUILD	= $159be
 G_PANEL		= $9c4e		; the icon panel, drawn into both screens
 G_BACKDROP	= $3b802	; the backdrop fill (a6: the top line it filled)
 
@@ -65,9 +71,11 @@ ENH_LINE	= 160		; bytes a line: 4 interleaved planes of 40
 ENH_FBUF	= $100		; in the expansion memory: the frame (200 lines;
 				; the backdrop fill writes line -1 too)
 ENH_FLINES	= ENH_FBUF+200*ENH_LINE	; its line table
-ENH_FBALL	= ENH_FLINES+200*4	; the balls' table's entries saved
-ENH_FEND	= ENH_FBALL+200*4
-	IFGT	ENH_FEND-$9000
+ENH_FBTAB	= ENH_FLINES+200*4	; the balls' line table for it (868
+					; entries as the game's, line 0 at +$270)
+ENH_FFILL	= ENH_FBTAB+868*4	; the span fillers' tables ($160e2-$169e1)
+ENH_FEND	= ENH_FFILL+G_FILLEND-G_FILL
+	IFGT	ENH_FEND-$a000
 	FAIL	"EXPMEM_SIZE too small"
 	ENDC
 
@@ -99,7 +107,13 @@ _enh_fast_pl_v2	PL_START		; with Fast memory: the frame drawn there
 	PL_PS	$3b69c,enh_Backdrop	; jsr $3b802
 	PL_PS	$3b6b8,enh_Backdrop
 	PL_PS	$3b6e8,enh_FrameOut	; jsr $9c4e
-	PL_END
+	PL_PS	$150e0,enh_BallTab0	; lea $56b10,a0
+	PL_PS	$150ee,enh_BallTab4	; lea $570a0,a0
+	PL_PS	$f60a,enh_BallBuild	; jsr $15956
+	PL_PS	$185c2,enh_BallBuild
+	PL_PS	$173a8,enh_FillBuild	; jsr $159be
+	PL_P	$27772,enh_FillBuild	; jmp $159be
+	PL_END			; and enh_FastInit sets enh_fillrefs' operands
 
 ; VERIFY builds (-DVERIFY, any CPU, the option on or off): the random number
 ; generator ($3c8b6) leaves out the field count ($59fa), the beam position
@@ -285,7 +299,7 @@ enh_Move	movem.l	d0-d7/a0,-(a7)
 ; The Fast buffer. enh_FastInit (from _p1, d0 = the expansion memory) builds
 ; its line table.
 
-enh_FastInit	movem.l	d0-d1/a0,-(a7)
+enh_FastInit	movem.l	d0-d1/a0-a1,-(a7)
 		lea	enh_fast(pc),a0
 		add.l	#ENH_FBUF,d0
 		move.l	d0,(a0)
@@ -295,15 +309,79 @@ enh_FastInit	movem.l	d0-d1/a0,-(a7)
 .l		move.l	d0,(a0)+
 		add.l	#ENH_LINE,d0
 		dbf	d1,.l
-		movem.l	(a7)+,d0-d1/a0
+		bsr.w	enh_BallFast
+		bsr.w	enh_FillFast
+		lea	enh_fillrefs(pc),a0	; the fillers' lea operands to the
+		move.l	enh_fast(pc),d1		; copies
+		add.l	#ENH_FFILL-ENH_FBUF-G_FILL,d1
+.r		move.l	(a0)+,d0
+		beq.b	.done
+		move.l	d0,a1
+		add.l	d1,(a1)
+		bra.b	.r
+.done		movem.l	(a7)+,d0-d1/a0-a1
 		rts
 
+; The operands of the lea's of G_FILL's tables (not the builder's): the
+; copies are the same tables, so every caller reads them.
+
+enh_fillrefs	dc.l	$14226,$1425e,$1455c,$14562,$14b52,$150dc,$15904
+		dc.l	$1590a,$1870e,$3db36,$3db3c,$3db42,0
+
+; The balls' tables: after the game builds them, the Fast table from
+; G_BALLTAB0, its back buffer's lines moved to the Fast buffer (the same
+; lines as G_BALLTAB4's in the other buffer).
+
+enh_BallBuild	jsr	G_BALLBUILD
+enh_BallFast	movem.l	d0-d2/a0-a1,-(a7)
+		lea	G_BALLTABS,a0
+		move.l	enh_fast(pc),a1
+		move.l	a1,d2
+		sub.l	#$77e00,d2		; Fast - Chip
+		add.l	#ENH_FBTAB-ENH_FBUF,a1
+		move.w	#868-1,d1
+.b		move.l	(a0)+,d0
+		cmp.l	#$77e00,d0
+		blo.b	.s
+		cmp.l	#$77e00+200*ENH_LINE,d0
+		bhs.b	.s
+		add.l	d2,d0
+.s		move.l	d0,(a1)+
+		dbf	d1,.b
+		movem.l	(a7)+,d0-d2/a0-a1
+		rts
+
+; The fillers' tables: after the game builds them, their copy.
+
+enh_FillBuild	jsr	G_FILLBUILD
+enh_FillFast	movem.l	d0/a0-a1,-(a7)
+		lea	G_FILL,a0
+		move.l	enh_fast(pc),a1
+		add.l	#ENH_FFILL-ENH_FBUF,a1
+		move.w	#(G_FILLEND-G_FILL)/4-1,d0
+.c		move.l	(a0)+,(a1)+
+		dbf	d0,.c
+		movem.l	(a7)+,d0/a0-a1
+		rts
+
+; The balls' line table ($150e0, $150ee): the Fast one in a frame drawn in
+; the Fast buffer, else the game's.
+
+enh_BallTab0	lea	G_BALLTAB0,a0
+		bra.b	enh_BallTab
+enh_BallTab4	lea	G_BALLTAB4,a0
+enh_BallTab	cmp.l	#$200000,G_BACK.w
+		blo.b	.chip
+		move.l	enh_fast(pc),a0
+		lea	ENH_FBTAB-ENH_FBUF+156*4(a0),a0
+.chip		rts
+
 ; The frame routine's start: the original's clr.w $62ea, then the back
-; buffer, its line table and the balls' entries for it moved to the Fast
-; buffer, then the original's jsr $647a.w (returning to the nop after us).
+; buffer and its line table moved to the Fast buffer, then the original's
+; jsr $647a.w (returning to the nop after us).
 
 enh_FrameIn	clr.w	$62ea.w
-		movem.l	d0-d2/a0-a2,-(a7)
+		movem.l	d0-d1/a0-a2,-(a7)
 		move.l	enh_fast(pc),a0
 		lea	enh_sv(pc),a1
 		move.l	G_BACK.w,d1
@@ -315,29 +393,8 @@ enh_FrameIn	clr.w	$62ea.w
 		move.w	G_VIEWBOTTOM,d0		; until the backdrop says: no lines
 		addq.w	#1,d0
 		move.w	d0,enh_top-enh_sv-8(a1)
-		bsr.b	enh_BallTable		; a1 = the balls' table
-		lea	ENH_FBALL-ENH_FBUF(a0),a2
-		move.l	a0,d2
-		sub.l	d1,d2			; Fast - Chip
-		move.w	#200-1,d0
-.ball		move.l	(a1),(a2)
-		move.l	(a2)+,a0
-		sub.l	d1,a0
-		cmp.l	#200*ENH_LINE,a0	; a line of the back buffer?
-		bhs.b	.next
-		add.l	d2,(a1)
-.next		addq.l	#4,a1
-		dbf	d0,.ball
-		movem.l	(a7)+,d0-d2/a0-a2
+		movem.l	(a7)+,d0-d1/a0-a2
 		jmp	$647a.w
-
-; OUT:	a1 = the balls' line table for the back buffer
-
-enh_BallTable	lea	G_BALLTAB0,a1
-		tst.w	G_BUFSEL.w
-		beq.b	.0
-		lea	G_BALLTAB4,a1
-.0		rts
 
 ; The backdrop fill, both calls: note the top line it filled (-1 with the
 ; view from line 0 and the horizon in it: the original fills the line above
@@ -356,7 +413,7 @@ enh_Backdrop	jsr	G_BACKDROP
 		rts
 
 ; Before the icon panel: the Fast buffer's view to the Chip back buffer, the
-; pointers and the balls' entries back, then the original's jsr $9c4e.
+; pointers back, then the original's jsr $9c4e.
 
 enh_FrameOut	movem.l	d0-d7/a0-a6,-(a7)
 		lea	enh_sv(pc),a0
@@ -369,23 +426,11 @@ enh_FrameOut	movem.l	d0-d7/a0-a6,-(a7)
 		bmi.b	.199
 		bsr.b	enh_CopyLines
 .199		cmp.w	#199,G_VIEWBOTTOM
-		bhs.b	.ball
+		bhs.b	.done
 		move.w	#199,d5
 		moveq	#0,d7
 		bsr.b	enh_CopyLines
-.ball		bsr.b	enh_BallTable
-		move.l	enh_fast(pc),a0
-		lea	ENH_FBALL-ENH_FBUF(a0),a2
-		move.w	#200-1,d0
-.b		move.l	(a2)+,d1
-		move.l	d1,a0
-		sub.l	d6,a0
-		cmp.l	#200*ENH_LINE,a0
-		bhs.b	.bn
-		move.l	d1,(a1)
-.bn		addq.l	#4,a1
-		dbf	d0,.b
-		movem.l	(a7)+,d0-d7/a0-a6
+.done		movem.l	(a7)+,d0-d7/a0-a6
 		jmp	G_PANEL
 
 ; IN:	d5.w = the first line (-1 or more), d7.w = lines - 1, d6 = the Chip back

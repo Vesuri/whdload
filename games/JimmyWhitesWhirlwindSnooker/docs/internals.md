@@ -177,9 +177,13 @@ the 3D view into a buffer in the expansion memory and copies it to the Chip back
 
 | Patch | What |
 |---|---|
-| `PL_PS $3b646`, `PL_NOP $3b64c` | the frame's start: the back buffer (`$5f12`), its line table (`$5f16`) and the back buffer's lines in the balls' line table (`$56b10` with `$5a0e` 0, `$570a0` with 4: line addresses, or `$57630` for lines outside the view) point to the Fast buffer and its own line table; then the original's `clr.w $62ea`, `jsr $647a.w` |
+| `PL_PS $3b646`, `PL_NOP $3b64c` | the frame's start: the back buffer (`$5f12`) and its line table (`$5f16`) point to the Fast buffer and its own line table; then the original's `clr.w $62ea`, `jsr $647a.w` |
 | `PL_PS $3b69c`, `$3b6b8` | the backdrop fill `$3b802`: note its top line from where it leaves a6 |
-| `PL_PS $3b6e8` | before the icon panel `$9c4e`: copy the lines the backdrop rewrote (to `$140ce`) and line 199 (`$3b944`), whole lines or, in the narrow view (`$5aa4`), bytes 8-39 of each plane's row; put the pointers and the balls' entries back |
+| `PL_PS $3b6e8` | before the icon panel `$9c4e`: copy the lines the backdrop rewrote (to `$140ce`) and line 199 (`$3b944`), whole lines or, in the narrow view (`$5aa4`), bytes 8-39 of each plane's row; put the pointers back |
+| `PL_PS $150e0`, `$150ee` | the balls' line table (`$56b10` with `$5a0e` 0, `$570a0` with 4: 868 line addresses from line -156, `$57630` for lines outside the view): in a frame drawn in the Fast buffer, the slave's copy with the back buffer's lines in the Fast buffer |
+| `PL_PS $f60a`, `$185c2` | after `$15956` builds the balls' tables for the view: rebuild the slave's copy from `$56b10` |
+| `PL_PS $173a8`, `PL_P $27772` | after `$159be` builds the span fillers' mask tables (`$160e2`-`$169e1`, read only after): copy them to the expansion memory |
+| operands of 12 `lea`s (`enh_fillrefs`: `$14224` to `$3db40`) | the fillers' tables' copies, for every caller (the same bytes); set when the patches go in |
 
 The copy goes before `$9c4e` because the panel writes its icons into both screens at fixed
 addresses (`$3be5c`, `$3bf1c`, `$14aca` through the line tables `$15aa2` and `$15dc2`); in
@@ -199,8 +203,9 @@ random number generator (`PL_NOP $3c8e6 $3c908 $3c90e`) and resets its state at 
 
 The game itself is all in Chip RAM: the image (code, tables), the work area below `$5ed0`,
 the stack at `$3f0`, the shot records at `$60760` and the screens. The slave and WHDLoad run
-from Fast RAM, and with Enhanced framerate the slave's 36 KB of optional expansion memory
-holds the Fast buffer the frame is drawn in. With `CACHE` the 040's instruction cache serves
+from Fast RAM, and with Enhanced framerate the slave's 40 KB of optional expansion memory
+holds the Fast buffer the frame is drawn in, the balls' line table for it and the fillers'
+mask tables. With `CACHE` the 040's instruction cache serves
 the code, but every other data access goes over the Chip bus.
 
 A census of one moving-camera frame of the original (`tools/census.py`, 49,834 instructions, 30,562 accesses,

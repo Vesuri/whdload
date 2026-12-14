@@ -13,7 +13,7 @@
 	INCLUDE	hardware/cia.i
 
 CHIPMEM_SIZE = $80000
-EXPMEM_SIZE = -$9000	; optional: Enhanced framerate's Fast buffer (enhanced.i)
+EXPMEM_SIZE = -$a000	; optional: Enhanced framerate's Fast buffer (enhanced.i)
 
 ;==========================================================================
 

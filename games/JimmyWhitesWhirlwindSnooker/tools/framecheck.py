@@ -34,7 +34,18 @@ ORIGINAL = {
     0x3b69c: bytes.fromhex('4eb90003b802'),       # jsr $3b802
     0x3b6b8: bytes.fromhex('4eb90003b802'),
     0x3b6e8: bytes.fromhex('4eb900009c4e'),       # jsr $9c4e
+    0x150e0: bytes.fromhex('41f900056b10'),       # lea $56b10,a0
+    0x150ee: bytes.fromhex('41f9000570a0'),       # lea $570a0,a0
+    0x0f60a: bytes.fromhex('4eb900015956'),       # jsr $15956
+    0x185c2: bytes.fromhex('4eb900015956'),
+    0x173a8: bytes.fromhex('4eb9000159be'),       # jsr $159be
+    0x27772: bytes.fromhex('4ef9000159be'),       # jmp $159be
 }
+# The operands of the lea's of the fillers' tables, which the slave points to its copies.
+for _a, _t in ((0x14226, 0x164e2), (0x1425e, 0x164e2), (0x1455c, 0x16762), (0x14562, 0x160e2),
+               (0x14b52, 0x164e2), (0x150dc, 0x164e2), (0x15904, 0x16762), (0x1590a, 0x160e2),
+               (0x1870e, 0x164e2), (0x3db36, 0x16762), (0x3db3c, 0x160e2), (0x3db42, 0x164e2)):
+    ORIGINAL[_a] = _t.to_bytes(4, 'big')
 # Scratch that holds an address into the back buffer: a polygon's last line ($14218). The
 # free stack below the frame routine's entry sp (from $2f0, below the game's deepest use) is
 # not compared either: interrupts write there at any moment, and so does the slave.

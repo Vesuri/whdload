@@ -122,13 +122,27 @@ draw every frame in about 0.9 field or less. The prizes are from the 040 profile
    (no Fast RAM) and the A500 do not change. The still camera's frame routine (`$62ee`) and
    draw mode 4's (`$63ca`) still draw in Chip.
 2. Dropped: **longword spans.** The span fillers' middle words now go to the Fast buffer.
-3. **Register-addressed data to Fast RAM.** Extend `census.py` to record which instruction
-   set each address register (its provenance), giving the base-address loads of the hot
-   arrays: the transformed vertices `$600`-`$2e00`, the polygon and ball structures
-   `$4a00`-`$4e00`, the fillers' tables `$16100`-`$16700` and `$1f600`, the ball data at
-   `$56c00`. Patch those loads to copies in the expansion memory (tables copied at start; keep
-   anything the blitter or the display reads in Chip). Prize: up to about 7,000 accesses a
-   frame, 0.2 field.
+3. **Register-addressed data to Fast RAM.** Begun: the balls' line table (the slave's copy,
+   replacing step 5.1's per-frame rewrite of the game's) and the span fillers' mask tables
+   are in the expansion memory: about 2,000 Chip accesses a frame less (14 frames
+   identical). The a1200-040 route went from 37.8 to 38.8 fps and the demo from 44.1 to
+   44.5; the a1200-030 from 25.2 to 30.5 and from 40.2 to 41.0. Where a frame's time goes
+   now (aprof of the route on the 040, the build before this one): the copy to Chip takes
+   about 0.2 field (14,300 colour clocks, about 2 a longword: the bus's rate); turning the
+   camera runs at 49.5 fps, and zooming out shows every frame for 2 fields but finishes its
+   drawing within the next field (`took` 1), so those frames are just over a field. Still
+   to do, in order of size (Chip accesses a frame over 14 replayed frames, before this step):
+   - the transformed vertices and the structures below `$4a00` (`$400`-`$4a00`: about 2,300)
+     and the polygon and ball structures `$4a00`-`$4f00` (about 530), register-addressed:
+     extend `census.py` to record which instruction set each address register, to find
+     their base-address loads, and patch those to copies in the expansion memory;
+   - the ball variables at `$15080`-`$150a2` (about 700; absolute longs, so their operands
+     can point to Fast RAM, with `framecheck` comparing the moved bytes);
+   - a copy of only the longwords that changed since the frame the Chip buffer holds (it
+     changed 0-66% of them in the 14 frames, 66% while the camera turned). This needs a Fast
+     shadow of each screen, and is safe only if nothing else writes the view between
+     frames; the game does draw on the shown screen (`$26c70`, `$3bc6a`, `$183f4`), so it
+     needs a check in a debug build over a demo game, the route and the menus first.
 4. **The absolute-addressed globals**, only if still short: the transforms (`$1329a`,
    `$137d8`, `$13ee8`, `$1480e`, `$1491e`: about 0.2 field of Chip time together) reach their
    globals at `$4f00` by absolute words, which cannot point to Fast RAM. Re-host those routines
