@@ -191,8 +191,26 @@ interrupts not counted):
 | the screens | 61.5% | 15,139 writes, 3,659 reads (span edges): must stay in Chip |
 | work area below `$5ed0` | 23.6% | the camera and transform globals at `$4f00` by absolute words (134 instructions), the transformed vertices at `$600`-`$2e00` and the polygon and ball structures at `$4a00`-`$4e00` through registers |
 | the image | 10.0% | its variables at `$15000` by absolute longs (54 instructions), the fillers' tables at `$16100`-`$16700` and `$1f600` through registers |
-| the stack | 3.8% | |
+| the stack | 3.8% | must stay at `$3f0`, below |
 | other Chip buffers | 1.0% | ball data at `$56c00` |
+
+**The stack stays at `$3f0`.** The boot code sets it once (`$278ec`), and nothing else loads
+the stack pointer, but the game reaches the stack area at fixed addresses through pointers
+that are 0 or small plus an offset, so what it reads there is whatever the live stack holds:
+
+| Code | Access |
+|---|---|
+| `$39ae2` (collision sound) | `movea.w $3a0a4,a0` (the first palette word, 0), then `$3a2`+52(a0): the word at `$3d6`, the high word of a return address. Non-zero takes `$39b02`, which pops 24 bytes more than `$39aac` pushed |
+| `$3bfe0` | `$388`+78(a4): `$3d6` again |
+| `$c618` | `$5b6c`+64+(`$3a8`−`$5b6c`): `$3e8` |
+| `$ca9a` | −16464(a2) |
+| `$3bffe`-`$3c03e` | `movem.w d0-d3` through a2 into `$3xx`: writes |
+
+Found by a gdb access watchpoint on `$300`-`$3f0` with the stack moved (one minute of a demo
+game, so there may be more). With the stack in Fast RAM (4 KB of expansion memory, the
+deepest use 253 bytes) the route drew in 1.15 fields a frame instead of 1.24 on the 040, but
+the demo game crashed at its first collision sound, and with that read redirected drew its
+frames in 2-3 fields where the original takes 1, on the 040 and on the A1200 alike.
 
 ## Measurements
 

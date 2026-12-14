@@ -12,7 +12,9 @@ ReadMe entry above JOTD's history.
 ## Enhanced framerate: where it stands
 
 Steps 1.2, 2 and 3.1 are done: the camera moves by time, a VERIFY build makes demo games
-repeatable, and no 68020 or better is capped by the boot benchmark. Next is step 4. The details and figures are in [internals.md](internals.md) (the
+repeatable, and no 68020 or better is capped by the boot benchmark. Step 4.2 (the stack in
+Fast RAM) was tried and dropped: the game reads and writes its stack area at fixed addresses.
+Next is step 4.1 with step 5.3, then step 5 from 5.1. The details and figures are in [internals.md](internals.md) (the
 frame loop, shots, what moves per frame, Enhanced framerate, memory, measurements).
 
 - **Game time is already right for the balls.** A shot is simulated before it is shown, one
@@ -84,13 +86,17 @@ the cue) that the demo game does not reach.
 
 ### 4. Fast memory for the slave
 
-1. Raise `ws_Version` to 17 for `ws_config` (`C1:B:Enhanced framerate (68020+)`) and ask for
-   optional expansion memory (a negative `ws_ExpMem`, 64 KB to begin with). WHDLoad sets it to 0
-   when there is none: then the Fast RAM steps below are skipped and the rest still applies.
-2. Move the supervisor stack there: find every load of the stack pointer (`$278ec`
-   `movea.l #$3f0,sp` and any others) and every use of `$300`-`$3f0` that is not the stack
-   (that block also holds variables reached by absolute addresses). Prize: 1,175 accesses a
-   frame (3.8%), about 0.035 field; it helps the 68020 and 68030 too.
+1. Ask for optional expansion memory (a negative `ws_ExpMem`, 64 KB to begin with) when step
+   5.3 needs it. WHDLoad sets it to 0 when there is none: then the Fast RAM steps are skipped
+   and the rest still applies (`ws_Version` 17 and `ws_config` are in already).
+2. Dropped: the supervisor stack stays at `$3f0`
+   ([internals.md](internals.md#memory)). Moving it to Fast RAM took the route's drawing
+   from 1.24 to 1.15 fields a frame on the 040 (aprof), but the game reaches its stack area
+   at fixed addresses through pointers that are 0 or small plus an offset, so with the stack
+   moved those see stale words: the demo game crashed (the collision sound's balanced exit
+   depends on the word at `$3d6` being 0) and, with that read redirected, drew its frames in
+   2-3 fields where the original takes 1. Five more sites in one minute of a demo game, so
+   redirecting them one by one is not safe.
 
 ### 5. Less Chip work per frame (enhanced only, in this order)
 
@@ -128,8 +134,8 @@ draw every frame in about 0.9 field or less. The prizes are from the 040 profile
    finished frame waits for its window, giving rates between 25 and 50 (5 frames in 6 fields,
    say). Only with step 3.2, so that each frame shows its own field's record.
 
-Estimate, to be measured: steps 4.2 and 5.1-5.3 take the route's drawing from about 1.23 to
-about 0.75 field on the a1200-040. The A1200 without Fast RAM gains only 5.1-5.2 and stays well
+Estimate, to be measured: steps 5.1-5.3 take the route's drawing from about 1.23 to
+about 0.8 field on the a1200-040. The A1200 without Fast RAM gains only 5.1-5.2 and stays well
 under 50; the A500 does not change.
 
 ### 6. Validation and release
