@@ -32,7 +32,9 @@ frame loop, shots, what moves per frame, Enhanced framerate, memory, measurement
   the option, 53-65 on the A500). The mouse camera control was never per frame: it follows the
   pointer's position.
 - **Frame pacing.** A boot benchmark caps the A500 at 3 fields a frame; every 68020 and up
-  measured gets 1. The swap waits for lines 249-261, so rates are 50/n.
+  measured gets 1. The original swap waits for lines 249-261, so rates are 50/n; with the
+  option it may also swap on lines 263-300 on PAL (below the display, before the VBL that
+  loads the shown buffer), so frames just over a field are not held a whole field more.
 - **The bottleneck is the Chip bus.** On the a1200-040 with `CACHE` the camera route ran at
   25.0 fps: drawing took about 1.23 fields against about 0.96 available, and 88% of the
   time was Chip-bus access (the instruction cache serves the code). The a1200-030 is also at
@@ -88,6 +90,13 @@ the cue) that the demo game does not reach.
    1 and 2 fields: take the record of the field the frame will be shown in (`$5b78` + the
    fields until the swap, clamped to `$5b7a`) instead of the field it starts in. The records
    are all computed before the playback, so no prediction is involved.
+3. Done: **the swap's window reaches line 300 on PAL** (`enh_Window`). A frame that ends
+   after line 261 swaps before the VBL instead of waiting for line 249 of the next field.
+   It cannot give 50 fps to frames over a field (each still has one field), but it gives
+   them rates between 25 and 50. Camera route on the a1200-040 with `CACHE`: 39.2 to 43.2 fps
+   (VERIFY builds; the zoom phase's 59 frames in 100 fields became 79 in the release
+   build); the a1200-030 from 29.8 to 36.0; the A1200 with `CACHE` from 21.2 to 21.5, its
+   demo from 25.3 to 30.3 (VERIFY, the same shots); the 040's demo from 43.4 to 43.6.
 
 ### 4. Fast memory for the slave
 

@@ -30,6 +30,8 @@
 ;---------------------------------------------------------------------------
 
 CAMERA_FIELDS	= 3		; fields an original camera step takes: 3 = 16.7 Hz
+ENH_SWAPEND	= 300		; PAL: the swap may also go on lines 263 to this
+				; (the window the copper interrupts open is 249-261)
 ENH_NMAX	= 6		; a frame counts at most this many fields (a frame
 				; after a pause, a shot's computation, say)
 
@@ -91,6 +93,8 @@ _enh_pl_v2	PL_START
 	PL_PSS	$3b7ca,enh_Swap,2	; and the swap that does not wait
 	PL_L	$3b720,$74004e71	; moveq #0,d2, nop: speed class 0 whatever
 					; the boot benchmark ($28446) measured
+	PL_PS	$3b75a,enh_Window	; tst.w $3b71a, beq.s: the swap's window
+	PL_NOP	$3b760,2
 	PL_PS	$adfc,enh_IconHeading	; camera icons: the step per field
 	PL_PS	$ae36,enh_IconPitch
 	PL_PS	$ae5c,enh_IconPitch
@@ -140,6 +144,29 @@ verify_Rack	clr.w	$5a52.w			; the call count
 		lea	$8cf6,a1
 		rts
 	ENDC
+
+;---------------------------------------------------------------------------
+; The swap's window: the original's, lines 249-261 (the copper interrupts at
+; those lines set and clear $3b71a), and on PAL also lines 263-ENH_SWAPEND.
+; The display ends at line 251 and the VBL loads the shown buffer ($5f0e)
+; into the bitplane pointers, so a swap there shows on the same field; a
+; frame just over a field then waits to the end of the field, not a field
+; more. NTSC fields end at line 262.
+
+enh_Window	tst.w	$3b71a
+		bne.b	.ok
+		move.l	d0,-(a7)
+.w		tst.w	$3b71a
+		bne.b	.ok0
+		move.l	$dff004,d0
+		lsr.l	#8,d0
+		and.w	#$1ff,d0
+		cmp.w	#263,d0
+		blo.b	.w
+		cmp.w	#ENH_SWAPEND,d0
+		bhi.b	.w
+.ok0		move.l	(a7)+,d0
+.ok		rts
 
 ;---------------------------------------------------------------------------
 ; The swap, both kinds: the original's clr.w $5a44, clr.w $5a14, and ENH_N:
@@ -450,6 +477,23 @@ enh_Backdrop	jsr	G_BACKDROP
 ; pointers back, then the original's jsr $9c4e.
 
 enh_FrameOut	movem.l	d0-d7/a0-a6,-(a7)
+	IFD	ENH_TIMING		; scratch: the fields since the swap and
+		move.l	enh_fast(pc),a0		; the line, at the copy's start, in a
+		add.l	#ENH_FEND-ENH_FBUF,a0	; ring of 256 after ENH_FEND
+		lea	enh_tix(pc),a1
+		move.w	(a1),d0
+		addq.b	#1,1(a1)
+		and.w	#$ff,d0
+		add.w	d0,d0
+		add.w	d0,d0
+		move.w	G_FIELDS_SWAP.w,(a0,d0.w)
+		move.l	$dff004,d1
+		lsr.l	#8,d1
+		and.w	#$1ff,d1
+		move.w	d1,2(a0,d0.w)
+		dc.l	$4e7a0002		; movec cacr,d0
+		move.l	d0,enh_tcacr-enh_tix(a1)
+	ENDC
 		lea	enh_sv(pc),a0
 		move.l	(a0)+,d6		; the back buffer
 		move.l	d6,G_BACK.w
@@ -506,6 +550,10 @@ enh_CopyLines	muls.w	#ENH_LINE,d5
 enh_fast	dc.l	0		; the Fast buffer's line 0
 enh_sv		dc.l	0,0		; the back buffer and its line table
 enh_top		dc.w	0		; the backdrop's top line
+	IFD	ENH_TIMING
+enh_tix		dc.w	0
+enh_tcacr	dc.l	0
+	ENDC
 		even
 
 ;---------------------------------------------------------------------------

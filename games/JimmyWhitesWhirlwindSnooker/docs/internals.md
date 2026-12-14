@@ -87,7 +87,9 @@ lines 249-261, below the view. It toggles `$5a0e`, exchanges the draw and show b
 (`$5f12`, `$5f0e`: `$6fe00` and `$77e00`) and counts the frame (`$5a56`, totalled each second
 into `$5a5a`); the VBL loads the new bitplane pointers. A frame is shown on the next field only if
 its drawing, interrupts included, ends within about 323 lines of the previous swap; otherwise
-it waits a whole field more. Frame rates are 50/n.
+it waits a whole field more. Frame rates are 50/n. The display ends at line 251 (DIWSTOP
+`$fcc1`), and the VBL's `$39c40` loads `$5f0e` into the bitplane pointers, so the window could
+reach the end of the field.
 
 **The speed class.** At boot `$28446` counts a loop between raster lines 75 and 175
 (`$3b71c`): under 600 is class 2, under 750 class 1, else 0, in `$5a00`. The swap's minimum
@@ -165,6 +167,7 @@ frames come faster:
 |---|---|
 | `PL_PSS $3b766`, `$3b7ca` | both swaps: also count the fields since the previous swap (`enh_n`, at most 6) |
 | `PL_L $3b720` | the swap takes speed class 0 (`moveq #0,d2`), whatever the boot benchmark measured; `$5a00` keeps its result |
+| `PL_PS $3b75a`, `PL_NOP $3b760` | the swap's window: the original's (`$3b71a` set) or, on PAL, lines 263-`ENH_SWAPEND` (300): below the display and before the VBL, so the frame shows on the same field; a frame just over a field waits to the end of the field rather than a field more. NTSC fields end at line 262, so there nothing changes |
 | `PL_PS $adfc $ae36 $ae5c $b320 $b344` | the camera icons' steps x `enh_n` / `CAMERA_FIELDS`, the remainder carried |
 | `PL_PSS $ad52` | their speed-up: +2 every `CAMERA_FIELDS` fields |
 | `PL_PS $93d4 $9634` | the TV camera's pitch steps, scaled the same way |
