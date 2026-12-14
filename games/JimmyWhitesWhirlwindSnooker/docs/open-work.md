@@ -64,11 +64,14 @@ a1200-030 if it gets there), measured on the camera route and a demo game.
    field is the list of per-frame state to fix. Expected: the camera moves `$bfbc`, the TV
    camera `$930e`, the mouse camera control (`$14e84` → `$b626`), possibly the cue and menu
    animations.
-2. Pace each item by fields instead of frames. The swap already knows the fields since the
-   previous swap (`$5a46`); keep the fields owed and run each per-frame step once per period
-   owed (carrying the rest), so a 16-step camera move takes the same fields at 50 fps as at the
-   chosen rate, and the TV camera's halving runs per period too. For the mouse control find
-   the per-frame step that changes the zoom total and make it per field.
+2. Make each item depend on time, not on frames (decided 2026-12-14): the camera turns and
+   moves at the same speed at any frame rate, only smoother where frames come faster, up to
+   one frame a field. The swap already knows the fields since the previous swap (`$5a46`):
+   advance each animation by that many fields' worth per frame, in field-sized steps (half of
+   today's per-frame step, whose speed at the 030/040's 25 fps is the reference), carrying
+   fractions, so a camera move ends on the same field at 50, 25 or 12.5 fps. The TV camera's
+   per-frame halving becomes a per-field factor (1 - 1/√2, applied once per field owed). For
+   the mouse control find the per-frame step that changes the zoom total and make it per field.
 3. Check: on the a1200-040 the camera route ends at the same camera with the option on (50 fps)
    as off (25 fps); a camera move takes the same fields; the shot records are unchanged.
 
@@ -141,13 +144,12 @@ under 50; the A500 does not change.
 2. A new slave version with the ReadMe entry, the icon's `CUSTOM1=1` and `CACHE`, credit to
    JOTD and Girv as now.
 
-### Decisions for the user
+### Decisions
 
-1. **The camera's rate.** Pace the camera moves and the TV camera at 25 Hz (recommended: the
-   speed they have today on the a1200-030 and a1200-040, which draw at 25 fps), at 16.7 Hz
-   (the A500's cap), or leave them per frame as the original does on any fast machine.
-2. **How far to go.** Steps 4-5.3 first; the re-hosted transforms (5.4) and triple buffering
-   (5.5) only if the measurements need them.
+1. **The camera's rate** (decided 2026-12-14): time-based, the same speed at any frame rate
+   and smoother up to the display rate (step 2.2).
+2. **How far to go** (2026-12-14): steps 1-5.3 first; whether the re-hosted transforms (5.4)
+   and triple buffering (5.5) are needed is decided after those are measured.
 3. **Shot computation.** No frame is drawn while a shot is computed and while the computer
    player tries shots: up to 75 fields in a demo game on the a1200-040, 255 on the A500. The
    physics works on the same Chip data; moving its state (`$5484`) to Fast RAM would shorten
