@@ -80,6 +80,22 @@ python3 tools/jws.py gdb "dump binary memory $PWD/tmp/chip.bin 0 0x80000"
 python3 tools/aprof_report.py tmp/route.prof tmp/chip.bin
 ```
 
+**Drawing changes.** `tools/framecheck.py` replays a frame twice from a snapshot of a run
+with the patched slave (`CUSTOM1=1`, Fast memory), once with the original instructions put
+back at the slave's drawing patches, and compares Chip RAM; it also reports the Fast buffer's
+bytes read before the frame wrote them and both runs' Chip accesses. A snapshot at the frame
+routine's entry, the slave's memory found from its jump at `$3b648`:
+
+```sh
+python3 tools/jws.py until 0x3b646
+python3 tools/jws.py gdb "info registers" > tmp/s-regs.txt
+python3 tools/jws.py gdb "dump binary memory $PWD/tmp/s-chip.bin 0 0x80000"
+python3 tools/jws.py gdb "x/1xw 0x3b648"           # the slave: dump the 1 MB around it
+printf '%x\n' $BASE > tmp/s-hi.txt                   # BASE: that address & ~0xfffff
+python3 tools/jws.py gdb "dump binary memory $PWD/tmp/s-hi.bin $BASE $((BASE+0x100000))"
+python3 tools/framecheck.py tmp/s
+```
+
 **Per region.** `tools/census.py` replays one frame in Unicorn from a dump at the frame
 routine's entry and counts every access by region and routine (`--blocks`: the hottest
 256-byte blocks, and whether their instructions address them absolutely). For a moving

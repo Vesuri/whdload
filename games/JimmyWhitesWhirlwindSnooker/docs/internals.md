@@ -171,19 +171,39 @@ frames come faster:
 | `PL_PS $93a8`, `PL_W $93ae` | its count of frames with the ball still: +1 every `CAMERA_FIELDS` fields |
 | `PL_P $c01e` | the camera move's loop: each frame shows the camera (fields from the move's start + 1) / `CAMERA_FIELDS` steps on, then the original's last frame on the target (`$c080`) |
 
+**The frame in Fast RAM** (`_enh_fast_pl_v2`, applied when the expansion memory is at
+`$200000` or above, so not on a machine without Fast RAM). The frame routine `$3b646` draws
+the 3D view into a buffer in the expansion memory and copies it to the Chip back buffer once:
+
+| Patch | What |
+|---|---|
+| `PL_PS $3b646`, `PL_NOP $3b64c` | the frame's start: the back buffer (`$5f12`), its line table (`$5f16`) and the back buffer's lines in the balls' line table (`$56b10` with `$5a0e` 0, `$570a0` with 4: line addresses, or `$57630` for lines outside the view) point to the Fast buffer and its own line table; then the original's `clr.w $62ea`, `jsr $647a.w` |
+| `PL_PS $3b69c`, `$3b6b8` | the backdrop fill `$3b802`: note its top line from where it leaves a6 |
+| `PL_PS $3b6e8` | before the icon panel `$9c4e`: copy the lines the backdrop rewrote (to `$140ce`) and line 199 (`$3b944`), whole lines or, in the narrow view (`$5aa4`), bytes 8-39 of each plane's row; put the pointers and the balls' entries back |
+
+The copy goes before `$9c4e` because the panel writes its icons into both screens at fixed
+addresses (`$3be5c`, `$3bf1c`, `$14aca` through the line tables `$15aa2` and `$15dc2`); in
+the original the backdrop fill and the still camera's restore rewrite the same view region
+every frame, so nothing drawn there earlier survives either way, and the frame never reads
+the buffer before writing it. With the view from line 0 and the horizon in it the backdrop
+fill writes line -1, the gap before the back buffer: the Fast buffer has 256 bytes before it
+and the copy takes that line too. The interrupts read only the shown buffer (`$5f0e`). The
+blitter routines that take `$5f12` (`$39ec0`) run only with `$62ea` set, which the frame
+routine clears.
+
 A VERIFY build (`make verify`, either setting of the option) takes the time out of the
 random number generator (`PL_NOP $3c8e6 $3c908 $3c90e`) and resets its state at every rack
 (`$8d84`), so a demo game from the start plays the same shots on every machine and build.
 
 ## Memory
 
-Nothing of the game is in Fast RAM. The slave has no expansion memory, so the image (code,
-tables), the work area below `$5ed0`, the stack at `$3f0`, the shot records at `$60760` and the
-screens are all in Chip RAM; only the slave and WHDLoad run from Fast RAM (0.6% of the 040's
-time). With `CACHE` the 040's instruction cache serves the code, but every data access goes
-over the Chip bus.
+The game itself is all in Chip RAM: the image (code, tables), the work area below `$5ed0`,
+the stack at `$3f0`, the shot records at `$60760` and the screens. The slave and WHDLoad run
+from Fast RAM, and with Enhanced framerate the slave's 36 KB of optional expansion memory
+holds the Fast buffer the frame is drawn in. With `CACHE` the 040's instruction cache serves
+the code, but every other data access goes over the Chip bus.
 
-A census of one moving-camera frame (`tools/census.py`, 49,834 instructions, 30,562 accesses,
+A census of one moving-camera frame of the original (`tools/census.py`, 49,834 instructions, 30,562 accesses,
 interrupts not counted):
 
 | Region | Accesses | |

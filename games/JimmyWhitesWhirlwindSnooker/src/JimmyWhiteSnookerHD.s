@@ -13,7 +13,7 @@
 	INCLUDE	hardware/cia.i
 
 CHIPMEM_SIZE = $80000
-EXPMEM_SIZE = 0
+EXPMEM_SIZE = -$9000	; optional: Enhanced framerate's Fast buffer (enhanced.i)
 
 ;==========================================================================
 
@@ -235,6 +235,13 @@ _p1:
 	move.l	d0,a0
 	lea	_base(pc),a1
 	add.l	a1,a0
+	sub.l	a1,a1
+	jsr	resload_Patch(a2)
+	move.l	_expmem(pc),d0		; and with Fast memory, the frame
+	cmp.l	#$200000,d0		; drawn there (0 or Chip: not)
+	blo.b	.noenh
+	bsr.w	enh_FastInit
+	lea	_enh_fast_pl_v2(pc),a0
 	sub.l	a1,a1
 	jsr	resload_Patch(a2)
 .noenh

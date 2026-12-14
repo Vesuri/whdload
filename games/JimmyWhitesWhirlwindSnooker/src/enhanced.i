@@ -17,6 +17,16 @@
 ; field), whatever the boot benchmark measured on its Chip-bus timing.
 ; Steps scaled from per frame to per field carry their remainders, so that
 ; nothing is lost over a move.
+;
+; With Fast memory (the optional expansion memory outside Chip RAM) the frame
+; routine draws the 3D view into a buffer there and copies it to the Chip
+; back buffer once, before the icon panel ($9c4e) draws into both screens:
+; the backdrop fill and the fillers' read-modify-writes then cost no Chip
+; bus. For the frame's duration the back buffer ($5f12), its line table
+; ($5f16) and the back buffer's lines in the balls' line table ($56b10 or
+; $570a0) point to the Fast buffer. The copy takes the lines the backdrop
+; fill rewrote (from where it left a6 to $140ce) and line 199 ($3b944), the
+; whole line or, in the narrow view ($5aa4), the view's 256 pixels.
 ;---------------------------------------------------------------------------
 
 CAMERA_FIELDS	= 3		; fields an original camera step takes: 3 = 16.7 Hz
@@ -41,6 +51,25 @@ G_NORM_ANGLE	= $b034		; d0: wrap to 0-23039
 G_FRAME		= $3b646	; the frame routine
 G_FRAME4	= $63ca		; its variant for draw mode 4
 G_MOVE_LAST	= $c080		; the camera move's last frame: on the target
+G_BACK		= $5f12		; long: the back buffer
+G_LINES		= $5f16		; long: its line table (200 line addresses)
+G_BUFSEL	= $5a0e		; word: 0 or 4, the buffers' order
+G_VIEWBOTTOM	= $140ce	; word: the view's last line
+G_NARROW	= $5aa4		; word: the narrow view (the side panel shown)
+G_BALLTAB0	= $56b10	; the balls' line tables, for the back buffer
+G_BALLTAB4	= $570a0	; with G_BUFSEL 0 and 4
+G_PANEL		= $9c4e		; the icon panel, drawn into both screens
+G_BACKDROP	= $3b802	; the backdrop fill (a6: the top line it filled)
+
+ENH_LINE	= 160		; bytes a line: 4 interleaved planes of 40
+ENH_FBUF	= $100		; in the expansion memory: the frame (200 lines;
+				; the backdrop fill writes line -1 too)
+ENH_FLINES	= ENH_FBUF+200*ENH_LINE	; its line table
+ENH_FBALL	= ENH_FLINES+200*4	; the balls' table's entries saved
+ENH_FEND	= ENH_FBALL+200*4
+	IFGT	ENH_FEND-$9000
+	FAIL	"EXPMEM_SIZE too small"
+	ENDC
 
 	MACHINE	MC68020
 
@@ -62,6 +91,14 @@ _enh_pl_v2	PL_START
 	PL_PS	$93a8,enh_TvCount	; its count of frames with the ball still
 	PL_W	$93ae,$602a		; bra.s $93da
 	PL_P	$c01e,enh_Move		; the camera moves, by time
+	PL_END
+
+_enh_fast_pl_v2	PL_START		; with Fast memory: the frame drawn there
+	PL_PS	$3b646,enh_FrameIn	; clr.w $62ea, jsr $647a.w
+	PL_NOP	$3b64c,2
+	PL_PS	$3b69c,enh_Backdrop	; jsr $3b802
+	PL_PS	$3b6b8,enh_Backdrop
+	PL_PS	$3b6e8,enh_FrameOut	; jsr $9c4e
 	PL_END
 
 ; VERIFY builds (-DVERIFY, any CPU, the option on or off): the random number
@@ -243,6 +280,154 @@ enh_Move	movem.l	d0-d7/a0,-(a7)
 .last		clr.w	G_MOVE_LEFT.w		; the original's last frame, on
 		movem.l	(a7)+,d0-d7/a0		; the target: it counts $5b46
 		jmp	G_MOVE_LAST		; to -1 and ends the move
+
+;---------------------------------------------------------------------------
+; The Fast buffer. enh_FastInit (from _p1, d0 = the expansion memory) builds
+; its line table.
+
+enh_FastInit	movem.l	d0-d1/a0,-(a7)
+		lea	enh_fast(pc),a0
+		add.l	#ENH_FBUF,d0
+		move.l	d0,(a0)
+		move.l	d0,a0
+		add.l	#ENH_FLINES-ENH_FBUF,a0
+		move.w	#200-1,d1
+.l		move.l	d0,(a0)+
+		add.l	#ENH_LINE,d0
+		dbf	d1,.l
+		movem.l	(a7)+,d0-d1/a0
+		rts
+
+; The frame routine's start: the original's clr.w $62ea, then the back
+; buffer, its line table and the balls' entries for it moved to the Fast
+; buffer, then the original's jsr $647a.w (returning to the nop after us).
+
+enh_FrameIn	clr.w	$62ea.w
+		movem.l	d0-d2/a0-a2,-(a7)
+		move.l	enh_fast(pc),a0
+		lea	enh_sv(pc),a1
+		move.l	G_BACK.w,d1
+		move.l	d1,(a1)+		; the back buffer
+		move.l	G_LINES.w,(a1)+		; its line table
+		move.l	a0,G_BACK.w
+		lea	ENH_FLINES-ENH_FBUF(a0),a2
+		move.l	a2,G_LINES.w
+		move.w	G_VIEWBOTTOM,d0		; until the backdrop says: no lines
+		addq.w	#1,d0
+		move.w	d0,enh_top-enh_sv-8(a1)
+		bsr.b	enh_BallTable		; a1 = the balls' table
+		lea	ENH_FBALL-ENH_FBUF(a0),a2
+		move.l	a0,d2
+		sub.l	d1,d2			; Fast - Chip
+		move.w	#200-1,d0
+.ball		move.l	(a1),(a2)
+		move.l	(a2)+,a0
+		sub.l	d1,a0
+		cmp.l	#200*ENH_LINE,a0	; a line of the back buffer?
+		bhs.b	.next
+		add.l	d2,(a1)
+.next		addq.l	#4,a1
+		dbf	d0,.ball
+		movem.l	(a7)+,d0-d2/a0-a2
+		jmp	$647a.w
+
+; OUT:	a1 = the balls' line table for the back buffer
+
+enh_BallTable	lea	G_BALLTAB0,a1
+		tst.w	G_BUFSEL.w
+		beq.b	.0
+		lea	G_BALLTAB4,a1
+.0		rts
+
+; The backdrop fill, both calls: note the top line it filled (-1 with the
+; view from line 0 and the horizon in it: the original fills the line above
+; the back buffer, in the gap before it).
+
+enh_Backdrop	jsr	G_BACKDROP
+		move.l	d0,-(a7)
+		move.l	a6,d0
+		sub.l	enh_fast(pc),d0
+		divs.w	#ENH_LINE,d0
+		move.l	a0,-(a7)
+		lea	enh_top(pc),a0
+		move.w	d0,(a0)
+		move.l	(a7)+,a0
+		move.l	(a7)+,d0
+		rts
+
+; Before the icon panel: the Fast buffer's view to the Chip back buffer, the
+; pointers and the balls' entries back, then the original's jsr $9c4e.
+
+enh_FrameOut	movem.l	d0-d7/a0-a6,-(a7)
+		lea	enh_sv(pc),a0
+		move.l	(a0)+,d6		; the back buffer
+		move.l	d6,G_BACK.w
+		move.l	(a0)+,G_LINES.w
+		move.w	enh_top(pc),d5
+		move.w	G_VIEWBOTTOM,d7
+		sub.w	d5,d7			; lines - 1
+		bmi.b	.199
+		bsr.b	enh_CopyLines
+.199		cmp.w	#199,G_VIEWBOTTOM
+		bhs.b	.ball
+		move.w	#199,d5
+		moveq	#0,d7
+		bsr.b	enh_CopyLines
+.ball		bsr.b	enh_BallTable
+		move.l	enh_fast(pc),a0
+		lea	ENH_FBALL-ENH_FBUF(a0),a2
+		move.w	#200-1,d0
+.b		move.l	(a2)+,d1
+		move.l	d1,a0
+		sub.l	d6,a0
+		cmp.l	#200*ENH_LINE,a0
+		bhs.b	.bn
+		move.l	d1,(a1)
+.bn		addq.l	#4,a1
+		dbf	d0,.b
+		movem.l	(a7)+,d0-d7/a0-a6
+		jmp	G_PANEL
+
+; IN:	d5.w = the first line (-1 or more), d7.w = lines - 1, d6 = the Chip back
+;	buffer
+
+enh_CopyLines	muls.w	#ENH_LINE,d5
+		move.l	enh_fast(pc),a0
+		add.l	d5,a0
+		move.l	d6,a1
+		add.l	d5,a1
+		tst.w	G_NARROW.w
+		bne.b	.narrow
+.wide		movem.l	(a0)+,d0-d5/a2-a5
+		movem.l	d0-d5/a2-a5,(a1)
+		movem.l	(a0)+,d0-d5/a2-a5
+		movem.l	d0-d5/a2-a5,40(a1)
+		movem.l	(a0)+,d0-d5/a2-a5
+		movem.l	d0-d5/a2-a5,80(a1)
+		movem.l	(a0)+,d0-d5/a2-a5
+		movem.l	d0-d5/a2-a5,120(a1)
+		lea	ENH_LINE(a1),a1
+		dbf	d7,.wide
+		rts
+.narrow		addq.l	#8,a0			; bytes 8-39 of each plane's row
+		addq.l	#8,a1
+.n		movem.l	(a0),d0-d5/a2-a3
+		movem.l	d0-d5/a2-a3,(a1)
+		movem.l	40(a0),d0-d5/a2-a3
+		movem.l	d0-d5/a2-a3,40(a1)
+		movem.l	80(a0),d0-d5/a2-a3
+		movem.l	d0-d5/a2-a3,80(a1)
+		movem.l	120(a0),d0-d5/a2-a3
+		movem.l	d0-d5/a2-a3,120(a1)
+		lea	ENH_LINE(a0),a0
+		lea	ENH_LINE(a1),a1
+		dbf	d7,.n
+		rts
+
+enh_fast	dc.l	0		; the Fast buffer's line 0
+enh_sv		dc.l	0,0		; the back buffer and its line table
+enh_top		dc.w	0		; the backdrop's top line
+		even
 
 ;---------------------------------------------------------------------------
 
