@@ -17,7 +17,9 @@ version 2's addresses (checked in a run).
 ## The slave
 
 JOTD's 2.2 (`src/JimmyWhiteSnookerHD.s`): a direct slave (`ws_Version` 16, `WHDLF_EmulTrap`),
-current directory `data`, 512 KB of chip memory, no expansion memory, no Kickstart. Quit key
+current directory `data`, 512 KB of chip memory, no expansion memory, no Kickstart. 3.0b
+makes it `ws_Version` 17 (`ws_config`) with 40 KB of optional expansion memory for Enhanced
+framerate. Quit key
 F10, debug key F9.
 
 `_initialise` loads `Main` to `$5ed0` with `resload_LoadFileDecrunch`, takes the CRC16 and

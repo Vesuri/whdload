@@ -1,7 +1,7 @@
 # Jimmy White's Whirlwind Snooker
 
-Archer Maclean's Jimmy White's Whirlwind Snooker (1991, Virgin) as JOTD's WHDLoad slave 2.2,
-brought in unchanged; Enhanced framerate (`src/enhanced.i`) is in progress. The slave is JOTD's 2.1 and 2.2
+Archer Maclean's Jimmy White's Whirlwind Snooker (1991, Virgin) as JOTD's WHDLoad slave 2.2
+with Enhanced framerate (`src/enhanced.i`), released here as 3.0b. The slave is JOTD's 2.1 and 2.2
 (2022) on John Girvin's (Girv, Halibut Software) 1.x (1998) and 2.00 (2004), all credited in
 the ReadMe. Its source is kept in JOTD's whdload_slaves (`J/JimmyWhiteSnooker/usr` at
 b6abf976), so game.conf `AUTHOR` is JOTD and `UPSTREAM` that path.

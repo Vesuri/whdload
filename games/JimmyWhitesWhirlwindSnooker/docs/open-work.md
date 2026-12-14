@@ -1,13 +1,10 @@
 # Open work
 
-`src/` is JOTD's 2.2 source as upstream has it, plus Enhanced framerate in progress
-(`src/enhanced.i`, below): the slave header is version 17 for `ws_config`, and the rest of
-JOTD's code is unchanged. The game directory unpacks, builds and boots to the title sequence
-on the a500 and the a1200 ([development.md](development.md)).
-
-Nothing is released from here. A release needs a new slave version with a dated
-`$VER: <name> <version> (dd.mm.yyyy)` string (2.2's has the date only in JOTD's builds) and a
-ReadMe entry above JOTD's history.
+`src/` is JOTD's 2.2 source plus Enhanced framerate (`src/enhanced.i`, below): the slave
+header is version 17 for `ws_config`, the expansion memory an optional 40 KB, and the rest of
+JOTD's code is unchanged. Released as 3.0b (14.12.2026): `make dist` repacks JOTD's install
+package with the slave, the ReadMe (3.0b above JOTD's history) and `release/Install`, which
+writes `CUSTOM1=1` and `CACHE` into the installed icon.
 
 ## Enhanced framerate: where it stands
 
@@ -17,8 +14,8 @@ Fast RAM) was tried and dropped: the game reads and writes its stack area at fix
 Steps 4.1 and 5.1 are done: with Fast memory the frame is drawn in a Fast buffer and its
 view copied to Chip once, which takes the a1200-040's camera route from 25.0 to 37.8 fps and
 a demo game from 40.8 to 44.1. Steps 5.3 (the ball and filler tables and the ball variables
-in Fast RAM) and 3.3 (the swap's window to line 300) took the route to 43-45 fps. Next: decide
-on steps 5.4 and 5.5. The details and figures are in [internals.md](internals.md) (the
+in Fast RAM) and 3.3 (the swap's window to line 300) took the route to 43-45 fps. Step 6 is done and 3.0b
+released; steps 5.4 and 5.5 are left for later. The details and figures are in [internals.md](internals.md) (the
 frame loop, shots, what moves per frame, Enhanced framerate, memory, measurements).
 
 - **Game time is already right for the balls.** A shot is simulated before it is shown, one
@@ -188,6 +185,12 @@ the A500 does not change.
    instruction count, so the frame rates need the user's real hardware too.
 2. A new slave version with the ReadMe entry, the icon's `CUSTOM1=1` and `CACHE`, credit to
    JOTD and Girv as now.
+
+Done for 3.0b (14.12.2026), the release slave with `CUSTOM1=1 CACHE`: route 44.0 fps on the
+a1200-040, 36.0 on the a1200-030, 21.5 on the A1200 and 10.5 on the A500, the same end camera
+on all four; demo games ran on each. `release/Install`'s icon block, run under Installer 43.3
+on the plain and the NewIcon icon, writes `CACHE` and `CUSTOM1=1` beside `SLAVE` and
+`PRELOAD`. No 060 boot and no real hardware yet.
 
 ### Decisions
 

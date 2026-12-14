@@ -38,19 +38,8 @@ _expmem:	dc.l	EXPMEM_SIZE	; ws_ExpMem
 	dc.w	0	; ws_kickcrc
 	dc.w	_config-_base	; ws_config
 
-	IFD BARFLY
-	DOSCMD	"WDate  >T:date"
-	ENDC
 DECL_VERSION:MACRO
-	dc.b	"2.2"
-	IFD BARFLY
-		dc.b	" "
-		INCBIN	"T:date"
-	ENDC
-	IFD	DATETIME
-		dc.b	" "
-		incbin	datetime
-	ENDC
+	dc.b	"3.0b (14.12.2026)"
 	ENDM
 ;-----
 
@@ -62,6 +51,7 @@ _mainname:	dc.b	"Main",0
 _wsname:	dc.b	"Jimmy White's Whirlwind Snooker",0
 _wscopy:	dc.b	"1991 Archer Maclean",0
 _wsinfo:	dc.b	10,"adapted by Girv & JOTD",10
+	dc.b	"enhanced by Vesuri",10
 	dc.b	"Version "
 	DECL_VERSION
 	dc.b	0	

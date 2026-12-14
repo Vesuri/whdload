@@ -5,7 +5,8 @@
       "output": "JimmyWhitesWhirlwindSnookerEnhanced-{version}-{date}.lha",
       "replace": {
         "JimmyWhiteSnookerInstall/JimmyWhiteSnooker.slave": "build:JimmyWhitesSnooker",
-        "JimmyWhiteSnookerInstall/ReadMe": "release/ReadMe"
+        "JimmyWhiteSnookerInstall/ReadMe": "release/ReadMe",
+        "JimmyWhiteSnookerInstall/Install": "release/Install"
       },
       "add": {},
       "remove": [],

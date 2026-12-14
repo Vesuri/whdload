@@ -14,7 +14,8 @@
  the WHDLoad package.
  To install from a different drive than DF0: select installation mode Expert.
 
- The installed program requires 0.5 MB ChipMem and 0.5 MB OtherMem.
+ The installed program requires 0.5 MB ChipMem and uses 0.04 MB OtherMem when
+ available.
  It can be quit by pressing F10 (key can be changed with Tooltype "QuitKey=").
 
  If you have problems with this installation please try and get a newer
@@ -36,7 +37,7 @@ REQUIREMENTS
     Requires version 44.10 or later of the standard Amiga "Installer"
     program or a compatible equivalent.
 
-    Requires version 16.0 or later of the WHDLoad package by Bert Jahn. 
+    Requires version 17.0 or later of the WHDLoad package by Bert Jahn. 
 
 INSTALLING THE GAME
 
@@ -97,6 +98,13 @@ ORIGINAL AUTHOR
 
 
 HISTORY
+
+ Version 3.0b (14.12.2026) done by Vesuri:
+ - Enhanced framerate on 68020 and later: a smoother table view, more so
+   with Fast RAM; enabled in the installed icon (CUSTOM1=1), Beau Jolly
+   release only
+ - camera moves keep the same speed at any frame rate
+ - requires WHDLoad 17
 
  Version 2.2 (26.06.2022) done by JOTD:
  - "main" program needed unpacking, else wrong version was displayed

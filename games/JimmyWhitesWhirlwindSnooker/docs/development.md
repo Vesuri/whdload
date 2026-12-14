@@ -27,14 +27,18 @@ each checked against the SHA-256 in `game.sh`; `make unpack` must have run first
 
 ## The build against the shipped slave
 
-With the shipped date string the build is byte-identical to the shipped slave. Without it,
-`$VER` and the info text say `2.2` with no date, 48 bytes shorter (`release/slaves.sha256`
-records ours):
+The imported source (commit 00bbea6c) builds byte-identical to the shipped 2.2 with the
+shipped date string; 3.0b's `DECL_VERSION` no longer has JOTD's `DATETIME` switch, so check
+it from that commit:
 
 ```sh
+. ../../common/env.sh; make build      # make build copies the SaveDat files to tmp/include
+mkdir -p tmp/shipped && git show 00bbea6c:./src/JimmyWhiteSnookerHD.s > tmp/shipped/JimmyWhiteSnookerHD.s
 printf '(26-jun-2022  16:51:42)' > tmp/datetime
-make build BUILD=shipped VASM_EXTRA="-DDATETIME -Itmp"
-cmp tmp/build/shipped/JimmyWhitesSnooker.Slave tmp/game/JimmyWhitesSnooker/JimmyWhitesSnooker.slave
+vasmm68k_mot -m68000 -pic -x -devpac -Fhunkexe -nosym -DDATETIME -Itmp -Itmp/include \
+  -I$AMIGA_INCLUDE -I$WHDLOAD/Include -I$WHDLOAD/Src/sources -I$NDK \
+  -o tmp/shipped/JimmyWhitesSnooker.Slave tmp/shipped/JimmyWhiteSnookerHD.s
+cmp tmp/shipped/JimmyWhitesSnooker.Slave tmp/game/JimmyWhitesSnooker/JimmyWhitesSnooker.slave
 ```
 
 ## Running

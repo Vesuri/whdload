@@ -1,0 +1,395 @@
+;================================================================================
+;$VER: JWWS Installer script 2.00 © 1998-2004 Halibut Software
+
+(set #sub-dir "data")			  ;sub directory containing data files
+(set #readme-file "ReadMe")		  ;name of readme file
+(set #last-file "Main")			  ;last file the imager should create
+(set #prefix "JimmyWhiteSnooker") ;name of slave, directory
+
+(set #ico_suffix_00 "ico-c1-std")	;Icon suffixes (not all of these must exist)
+(set #ico_suffix_01 "ico-c1-col")
+(set #ico_suffix_02 "ico-c1-new")
+(set #ico_suffix_03 "ico-c1-mwb")
+(set #ico_suffix_04 "ico-c1-rom")
+(set #ico_suffix_05 "ico-c2-new")
+(set #ico_suffix_06 "ico-ex-col")
+(set #ico_suffix_07 "ico-ex-new")
+(set #ico_suffix_08 "ico-gi-col")
+(set #ico_suffix_09 "xxx")
+(set #ico_suffix_10 "xxx")
+(set #ico_suffix_11 "xxx")
+
+;Icon descriptions (max 21 chars if you have > 9 entries, or 27 chars otherwise.
+;These are renamed to "gamename.info" so no illegal characters like :/* etc
+;		          "123456789012345678901234567"
+(set #ico_desc_00 "Icon 1 (Standard)")
+(set #ico_desc_01 "Icon 1 (OS3.5+ Icon)")
+(set #ico_desc_02 "Icon 1 (NewIcon)")
+(set #ico_desc_03 "Icon 1 (MagicWB)")
+(set #ico_desc_04 "Icon 1 (RomIcon)")
+(set #ico_desc_05 "Den's Icon (NewIcon)")
+(set #ico_desc_06 "Exoticon (OS3.5+ Icon)")
+(set #ico_desc_07 "Exoticon (NewIcon)")
+(set #ico_desc_08 "GameIcon (OS3.5+ Icon)")
+(set #ico_desc_09 "xxx")
+(set #ico_desc_10 "xxx")
+(set #ico_desc_11 "xxx")
+
+;****************************
+
+; checks if given program is installed, if not abort install
+; #program - to check
+
+(procedure P_ChkRun
+  (if (= 0 (run ("cd SYS:\nWhich %s >NIL:" #program)))
+    ("")
+    (abort
+      (cat
+	"You must install \"" #program "\" first!\n"
+	"It must be accessible via the path.\n"
+	"You can find it in the WHDLoad package."
+      )
+    )
+  )
+)
+
+;----------------------------
+; ask for source drive
+
+(procedure P_AskSrcDrv
+  (set #dcnt 0)
+  (set #CI_cfg (getenv "WHDLSrcDrvRaw"))
+  (if (#CI_cfg)
+    (if (getassign (substr #CI_cfg 0 (- (strlen #CI_cfg) 1)) "d")
+      (set #dcnt (+ 1 #dcnt)) (set #CI_cfg "")
+    )
+  )
+  (set #CI_df0 "")
+  (if (<> "DF0:" #CI_cfg)
+    (if (getassign "DF0" "d") ((set #dcnt (+ 1 #dcnt)) (set #CI_df0 "DF0:")))
+  )
+  (set #CI_df1 "")
+  (if (<> "DF1:" #CI_cfg)
+    (if (getassign "DF1" "d") ((set #dcnt (+ 1 #dcnt)) (set #CI_df1 "DF1:")))
+  )
+  (set #CI_df2 "")
+  (if (<> "DF2:" #CI_cfg)
+    (if (getassign "DF2" "d") ((set #dcnt (+ 1 #dcnt)) (set #CI_df2 "DF2:")))
+  )
+  (set #CI_df3 "")
+  (if (<> "DF3:" #CI_cfg)
+    (if (getassign "DF3" "d") ((set #dcnt (+ 1 #dcnt)) (set #CI_df3 "DF3:")))
+  )
+  (if (< #dcnt 1)
+    (set #CI_drive "DF0:")
+    (if (> #dcnt 1)
+      (
+	(set #CI_drive
+	  (askchoice
+	    (prompt "Select installation source drive")
+	    (choices #CI_cfg #CI_df0 #CI_df1 #CI_df2 #CI_df3)
+	    (help @askchoice-help)
+	  )
+	)
+	(select #CI_drive
+	  (set #CI_drive #CI_cfg)
+	  (set #CI_drive #CI_df0)
+	  (set #CI_drive #CI_df1)
+	  (set #CI_drive #CI_df2)
+	  (set #CI_drive #CI_df3)
+	)
+      )
+      (set #CI_drive (cat #CI_cfg #CI_df0 #CI_df1 #CI_df2 #CI_df3))
+    )
+  )
+  (run ("SetEnv WHDLSrcDrvRaw \"%s\"\nCopy ENV:WHDLSrcDrvRaw ENVARC:" #CI_drive))
+)
+
+;----------------------------
+; copy file including icon if exist
+; #copy-file - name of file to copy
+
+(procedure P_CopyFile
+  (if (exists #copy-file) (
+    (copyfiles
+      (help @copyfiles-help)
+      (source #copy-file)
+      (dest #dest)
+    )
+    (if (exists ("%s.info" #copy-file)) (
+      (copyfiles
+        (help @copyfiles-help)
+        (source ("%s.info" #copy-file))
+        (dest #dest)
+      )
+      (tooltype
+        (dest (tackon #dest #copy-file))
+        (noposition)
+      )
+    )(
+      (if (exists ("%s.inf" #copy-file)) (
+        (copyfiles
+          (help @copyfiles-help)
+          (source ("%s.inf" #copy-file))
+          (newname ("%s.info" #copy-file))
+          (dest #dest)
+        )
+        (tooltype
+          (dest (tackon #dest #copy-file))
+          (noposition)
+        )
+      ))
+	))
+
+  ))
+)
+
+;****************************
+
+;
+; Check installer version
+;
+(if (< @installer-version (+ (* 44 65536) 10))
+  (
+    (message
+      (cat
+        "WARNING: you are using an outdated version of Installer,\n"
+        "some features of this installation will not be available.\n\n"
+        "You have version " (/ @installer-version 65536) "." 
+        (BITAND @installer-version 65535) ".\nVersion 44.10 or better is recommended."
+      )
+    )
+    (set #newstuff 0)
+  )
+  (set #newstuff 1)
+)
+
+
+;
+; Check required programs are available
+;
+(set #program "WHDLoad")
+(P_ChkRun)
+(set #program "RawDIC")
+(P_ChkRun)
+
+;
+; Get installation source
+;
+(P_AskSrcDrv)
+
+;
+; Get installation destination
+;
+(if (getenv "WHDLInstPath")
+  (set @default-dest (getenv "WHDLInstPath"))
+)
+(set #dest
+  (askdir
+    (prompt
+      (cat
+	"Where should \"" @app-name "\" be installed?\n"
+	"A drawer \"" #prefix "\" will be automatically created."
+      )
+    )
+    (help @askdir-help)
+    (default @default-dest)
+  )
+)
+(run ("SetEnv WHDLInstPath \"%s\"\nCopy ENV:WHDLInstPath ENVARC:" #dest))
+(set #dest (tackon #dest #prefix))
+(if (exists #dest) (
+  (set #choice
+    (askbool
+      (prompt
+        (cat
+          "\nDirectory \"" #dest "\" already exists.\n"
+          "Should it be deleted?"
+        )
+      )
+      (default 1)
+      (choices "Delete" "Skip")
+      (help @askbool-help)
+    )
+  )
+  (if (= #choice 1)
+    (run ("Delete \"%s\" \"%s.info\" ALL QUIET FORCE" #dest #dest))
+  )
+))
+(makedir #dest
+  (help @makedir-help)
+  (infos)
+)
+
+;
+; Install slave and users choice of icon
+;
+(copyfiles
+  (help @copyfiles-help)
+  (source ("%s.slave" #prefix))
+  (dest #dest)
+)
+(set #icon 0)
+(set #icnt 0)
+(if (exists ("%s.%s" #prefix #ico_suffix_11)) ((set #icon 11)(set #icnt (+ 1 #icnt))(set #icon_11 #ico_desc_11)) (set #icon_11 ""))
+(if (exists ("%s.%s" #prefix #ico_suffix_10)) ((set #icon 10)(set #icnt (+ 1 #icnt))(set #icon_10 #ico_desc_10)) (set #icon_10 ""))
+(if (exists ("%s.%s" #prefix #ico_suffix_09)) ((set #icon 9) (set #icnt (+ 1 #icnt))(set #icon_09 #ico_desc_09)) (set #icon_09 ""))
+(if (exists ("%s.%s" #prefix #ico_suffix_08)) ((set #icon 8) (set #icnt (+ 1 #icnt))(set #icon_08 #ico_desc_08)) (set #icon_08 ""))
+(if (exists ("%s.%s" #prefix #ico_suffix_07)) ((set #icon 7) (set #icnt (+ 1 #icnt))(set #icon_07 #ico_desc_07)) (set #icon_07 ""))
+(if (exists ("%s.%s" #prefix #ico_suffix_06)) ((set #icon 6) (set #icnt (+ 1 #icnt))(set #icon_06 #ico_desc_06)) (set #icon_06 ""))
+(if (exists ("%s.%s" #prefix #ico_suffix_05)) ((set #icon 5) (set #icnt (+ 1 #icnt))(set #icon_05 #ico_desc_05)) (set #icon_05 ""))
+(if (exists ("%s.%s" #prefix #ico_suffix_04)) ((set #icon 4) (set #icnt (+ 1 #icnt))(set #icon_04 #ico_desc_04)) (set #icon_04 ""))
+(if (exists ("%s.%s" #prefix #ico_suffix_03)) ((set #icon 3) (set #icnt (+ 1 #icnt))(set #icon_03 #ico_desc_03)) (set #icon_03 ""))
+(if (exists ("%s.%s" #prefix #ico_suffix_02)) ((set #icon 2) (set #icnt (+ 1 #icnt))(set #icon_02 #ico_desc_02)) (set #icon_02 ""))
+(if (exists ("%s.%s" #prefix #ico_suffix_01)) ((set #icon 1) (set #icnt (+ 1 #icnt))(set #icon_01 #ico_desc_01)) (set #icon_01 ""))
+(if (exists ("%s.%s" #prefix #ico_suffix_00)) ((set #icon 0) (set #icnt (+ 1 #icnt))(set #icon_00 #ico_desc_00)) (set #icon_00 ""))
+
+(procedure P_Icon
+  (copyfiles
+    (help @copyfiles-help)
+    (source ("%s.%s" #prefix #icon-suf))
+    (newname ("%s.info" #icon-name))
+    (dest #icon-dir)
+  )
+  (tooltype
+    (dest (tackon #icon-dir #icon-name))
+    (noposition)
+  )
+)
+
+(if (> #icnt 1) (
+  (if (= #newstuff 1) (
+    (set #icon-dir ("T:%s Icons" #prefix))
+    (makedir #icon-dir
+      (help @makedir-help)
+    )
+    (if #icon_00 ((set #icon-suf #ico_suffix_00) (set #icon-name #ico_desc_00) (P_Icon)))
+    (if #icon_01 ((set #icon-suf #ico_suffix_01) (set #icon-name #ico_desc_01) (P_Icon)))
+    (if #icon_02 ((set #icon-suf #ico_suffix_02) (set #icon-name #ico_desc_02) (P_Icon)))
+    (if #icon_03 ((set #icon-suf #ico_suffix_03) (set #icon-name #ico_desc_03) (P_Icon)))
+    (if #icon_04 ((set #icon-suf #ico_suffix_04) (set #icon-name #ico_desc_04) (P_Icon)))
+    (if #icon_05 ((set #icon-suf #ico_suffix_05) (set #icon-name #ico_desc_05) (P_Icon)))
+    (if #icon_06 ((set #icon-suf #ico_suffix_06) (set #icon-name #ico_desc_06) (P_Icon)))
+    (if #icon_07 ((set #icon-suf #ico_suffix_07) (set #icon-name #ico_desc_07) (P_Icon)))
+    (if #icon_08 ((set #icon-suf #ico_suffix_08) (set #icon-name #ico_desc_08) (P_Icon)))
+    (if #icon_09 ((set #icon-suf #ico_suffix_09) (set #icon-name #ico_desc_09) (P_Icon)))
+    (if #icon_10 ((set #icon-suf #ico_suffix_10) (set #icon-name #ico_desc_10) (P_Icon)))
+    (if #icon_11 ((set #icon-suf #ico_suffix_11) (set #icon-name #ico_desc_11) (P_Icon)))
+    (openwbobject #icon-dir)
+  ))
+  (set #icon
+    (askchoice
+      (prompt "\nWhich icon would you like to install?\n")
+      (choices #icon_00 #icon_01 #icon_02 #icon_03 #icon_04 #icon_05 #icon_06 #icon_07 #icon_08 #icon_09 #icon_10 #icon_11)
+      (default #icon)
+      (help @askchoice-help)
+    )
+  )
+  (if (= #newstuff 1) (
+    (closewbobject #icon-dir)
+    (run ("Delete \"%s\" ALL QUIET FORCE" #icon-dir))
+  ))
+))
+(if (> #icnt 0) (
+  (select #icon
+    (set #icon #ico_suffix_00)
+    (set #icon #ico_suffix_01)
+    (set #icon #ico_suffix_02)
+    (set #icon #ico_suffix_03)
+    (set #icon #ico_suffix_04)
+    (set #icon #ico_suffix_05)
+    (set #icon #ico_suffix_06)
+    (set #icon #ico_suffix_07)
+    (set #icon #ico_suffix_08)
+    (set #icon #ico_suffix_09)
+    (set #icon #ico_suffix_10)
+    (set #icon #ico_suffix_11)
+  )
+  (copyfiles
+    (help @copyfiles-help)
+    (source ("%s.%s" #prefix #icon))
+    (newname ("%s.info" #prefix))
+    (dest #dest)
+  )
+  ;installer has problems on deleting with newicons
+  ;(tooltype
+  ;  (dest (tackon #dest #prefix))
+  ;  (settooltype "SLAVE")
+  ;  (settooltype "PRELOAD")
+  ;)
+  (tooltype
+    (dest (tackon #dest #prefix))
+    (settooltype "PRELOAD" "")
+    (settooltype "SLAVE" ("%s.slave" #prefix))
+  )
+  (tooltype
+    (dest (tackon #dest #prefix))
+    (setdefaulttool "WHDLoad")
+    (setstack 10240)
+    (noposition)
+  )
+  ; Enhanced framerate is on in the installed icon, with the CPU caches;
+  ; CUSTOM1=0 restores the original. A 68000 or 68010 ignores it.
+  (tooltype
+    (dest (tackon #dest #prefix))
+    (settooltype "CUSTOM1" "1")
+    (settooltype "CACHE" "")
+  )
+))
+
+;
+; Install misc files
+;
+(set #copy-file #readme-file)
+(P_CopyFile)
+(set #copy-file "Install Save Game")
+(P_CopyFile)
+
+;
+; Install files to data subdirectory
+;
+(set #dest-org #dest)
+(if (= #sub-dir "")
+  ("")
+  (
+    (set #dest (tackon #dest #sub-dir))
+    (makedir #dest
+      (help @makedir-help)
+    )
+  )
+)
+(copyfiles
+  (help @copyfiles-help)
+  (source "SaveGame.islave")
+  (dest #dest)
+)
+
+;
+; Install game data files
+;
+(copyfiles
+  (help @copyfiles-help)
+  (source ("%s.islave" #prefix))
+  (dest #dest)
+)
+(working "Creating data files...")
+(run ("CD \"%s\"\nRawDIC SLAVE=%s.islave SOURCE=%s\nDelete %s.islave QUIET FORCE" #dest #prefix #CI_drive #prefix))
+
+(if (exists (tackon #dest #last-file))
+  ("")
+  (abort "Installation was not successful!")
+)
+
+;
+; Restore destination
+;
+(set @default-dest #dest-org)
+(set #dest #dest-org)
+
+;
+; All done
+;
+(if (= #newstuff 1)
+  (openwbobject #dest)
+)
+(exit)
