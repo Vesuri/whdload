@@ -19,5 +19,7 @@ Read `docs/open-work.md` first.
 The slave source is `src/JimmyWhiteSnookerHD.s`; `src/JimmyWhiteSnooker.islave.s` and
 `src/SaveGame.s` are Girv's RawDIC imagers for the game and its saves, not built.
 `game.sh` copies the two `SaveDat` files the slave includes from the install package
-([development.md](docs/development.md)). There is no `tools/` yet: `make serve` and
-`make server` drive the game.
+([development.md](docs/development.md)). `tools/jws.py` drives the game (to the table, the
+camera route, a demo game, aprof captures), `tools/aprof_report.py` reads its captures and
+`tools/census.py` counts one frame's memory accesses by region
+([development.md](docs/development.md#driving-and-measuring)).

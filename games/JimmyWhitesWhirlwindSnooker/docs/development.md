@@ -49,3 +49,48 @@ make server INSTANCE=x CMD=quit
 ```
 
 `SLAVE=original` boots the shipped 2.2.
+
+## Driving and measuring
+
+`tools/jws.py` is the shared server with the game's commands (its docstring lists them). Each
+command stops the CPU and leaves it stopped. To the trick shot table and the camera route, on
+the user's setup (keep `JOY0=none`: the host mouse would move the pointer):
+
+```sh
+export INSTANCE=jw JOY0=none WARP=1 WINDOW=back
+SETUP=a1200-040 WHD_ARGS=CACHE python3 tools/jws.py serve > tmp/serve.log 2>&1 &
+python3 tools/jws.py ingame          # the title picture, Return, Return: about 15 s
+python3 tools/jws.py route tmp/route.json
+python3 tools/jws.py demo            # then: frames 1500 tmp/demo.json
+python3 tools/jws.py quit
+```
+
+The title picture comes about 5,000-10,000 fields after the boot on the 040 and in about 600
+on the A500; the demonstration sequence after it ignores Return, so `ingame` waits for the
+picture's count-down to start.
+
+**Per routine.** The 040 MMU core records no instructions; aprof's FS-UAE does, on the same
+preset without the MMU model, and the game behaves the same there (25.0 fps on the route):
+
+```sh
+SETUP=a1200-040 EXTRA_ARGS=--cpu=68040-NOMMU FSUAE=$FSUAE_APROF WHD_ARGS=CACHE \
+  python3 tools/jws.py serve > tmp/serve.log 2>&1 &
+python3 tools/jws.py ingame; python3 tools/jws.py route tmp/route.json aprof
+python3 tools/jws.py gdb "dump binary memory $PWD/tmp/chip.bin 0 0x80000"
+python3 tools/aprof_report.py tmp/route.prof tmp/chip.bin
+```
+
+**Per region.** `tools/census.py` replays one frame in Unicorn from a dump at the frame
+routine's entry and counts every access by region and routine (`--blocks`: the hottest
+256-byte blocks, and whether their instructions address them absolutely). For a moving
+camera, hold a button and move the mouse for a few fields first:
+
+```sh
+python3 tools/jws.py gdb 'monitor input JOY1_2ND_BUTTON 1'
+python3 tools/jws.py gdb 'monitor mouse 0 8'; python3 tools/jws.py fields 1    # a few times
+python3 tools/jws.py until 0x3b646
+python3 tools/jws.py gdb 'info registers' > tmp/regs.txt
+python3 tools/jws.py gdb "dump binary memory $PWD/tmp/chip.bin 0 0x80000"
+python3 tools/jws.py gdb 'monitor input JOY1_2ND_BUTTON 0'
+python3 tools/census.py tmp/chip.bin tmp/regs.txt --blocks
+```
