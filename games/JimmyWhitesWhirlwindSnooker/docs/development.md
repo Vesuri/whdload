@@ -111,6 +111,14 @@ python3 tools/jws.py gdb 'monitor input JOY1_2ND_BUTTON 0'
 python3 tools/census.py tmp/chip.bin tmp/regs.txt --blocks
 ```
 
+**When a frame's drawing ends.** Assembling the slave with `-DENH_TIMING` (by hand, as
+`common/build.sh` does, adding the define) makes the Fast-buffer frame record, at its copy's
+start, the fields since the swap (`$5a44`) and the beam's line in a ring of 256 longwords after
+`ENH_FEND` in the expansion memory, `enh_tix` the next entry, and CACR in `enh_tcacr`; read them
+from a dump of the expansion memory with the listing's offsets. Lines after the swap are
+fields x 313 + line - 255; a frame shows on the next field if its copy (about 63 lines) and
+the panel end by line 300.
+
 **Demo games compared.** A VERIFY build plays the same demo game on every machine
 ([internals.md](internals.md#enhanced-framerate)). `tools/demo_run.sh` runs one unattended
 on its own instance and logs every field (the frames, the shot records, the camera);

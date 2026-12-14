@@ -477,9 +477,10 @@ enh_Backdrop	jsr	G_BACKDROP
 ; pointers back, then the original's jsr $9c4e.
 
 enh_FrameOut	movem.l	d0-d7/a0-a6,-(a7)
-	IFD	ENH_TIMING		; scratch: the fields since the swap and
-		move.l	enh_fast(pc),a0		; the line, at the copy's start, in a
-		add.l	#ENH_FEND-ENH_FBUF,a0	; ring of 256 after ENH_FEND
+	IFD	ENH_TIMING		; -DENH_TIMING: the fields since the swap
+		move.l	enh_fast(pc),a0		; and the beam's line at the copy's
+		add.l	#ENH_FEND-ENH_FBUF,a0	; start, a ring of 256 after ENH_FEND
+					; (enh_tix: the next entry), and CACR
 		lea	enh_tix(pc),a1
 		move.w	(a1),d0
 		addq.b	#1,1(a1)
