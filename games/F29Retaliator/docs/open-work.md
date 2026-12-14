@@ -5,9 +5,8 @@ its frame delay ([internals.md](internals.md), "Enhanced framerate" and "Real-ti
 a 68000"); without it the slave runs the game as 2.0 does. Every variant boots to the
 pilot enrolment screen on the a500, and the later PAL release on the a1200.
 
-3.0b is ready to release (`make release`): the slave carries its `$VER`, the ReadMe its
-history entry, and `make dist` passes. The installer is DJ Mike's; its `Custom1=4` turns
-the option on.
+3.0b is released (`F29RetaliatorEnhanced-3.0b-20261214`). The installer is DJ Mike's; its
+`Custom1=4` turns the option on.
 
 ## Candidates
 
