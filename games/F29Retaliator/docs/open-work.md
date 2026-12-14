@@ -11,14 +11,13 @@ the option on.
 
 ## Candidates
 
-1. **Frame cost** ([internals.md](internals.md), "Enhanced frames on a 68040"). Done: on a
-   68040 or 68060 the CPU clears the screen beside the blitter and plots the HUD text
-   (pixel-identical), halving the blitter waits; the runway went from 17 to 25 fps, flight
-   stays at 25 with about 23 ms of work a frame against the 20 ms 50 fps needs. Left: the
-   fills and the panel are blitter-bound with nothing to overlap (7.9 ms of waits), and the
-   rest is Chip-bound CPU work, which needs the game's code and tables in Fast memory and
-   so a relocated game (no relocation table exists). A smaller step would be drawing the
-   instruments only for the two frames after a step (both buffers), at the cost of a
-   radar sweep updated at 16 Hz.
-2. **Terrain flicker.** DJ Mike reports terrain flickering in and out with position and
+1. **Terrain flicker.** DJ Mike reports terrain flickering in and out with position and
    camera angle, on an A500 too, and suspects the 3D calculations. Reproduce it first.
+2. **Fast-memory relocation (frame cost).** Stopped at 25 fps in flight on a 68040
+   ([internals.md](internals.md), "Enhanced frames on a 68040"): a frame's drawing takes
+   about 19.7 ms and the instruments 3.6 ms against the 20 ms 50 fps needs. Tried and
+   dropped: the instruments only once a buffer per step (0.6 draws a frame, still 2 fields
+   every frame, at the cost of a 16 Hz radar sweep), and caching Chip data (blitter
+   coherence untestable on real 68040s and 68060s; cache settings belong in the icon). What
+   is left is Chip-bound CPU work: it needs the game's code and tables in Fast memory, and
+   so a relocated game, with no relocation table to start from.
