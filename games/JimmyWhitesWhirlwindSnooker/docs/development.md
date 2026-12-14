@@ -94,3 +94,15 @@ python3 tools/jws.py gdb "dump binary memory $PWD/tmp/chip.bin 0 0x80000"
 python3 tools/jws.py gdb 'monitor input JOY1_2ND_BUTTON 0'
 python3 tools/census.py tmp/chip.bin tmp/regs.txt --blocks
 ```
+
+**Demo games compared.** A VERIFY build plays the same demo game on every machine
+([internals.md](internals.md#enhanced-framerate)). `tools/demo_run.sh` runs one unattended
+on its own instance and logs every field (the frames, the shot records, the camera);
+`tools/demo_compare.py` lists the shots and the fields between the camera's resting views.
+Two at a time at most:
+
+```sh
+tools/demo_run.sh jwa a1200-040 "CACHE CUSTOM1=1" verify 4000 tmp/prof/v040.json &
+tools/demo_run.sh jwb a1200 "CUSTOM1=1" verify 4000 tmp/prof/v1200.json &
+wait; python3 tools/demo_compare.py tmp/prof/v040.json tmp/prof/v1200.json
+```

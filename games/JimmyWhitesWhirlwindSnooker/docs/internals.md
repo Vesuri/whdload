@@ -121,16 +121,58 @@ drawn at 16.0, 11.7 and 14.2 fps).
 
 ## What moves per frame
 
-These advance a fixed amount per frame drawn, so they run faster at higher frame rates:
+These advance a fixed amount per frame drawn, so in the original they run faster at higher
+frame rates:
 
-- The camera moves (`$bfbc`): from the current camera to a target in 2^`$5b44` frames (16),
-  one frame drawn per step.
-- The TV camera that follows the ball in a shot (`$930e`, from `$92e4`): its angles turn by
-  fixed steps (`$b09a` with -192, -64, -16) and its height closes half the gap each frame.
-- The mouse camera control (right button zoom, left button turn; `$14e84` → `$b626`): the
-  camera route below ends with the same heading on every machine (`$4f36`, +16583) but a
-  different distance (`$4f34`, from −600: −3160 on the A500, −3384 on the A1200, −3512 on the
-  a1200-030 and a1200-040).
+- The camera moves (`$bfbc`, loop `$c01e`-`$c07e`): from the current camera to a target in
+  2^`$5b44` steps (16, or 8 for a small turn), one frame drawn per step, then the target.
+  A demo game's moves take 14-28 fields on the a1200-040 and 53-65 on the A500.
+- The camera icons (heading `$adba`-`$adfa`, pitch `$ae22`-`$ae5a`, distance
+  `$b30a`-`$b344`; one handler per mouse button, in the table at `$a9f0`-`$aaea`): while
+  held, the dispatcher (`$abce`, called after every swap from `$642a`) runs the handler
+  once a frame. Each adds a fixed step through `$b08a` (heading, wraps), `$b09a` (pitch,
+  clamped) or `$b0da` (distance, clamped to -7466..-355); the heading's step comes from the
+  table at `$ad9a`, indexed by a speed-up (`$5b0a`) that grows by 2 a frame up to 30
+  (`$ad52`).
+- The TV camera that follows the ball in a shot (`$92e4` after each frame in the play loops;
+  its modes `$930e`, `$9548`, `$9550` from `$c5e6`, and `$9568`): x, z and the heading follow
+  the shot record and the balls, the distance moves by half the change of a ball distance
+  (all by position), but the pitch steps by -192, -64 or -16 a frame (`$93d4`, `$9634`), and
+  `$61e8` counts the frames with the ball still: at 40, with more than 100 records left, the
+  camera cuts to an overview by a camera move (`$948e`).
+
+The mouse camera control is not per frame. With the right button the distance moves by
+32 x the pointer's vertical movement since the previous frame (`$c2cc`), with the left the
+heading follows the pointer's angle around a centre (`$9028`): both by position, so the
+total does not depend on the frame rate. The camera route ends with the same heading on
+every machine (`$4f36`, +16583); the distance (`$4f34`, from -600: -3160 on the A500, -3384
+on the A1200, -3512 on the a1200-030 and a1200-040) differs only by the pointer movement
+before the mode takes its first position on a slow machine.
+
+The random number generator (`$3c8b6`) mixes the field count (`$59fa`), VHPOSR and the
+copper interrupt count (`$5a0c`) into its result, and the title and the menus call it in
+real time, so no two demo games are the same.
+
+## Enhanced framerate
+
+`CUSTOM1=1` on a 68020 or better, version 2 only (`src/enhanced.i`, `_enh_pl_v2`, applied
+after the second list); the 68000 and the other versions keep the original. The camera
+advances by time, at one original step every `CAMERA_FIELDS` fields (3: 16.7 Hz, about the
+A500's speed), so it moves at the same speed at any frame rate and only more smoothly where
+frames come faster:
+
+| Patch | What |
+|---|---|
+| `PL_PSS $3b766`, `$3b7ca` | both swaps: also count the fields since the previous swap (`enh_n`, at most 6) |
+| `PL_PS $adfc $ae36 $ae5c $b320 $b344` | the camera icons' steps x `enh_n` / `CAMERA_FIELDS`, the remainder carried |
+| `PL_PSS $ad52` | their speed-up: +2 every `CAMERA_FIELDS` fields |
+| `PL_PS $93d4 $9634` | the TV camera's pitch steps, scaled the same way |
+| `PL_PS $93a8`, `PL_W $93ae` | its count of frames with the ball still: +1 every `CAMERA_FIELDS` fields |
+| `PL_P $c01e` | the camera move's loop: each frame shows the camera (fields from the move's start + 1) / `CAMERA_FIELDS` steps on, then the original's last frame on the target (`$c080`) |
+
+A VERIFY build (`make verify`, either setting of the option) takes the time out of the
+random number generator (`PL_NOP $3c8e6 $3c908 $3c90e`) and resets its state at every rack
+(`$8d84`), so a demo game from the start plays the same shots on every machine and build.
 
 ## Memory
 
@@ -182,3 +224,14 @@ same 25.0 fps; CACR `$8000`, the instruction cache), per frame of two fields:
 On the 040 FS-UAE times Chip accesses and charges almost nothing for other instructions
 (about 14 million a second at any clock): the figures are a model, and a real 040 also
 spends a few ms on the 50,000 instructions of a frame.
+
+A VERIFY demo game from the start, 4000 fields (`tools/demo_run.sh`, `tools/demo_compare.py`):
+every run plays the same shots (499, 451, 419, 475, ...). The camera's moves and the TV
+camera following a shot, in fields:
+
+| Machine | Option | fps | Moves (16 steps) | Moves (8) | Following a shot |
+|---|---|---|---|---|---|
+| a500 | on (a 68000: the original) | 10.2 | 53-65 | 27-52 | 351 |
+| a1200-040, `CACHE` | off | 37.4 | 14-28 | 8-15 | 87-194 |
+| a1200-040, `CACHE` | on | 36.6 | 48-49 | 24-25 | 198-289 |
+| a1200 | on | 18.1 | 48-50 | 24-26 | 201-292 |

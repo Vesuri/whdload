@@ -1,9 +1,9 @@
 # Open work
 
-No slave changes yet. `src/` is JOTD's 2.2 source as upstream has it; the game directory only
-sets it up on the repository layout: it unpacks, builds (byte-identical to the shipped slave
-given its date string, [development.md](development.md)), and boots to the title sequence on
-the a500 and the a1200.
+`src/` is JOTD's 2.2 source as upstream has it, plus Enhanced framerate in progress
+(`src/enhanced.i`, below): the slave header is version 17 for `ws_config`, and the rest of
+JOTD's code is unchanged. The game directory unpacks, builds and boots to the title sequence
+on the a500 and the a1200 ([development.md](development.md)).
 
 Nothing is released from here. A release needs a new slave version with a dated
 `$VER: <name> <version> (dd.mm.yyyy)` string (2.2's has the date only in JOTD's builds) and a
@@ -11,8 +11,9 @@ ReadMe entry above JOTD's history.
 
 ## Enhanced framerate: where it stands
 
-Investigated, not started. The details and figures are in [internals.md](internals.md) (the
-frame loop, shots, what moves per frame, memory, measurements).
+Steps 1.2 and 2 are done: the camera moves by time, and a VERIFY build makes demo games
+repeatable. Next is step 3. The details and figures are in [internals.md](internals.md) (the
+frame loop, shots, what moves per frame, Enhanced framerate, memory, measurements).
 
 - **Game time is already right for the balls.** A shot is simulated before it is shown, one
   physics step per record, and played back by the VBL at one record per PAL field. A frame
@@ -20,9 +21,12 @@ frame loop, shots, what moves per frame, memory, measurements).
   rate (A500: one record a field through three demo shots, drawn at 11.7-16 fps). The correct
   simulation rate is that 50 Hz step, and since it equals the display rate there is nothing
   to interpolate: at 50 fps every record is shown.
-- **The camera is per frame.** The camera moves (16 frames each), the TV camera following a
-  shot and the mouse camera control advance a fixed amount per frame drawn; the same mouse
-  input ends at a different zoom on the A500, the A1200 and the 030/040.
+- **The camera was per frame; with the option it is by time.** The camera moves, the camera
+  icons and the TV camera's pitch advanced a fixed amount per frame drawn. With the option
+  they advance at one original step every 3 fields, at any frame rate: a camera move takes 48
+  fields on the a1200-040 at 36.6 fps and on the A1200 at 18.1 fps (14-28 on the 040 without
+  the option, 53-65 on the A500). The mouse camera control was never per frame: it follows the
+  pointer's position.
 - **Frame pacing.** A boot benchmark caps the A500 at 3 fields a frame; every 68020 and up
   measured gets 1. The swap waits for lines 249-261, so rates are 50/n.
 - **The bottleneck is the Chip bus.** On the a1200-040 with `CACHE` the camera route runs at
@@ -46,11 +50,10 @@ a1200-030 if it gets there), measured on the camera route and a demo game.
 
 1. `tools/jws.py` (route, demo, frames, aprof), `tools/aprof_report.py` and `tools/census.py`
    exist ([development.md](development.md#driving-and-measuring)).
-2. Make the demo game repeatable: find the computer player's sources of entropy (`VHPOSR`,
-   CIA reads, uninitialised memory) and, in a VERIFY build behind a `CUSTOMn`, give them a
-   fixed value, so that the same demo shots come up in every run and build. Then the shot
-   records (`$60760`) can be compared byte for byte between builds: the proof that nothing
-   touched the physics.
+2. Done: a VERIFY build (`make verify`) takes the time out of the random number generator
+   and resets it at every rack, so a demo game plays the same shots in every run, machine and
+   build (`tools/demo_run.sh`, `tools/demo_compare.py`). The same shots on the A500 and on
+   the 040 with the option off and on show that nothing touched the physics.
 3. A frame differential, `tools/framecheck.py`, on `census.py`'s replay: run the frame
    routine from the same snapshot with the original code and with the patched code (the
    slave's routines assembled and placed as the slave places them) and compare the screens and
@@ -58,25 +61,16 @@ a1200-030 if it gets there), measured on the camera route and a demo game.
 
 ### 2. Game time (enhanced only)
 
-1. The coupling test: a VERIFY build that delays the frame (counts VBL transitions before the
-   swap, behind a `CUSTOMn`), run on the a1200-040 against the normal build with the fixed
-   seed. The records and their fields must be the same; everything else that differs per
-   field is the list of per-frame state to fix. Expected: the camera moves `$bfbc`, the TV
-   camera `$930e`, the mouse camera control (`$14e84` → `$b626`), possibly the cue and menu
-   animations.
-2. Make each item depend on time, not on frames (decided 2026-12-14): the camera turns and
-   moves at the same speed at any frame rate, only smoother where frames come faster, up to
-   one frame a field. The swap already knows the fields since the previous swap (`$5a46`):
-   advance each animation by that many fields' worth per frame, in field-sized steps,
-   carrying fractions, so a camera move ends on the same field at any frame rate. The
-   reference speed is one original per-frame step every `CAMERA_FIELDS` fields, a constant
-   in the slave that is easy to change: 3 to begin with (16.7 Hz, about the A500's speed;
-   decided 2026-12-14), so a field-sized step is a third of the original step. The TV
-   camera's per-frame halving becomes a per-field factor (2^(-1/3) for 3 fields), applied
-   once per field owed. For
-   the mouse control find the per-frame step that changes the zoom total and make it per field.
-3. Check: on the a1200-040 the camera route ends at the same camera with the option on (50 fps)
-   as off (25 fps); a camera move takes the same fields; the shot records are unchanged.
+Done ([internals.md](internals.md#enhanced-framerate)). The per-frame camera state was found
+by reading the code (the camera moves, the icons and their speed-up, the TV camera's pitch
+steps and its frame count). The TV camera's height turned out to follow positions, not halve
+per frame. Each now advances by the fields the frame took, at one original step every
+`CAMERA_FIELDS` fields (3), with remainders carried; a camera move shows the camera for the
+field after the frame's start. Checked with VERIFY demo games: the same shots and resting
+views on the 040 with the option off and on, the A1200 and the A500; with the option, moves
+and follows take the same fields at 36.6 and 18.1 fps (within a frame); the camera route ends
+at the same camera as before. Left to watch for: per-frame state outside the camera (menus,
+the cue) that the demo game does not reach.
 
 ### 3. Frame pacing (enhanced only)
 
@@ -150,8 +144,8 @@ under 50; the A500 does not change.
 ### Decisions
 
 1. **The camera's rate** (decided 2026-12-14): time-based, the same speed at any frame rate
-   and smoother up to the display rate (step 2.2), at one original step per `CAMERA_FIELDS`
-   fields: a constant, 3 to begin with (16.7 Hz, about the A500's speed).
+   and smoother up to the display rate (step 2), at one original step per `CAMERA_FIELDS`
+   fields: a constant in `src/enhanced.i`, 3 to begin with (16.7 Hz, about the A500's speed).
 2. **How far to go** (2026-12-14): steps 1-5.3 first; whether the re-hosted transforms (5.4)
    and triple buffering (5.5) are needed is decided after those are measured.
 3. **Shot computation.** No frame is drawn while a shot is computed and while the computer

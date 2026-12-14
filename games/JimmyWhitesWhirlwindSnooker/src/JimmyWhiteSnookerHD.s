@@ -20,7 +20,7 @@ EXPMEM_SIZE = 0
 	; WHDLoad slave header structure
 
 _base:	SLAVE_HEADER		; ws_Security + ws_ID
-	dc.w	16	; ws_Version
+	dc.w	17	; ws_Version (17: ws_config)
 	dc.w	WHDLF_NoError|WHDLF_EmulTrap	; ws_flags
 _basemem:	dc.l	CHIPMEM_SIZE	; ws_BaseMemSize
 	dc.l	0	; ws_ExecInstall
@@ -36,6 +36,7 @@ _expmem:	dc.l	EXPMEM_SIZE	; ws_ExpMem
 	dc.w	0	; ws_kickname
 	dc.l	0	; ws_kicksize
 	dc.w	0	; ws_kickcrc
+	dc.w	_config-_base	; ws_config
 
 	IFD BARFLY
 	DOSCMD	"WDate  >T:date"
@@ -53,6 +54,7 @@ DECL_VERSION:MACRO
 	ENDM
 ;-----
 
+_config:	dc.b	"C1:B:Enhanced framerate (68020+)",0
 _cwdname:	dc.b	"data",0
 
 _mainname:	dc.b	"Main",0
@@ -218,6 +220,24 @@ _p1:
 	move.l	_resload(pc),a2
 	jsr	resload_Patch(a2)
 
+	IFD	VERIFY
+	move.l	_vd_enh_pl(pc),d0	; the version with Enhanced framerate
+	beq.b	.noverify		; has the VERIFY list too
+	lea	_verify_pl_v2(pc),a0
+	sub.l	a1,a1
+	jsr	resload_Patch(a2)
+.noverify
+	ENDC
+	move.l	_vd_enh_pl(pc),d0	; Enhanced framerate (src/enhanced.i)
+	beq.b	.noenh
+	move.b	_enhanced(pc),d1
+	beq.b	.noenh
+	move.l	d0,a0
+	lea	_base(pc),a1
+	add.l	a1,a0
+	sub.l	a1,a1
+	jsr	resload_Patch(a2)
+.noenh
 	movem.l	(a7)+,d0-7/a0-6	; restore game stack
 	move.l	d0,a7
 
@@ -538,6 +558,9 @@ _diskaccess:	; disk access routine
 	EVEN
 
 ;--------------------------------
+
+	INCLUDE	enhanced.i
+
 ;--------------------------------
 
 _initialise:	movem.l	d0-d7/a0-a6,-(a7)
@@ -545,9 +568,17 @@ _initialise:	movem.l	d0-d7/a0-a6,-(a7)
 	lea	_resload(pc),a1	; save resloader address
 	move.l	a0,(a1)
 
-;	lea	_ctl_tags(pc),a0	; get config tags
-;	move.l	_resload(pc),a2
-;	jsr	resload_Control(a2)
+	lea	_ctl_tags(pc),a0	; CUSTOM1 and the CPU
+	move.l	_resload(pc),a2
+	jsr	resload_Control(a2)
+	move.l	_ctl_custom1(pc),d0
+	beq.b	.noenh
+	move.l	_ctl_attn(pc),d0
+	btst	#AFB_68020,d0
+	beq.b	.noenh
+	lea	_enhanced(pc),a0
+	st	(a0)
+.noenh
 
 	LEA	VD_FILE_BUF,A1		;44e: 41f900010000
 	lea	VD_FILE_NAM(pc),a0
@@ -626,6 +657,7 @@ _vd_c3val2:	    dc.l	0
 _vd_l3i_coper:  dc.l	0
 _vd_l3i_vertb:  dc.l	0
 _vd_l3i_blit:   dc.l	0
+_vd_enh_pl:     dc.l	0	; the Enhanced framerate patch list, or 0
 
 
 ;-----
@@ -663,6 +695,7 @@ _setvars_version_2; v2 beau jolly
 	RELOC_MOVEL	$00039d30,_vd_l3i_coper
 	RELOC_MOVEL	$000277dc,_vd_l3i_vertb
 	RELOC_MOVEL	$00028662,_vd_l3i_blit
+	RELOC_MOVEL	_enh_pl_v2-_base,_vd_enh_pl
 	rts
 	
 _setvars_version_3; v3 hit squad
@@ -701,6 +734,17 @@ level_2_triggered
 	dc.w	0
 keycode
 	dc.b	0
+_enhanced
+	dc.b	0	; -1: Enhanced framerate (CUSTOM1, a 68020 or higher)
+	EVEN
+_ctl_tags
+	dc.l	WHDLTAG_CUSTOM1_GET
+_ctl_custom1
+	dc.l	0
+	dc.l	WHDLTAG_ATTNFLAGS_GET
+_ctl_attn
+	dc.l	0
+	dc.l	TAG_DONE
 ;-----
 
 

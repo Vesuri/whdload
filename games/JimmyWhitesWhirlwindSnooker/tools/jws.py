@@ -102,8 +102,9 @@ class FieldLog:
         g = self.g
         fields(g, 1)
         (b,), (took,), (shown, records) = peek(g, BUFFER), peek(g, FRAME_FIELDS), peek(g, REPLAY, 2)
+        cam = [v - 0x10000 if v & 0x8000 else v for v in peek(g, CAMERA, 6)]
         self.rec.append({**extra, 'swap': b != self.buf, 'took': took, 'record': shown,
-                         'records': records})
+                         'records': records, 'camera': cam})
         self.buf = b
 
     @staticmethod

@@ -1,0 +1,256 @@
+;---------------------------------------------------------------------------
+; Enhanced framerate (CUSTOM1=1, on a 68020 or higher; the slave's version 2,
+; SPS 2466, only): docs/internals.md, "Enhanced framerate".
+;
+; The balls already move in real time (one shot record a field). The camera
+; advanced a fixed step per frame drawn; here it advances by the fields the
+; frame took (ENH_N, counted at the swap), at one original step every
+; CAMERA_FIELDS fields, so it moves at the same speed at any frame rate and
+; only more smoothly where frames come faster:
+;   - the camera icons (heading, pitch, distance; $adba-$b344) and their
+;     speed-up ramp ($5b0a),
+;   - the TV camera's pitch steps ($930e, $9568 and its modes) and its frame
+;     count before the cut to the overview ($61e8),
+;   - the camera moves ($bfbc): from where they start to the target in
+;     (steps) x CAMERA_FIELDS fields.
+; Steps scaled from per frame to per field carry their remainders, so that
+; nothing is lost over a move.
+;---------------------------------------------------------------------------
+
+CAMERA_FIELDS	= 3		; fields an original camera step takes: 3 = 16.7 Hz
+ENH_NMAX	= 6		; a frame counts at most this many fields (a frame
+				; after a pause, a shot's computation, say)
+
+; the game's (version 2)
+G_FIELD		= $59fa		; word: the VBL's field count
+G_FIELDS_SWAP	= $5a44		; word: fields since the swap (the swap clears it)
+G_5A14		= $5a14
+G_RAMP		= $5b0a		; word: the camera icons' speed-up, 0-30 step 2
+G_TVCOUNT	= $61e8		; word: the TV camera's frames with the ball still
+G_HEADING	= $4f36		; word: camera heading, 23040 = 360 degrees
+G_PITCH		= $4f38
+G_DISTANCE	= $4f34
+G_MOVE_LEFT	= $5b46		; word: the camera move's steps left (15 or 7)
+G_DRAWMODE	= $5a34
+G_ADD_HEADING	= $b08a		; d0: add to the heading (wraps)
+G_ADD_PITCH	= $b09a		; d0: add to the pitch (clamped)
+G_ADD_DISTANCE	= $b0da		; d0: add to the distance (clamped)
+G_NORM_ANGLE	= $b034		; d0: wrap to 0-23039
+G_FRAME		= $3b646	; the frame routine
+G_FRAME4	= $63ca		; its variant for draw mode 4
+G_MOVE_LAST	= $c080		; the camera move's last frame: on the target
+
+	MACHINE	MC68020
+
+;---------------------------------------------------------------------------
+
+_enh_pl_v2	PL_START
+	PL_PSS	$3b766,enh_Swap,2	; the swap: count the frame's fields
+	PL_PSS	$3b7ca,enh_Swap,2	; and the swap that does not wait
+	PL_PS	$adfc,enh_IconHeading	; camera icons: the step per field
+	PL_PS	$ae36,enh_IconPitch
+	PL_PS	$ae5c,enh_IconPitch
+	PL_PS	$b320,enh_IconDistance
+	PL_PS	$b344,enh_IconDistance
+	PL_PSS	$ad52,enh_Ramp,10	; and their speed-up
+	PL_PS	$93d4,enh_TvPitch	; the TV camera's pitch
+	PL_PS	$9634,enh_TvPitch
+	PL_PS	$93a8,enh_TvCount	; its count of frames with the ball still
+	PL_W	$93ae,$602a		; bra.s $93da
+	PL_P	$c01e,enh_Move		; the camera moves, by time
+	PL_END
+
+; VERIFY builds (-DVERIFY, any CPU, the option on or off): the random number
+; generator ($3c8b6) leaves out the field count ($59fa), the beam position
+; (VHPOSR) and the copper interrupt count ($5a0c), and starts again from the
+; same state at every rack ($8d84; the title and the menus call it in real
+; time), so that a demo game plays the same shots in every run, on every
+; machine and with every build.
+
+	IFD	VERIFY
+_verify_pl_v2	PL_START
+	PL_NOP	$3c8e6,4		; add.w $59fa,d0
+	PL_NOP	$3c908,6		; add.w $dff006,d0
+	PL_NOP	$3c90e,4		; add.w $5a0c,d0
+	PL_PS	$8d84,verify_Rack	; lea $8cf6,a1
+	PL_END
+
+verify_Rack	clr.w	$5a52.w			; the call count
+		move.l	#$09d8eb48,$3c8b0	; the three seeds, as loaded
+		move.w	#$6c88,$3c8b4
+		lea	$8cf6,a1
+		rts
+	ENDC
+
+;---------------------------------------------------------------------------
+; The swap, both kinds: the original's clr.w $5a44, clr.w $5a14, and ENH_N:
+; the fields since the previous swap, at most ENH_NMAX.
+
+enh_Swap	clr.w	G_FIELDS_SWAP.w
+		clr.w	G_5A14.w
+		movem.l	d0/a0,-(a7)
+		lea	enh_last(pc),a0
+		move.w	G_FIELD.w,d0
+		sub.w	(a0),d0
+		add.w	d0,(a0)			; enh_last = the field now
+		cmp.w	#ENH_NMAX,d0
+		bls.b	.n
+		moveq	#ENH_NMAX,d0
+.n		move.w	d0,enh_n-enh_last(a0)
+		movem.l	(a7)+,d0/a0
+		rts
+
+;---------------------------------------------------------------------------
+; IN:	d0.w = an original per-frame step, a1 = its remainder (word)
+; OUT:	d0.w = the step for ENH_N fields: step x ENH_N / CAMERA_FIELDS, the
+;	remainder carried to the next call
+
+enh_Scale	move.l	d1,-(a7)
+		muls.w	enh_n(pc),d0
+		move.w	(a1),d1
+		ext.l	d1
+		add.l	d1,d0
+		divs.w	#CAMERA_FIELDS,d0
+		swap	d0
+		move.w	d0,(a1)
+		swap	d0
+		move.l	(a7)+,d1
+		rts
+
+ENH_SCALED	MACRO			; \1: the game's routine, \2: the remainder
+		move.l	a1,-(a7)
+		lea	\2(pc),a1
+		bsr.b	enh_Scale
+		move.l	(a7)+,a1
+		jmp	\1
+		ENDM
+
+enh_IconHeading	ENH_SCALED	G_ADD_HEADING,enh_r_head
+enh_IconPitch	ENH_SCALED	G_ADD_PITCH,enh_r_pitch
+enh_IconDistance ENH_SCALED	G_ADD_DISTANCE,enh_r_dist
+enh_TvPitch	ENH_SCALED	G_ADD_PITCH,enh_r_tvpitch
+
+;---------------------------------------------------------------------------
+; The icons' speed-up: +2 every CAMERA_FIELDS fields up to 30 (the original:
+; +2 a frame).
+
+enh_Ramp	movem.l	d0/a0,-(a7)
+		lea	enh_r_ramp(pc),a0
+		bsr.b	enh_Ticks
+		add.w	d0,d0
+		add.w	G_RAMP.w,d0
+		cmp.w	#30,d0
+		ble.b	.set
+		moveq	#30,d0
+.set		move.w	d0,G_RAMP.w
+		movem.l	(a7)+,d0/a0
+		rts
+
+; The TV camera's frames with the ball still: +1 every CAMERA_FIELDS fields.
+
+enh_TvCount	movem.l	d0/a0,-(a7)
+		lea	enh_r_tvcount(pc),a0
+		bsr.b	enh_Ticks
+		add.w	d0,G_TVCOUNT.w
+		movem.l	(a7)+,d0/a0
+		rts
+
+; IN:	a0 = a remainder (word)
+; OUT:	d0.w = the original steps due in ENH_N fields, the rest carried
+
+enh_Ticks	moveq	#0,d0
+		move.w	enh_n(pc),d0
+		add.w	(a0),d0
+		divu.w	#CAMERA_FIELDS,d0
+		swap	d0
+		move.w	d0,(a0)
+		clr.w	d0
+		swap	d0
+		rts
+
+;---------------------------------------------------------------------------
+; The camera move, replacing its loop ($c01e-$c07e): $bfbc has set the steps
+; (heading $5b2e, pitch $5b30 and distance $5b32 per step, x and z $5b34 and
+; $5b38 in 16.16), the camera's x and z ($5b3c, $5b40 in 16.16) and the steps
+; left ($5b46: 15 or 7). The original draws a frame per step and the target
+; after the last; here the frame shows the camera k/CAMERA_FIELDS steps on,
+; k the fields from the move's start to the next field (the soonest the
+; frame can be shown), and the target once that reaches the last step.
+
+enh_Move	movem.l	d0-d7/a0,-(a7)
+		lea	enh_mv(pc),a0
+		move.w	G_FIELD.w,(a0)+		; start
+		move.w	G_MOVE_LEFT.w,d0
+		addq.w	#1,d0
+		mulu.w	#CAMERA_FIELDS,d0
+		move.w	d0,(a0)+		; the fields to the target
+		move.w	G_HEADING.w,(a0)+
+		move.w	G_PITCH.w,(a0)+
+		move.w	G_DISTANCE.w,(a0)+
+		move.l	$5b3c.w,(a0)+		; x, z
+		move.l	$5b40.w,(a0)+
+.frame		lea	enh_mv(pc),a0
+		move.w	G_FIELD.w,d7
+		sub.w	(a0),d7
+		addq.w	#1,d7			; the next field
+		cmp.w	2(a0),d7
+		bhs.w	.last
+		ext.l	d7			; k
+		move.l	$5b34.w,d0		; x: x0 + step x k / fields
+		muls.l	d7,d0
+		divs.l	#CAMERA_FIELDS,d0
+		add.l	10(a0),d0
+		move.l	d0,$5b3c.w
+		swap	d0
+		move.w	d0,$4f2e.w
+		move.l	$5b38.w,d0		; z
+		muls.l	d7,d0
+		divs.l	#CAMERA_FIELDS,d0
+		add.l	14(a0),d0
+		move.l	d0,$5b40.w
+		swap	d0
+		move.w	d0,$4f32.w
+		move.w	$5b32.w,d0		; distance: d0 - step x k / fields
+		muls.w	d7,d0
+		divs.w	#CAMERA_FIELDS,d0
+		neg.w	d0
+		add.w	8(a0),d0
+		move.w	d0,G_DISTANCE.w
+		move.w	$5b2e.w,d0		; heading: h0 + step x k / fields
+		muls.w	d7,d0
+		divs.w	#CAMERA_FIELDS,d0
+		add.w	4(a0),d0
+		jsr	G_NORM_ANGLE
+		move.w	d0,G_HEADING.w
+		move.w	$5b30.w,d0		; pitch: p0 - step x k / fields,
+		muls.w	d7,d0			; through the game's clamp
+		divs.w	#CAMERA_FIELDS,d0
+		neg.w	d0
+		add.w	6(a0),d0
+		sub.w	G_PITCH.w,d0
+		jsr	G_ADD_PITCH
+		movem.l	(a7),d0-d7/a0
+		cmp.w	#4,G_DRAWMODE.w
+		bne.b	.f
+		jsr	G_FRAME4
+		bra.w	.frame
+.f		jsr	G_FRAME
+		bra.w	.frame
+.last		clr.w	G_MOVE_LEFT.w		; the original's last frame, on
+		movem.l	(a7)+,d0-d7/a0		; the target: it counts $5b46
+		jmp	G_MOVE_LAST		; to -1 and ends the move
+
+;---------------------------------------------------------------------------
+
+enh_last	dc.w	0		; the field of the last swap
+enh_n		dc.w	1		; the fields the last frame took
+enh_r_head	dc.w	0		; remainders
+enh_r_pitch	dc.w	0
+enh_r_dist	dc.w	0
+enh_r_tvpitch	dc.w	0
+enh_r_ramp	dc.w	0
+enh_r_tvcount	dc.w	0
+enh_mv		ds.w	5		; the move: start, fields, heading, pitch, distance
+		ds.l	2		; x, z
+
+	MACHINE	MC68000
