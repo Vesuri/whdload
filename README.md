@@ -22,7 +22,7 @@ ReadMe and only the files that changed replaced. Install it as you would the ori
 | Empire Strikes Back Enhanced | Codetapper | [2.0b (07.12.2026)](https://github.com/Vesuri/whdload/releases/tag/EmpireStrikesBackEnhanced-2.0b-20261207) |
 | Encounter Enhanced | JOTD | [2.0b (12.11.2026)](https://github.com/Vesuri/whdload/releases/tag/EncounterEnhanced-2.0b-20261112) |
 | Epic Enhanced | JOTD | not yet released |
-| F-29 Retaliator Enhanced | DJ Mike | not yet released |
+| F-29 Retaliator Enhanced | DJ Mike | [3.0b (14.12.2026)](https://github.com/Vesuri/whdload/releases/tag/F29RetaliatorEnhanced-3.0b-20261214) |
 | F/A-18 Interceptor Enhanced | JOTD | [3.0b (12.12.2026)](https://github.com/Vesuri/whdload/releases/tag/F18InterceptorEnhanced-3.0b-20261212) |
 | Ferrari Formula One Enhanced | StingRay | [2.0b (11.11.2026)](https://github.com/Vesuri/whdload/releases/tag/FerrariFormulaOneEnhanced-2.0b-20261111) |
 | Formula One Grand Prix Enhanced | Codetapper | [2.0b (11.11.2026)](https://github.com/Vesuri/whdload/releases/tag/FormulaOneGrandPrixEnhanced-2.0b-20261111) |
