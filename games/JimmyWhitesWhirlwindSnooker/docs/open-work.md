@@ -126,7 +126,10 @@ draw every frame in about 0.9 field or less. The prizes are from the 040 profile
    replacing step 5.1's per-frame rewrite of the game's) and the span fillers' mask tables
    are in the expansion memory: about 2,000 Chip accesses a frame less (14 frames
    identical). The a1200-040 route went from 37.8 to 38.8 fps and the demo from 44.1 to
-   44.5; the a1200-030 from 25.2 to 30.5 and from 40.2 to 41.0. Where a frame's time goes
+   44.5; the a1200-030 from 25.2 to 30.5 and from 40.2 to 41.0. The ball drawing's
+   variables (`$1507e`-`$150a3`, absolute longs) followed: about 900 accesses less, the route
+   from 38.8 to 39.2 fps on the 040, the demo the same (43.4, VERIFY builds, the same shots).
+   Where a frame's time goes
    now (aprof of the route on the 040, the build before this one): the copy to Chip takes
    about 0.2 field (14,300 colour clocks, about 2 a longword: the bus's rate); turning the
    camera runs at 49.5 fps, and zooming out shows every frame for 2 fields but finishes its
@@ -136,8 +139,6 @@ draw every frame in about 0.9 field or less. The prizes are from the 040 profile
      and the polygon and ball structures `$4a00`-`$4f00` (about 530), register-addressed:
      extend `census.py` to record which instruction set each address register, to find
      their base-address loads, and patch those to copies in the expansion memory;
-   - the ball variables at `$15080`-`$150a2` (about 700; absolute longs, so their operands
-     can point to Fast RAM, with `framecheck` comparing the moved bytes);
    - a copy of only the longwords that changed since the frame the Chip buffer holds (it
      changed 0-66% of them in the 14 frames, 66% while the camera turned). This needs a Fast
      shadow of each screen, and is safe only if nothing else writes the view between

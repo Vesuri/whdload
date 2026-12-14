@@ -184,6 +184,7 @@ the 3D view into a buffer in the expansion memory and copies it to the Chip back
 | `PL_PS $f60a`, `$185c2` | after `$15956` builds the balls' tables for the view: rebuild the slave's copy from `$56b10` |
 | `PL_PS $173a8`, `PL_P $27772` | after `$159be` builds the span fillers' mask tables (`$160e2`-`$169e1`, read only after): copy them to the expansion memory |
 | operands of 12 `lea`s (`enh_fillrefs`: `$14224` to `$3db40`) | the fillers' tables' copies, for every caller (the same bytes); set when the patches go in |
+| operands of 55 instructions (`enh_bvarrefs`: the ball drawing `$150a4`-`$153bc` and its 13 fillers' reads of `$15080`) | the ball drawing's variables `$1507e`-`$150a3` (only these instructions use them): a copy in the expansion memory, for every caller; set when the patches go in |
 
 The copy goes before `$9c4e` because the panel writes its icons into both screens at fixed
 addresses (`$3be5c`, `$3bf1c`, `$14aca` through the line tables `$15aa2` and `$15dc2`); in
@@ -204,8 +205,8 @@ random number generator (`PL_NOP $3c8e6 $3c908 $3c90e`) and resets its state at 
 The game itself is all in Chip RAM: the image (code, tables), the work area below `$5ed0`,
 the stack at `$3f0`, the shot records at `$60760` and the screens. The slave and WHDLoad run
 from Fast RAM, and with Enhanced framerate the slave's 40 KB of optional expansion memory
-holds the Fast buffer the frame is drawn in, the balls' line table for it and the fillers'
-mask tables. With `CACHE` the 040's instruction cache serves
+holds the Fast buffer the frame is drawn in, the balls' line table for it, the fillers'
+mask tables and the ball drawing's variables. With `CACHE` the 040's instruction cache serves
 the code, but every other data access goes over the Chip bus.
 
 A census of one moving-camera frame of the original (`tools/census.py`, 49,834 instructions, 30,562 accesses,

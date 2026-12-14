@@ -64,6 +64,8 @@ G_BALLBUILD	= $15956	; builds both tables for the view
 G_FILL		= $160e2	; the fillers' mask tables, built by G_FILLBUILD
 G_FILLEND	= $169e2
 G_FILLBUILD	= $159be
+G_BVAR		= $1507c	; the ball drawing's variables ($1507e-$150a3)
+G_BVAREND	= $150a4
 G_PANEL		= $9c4e		; the icon panel, drawn into both screens
 G_BACKDROP	= $3b802	; the backdrop fill (a6: the top line it filled)
 
@@ -74,7 +76,8 @@ ENH_FLINES	= ENH_FBUF+200*ENH_LINE	; its line table
 ENH_FBTAB	= ENH_FLINES+200*4	; the balls' line table for it (868
 					; entries as the game's, line 0 at +$270)
 ENH_FFILL	= ENH_FBTAB+868*4	; the span fillers' tables ($160e2-$169e1)
-ENH_FEND	= ENH_FFILL+G_FILLEND-G_FILL
+ENH_FBVAR	= ENH_FFILL+G_FILLEND-G_FILL	; the ball drawing's variables
+ENH_FEND	= ENH_FBVAR+G_BVAREND-G_BVAR
 	IFGT	ENH_FEND-$a000
 	FAIL	"EXPMEM_SIZE too small"
 	ENDC
@@ -113,7 +116,8 @@ _enh_fast_pl_v2	PL_START		; with Fast memory: the frame drawn there
 	PL_PS	$185c2,enh_BallBuild
 	PL_PS	$173a8,enh_FillBuild	; jsr $159be
 	PL_P	$27772,enh_FillBuild	; jmp $159be
-	PL_END			; and enh_FastInit sets enh_fillrefs' operands
+	PL_END			; and enh_FastInit sets enh_fillrefs' and
+				; enh_bvarrefs' operands
 
 ; VERIFY builds (-DVERIFY, any CPU, the option on or off): the random number
 ; generator ($3c8b6) leaves out the field count ($59fa), the beam position
@@ -314,19 +318,49 @@ enh_FastInit	movem.l	d0-d1/a0-a1,-(a7)
 		lea	enh_fillrefs(pc),a0	; the fillers' lea operands to the
 		move.l	enh_fast(pc),d1		; copies
 		add.l	#ENH_FFILL-ENH_FBUF-G_FILL,d1
-.r		move.l	(a0)+,d0
+		bsr.b	enh_Relocate
+		lea	G_BVAR,a0		; the ball variables: copied, and
+		move.l	enh_fast(pc),a1		; every reference to the copy
+		add.l	#ENH_FBVAR-ENH_FBUF,a1
+		move.l	a1,d1
+		sub.l	a0,d1
+		moveq	#(G_BVAREND-G_BVAR)/4-1,d0
+.v		move.l	(a0)+,(a1)+
+		dbf	d0,.v
+		lea	enh_bvarrefs(pc),a0
+		bsr.b	enh_Relocate
+		movem.l	(a7)+,d0-d1/a0-a1
+		rts
+
+; IN:	a0 = a list of addresses of absolute long operands (0 ends it),
+;	d1 = what to add to each
+
+enh_Relocate	move.l	(a0)+,d0
 		beq.b	.done
 		move.l	d0,a1
 		add.l	d1,(a1)
-		bra.b	.r
-.done		movem.l	(a7)+,d0-d1/a0-a1
-		rts
+		bra.b	enh_Relocate
+.done		rts
 
 ; The operands of the lea's of G_FILL's tables (not the builder's): the
 ; copies are the same tables, so every caller reads them.
 
 enh_fillrefs	dc.l	$14226,$1425e,$1455c,$14562,$14b52,$150dc,$15904
 		dc.l	$1590a,$1870e,$3db36,$3db3c,$3db42,0
+
+; The operands of every instruction that reads or writes G_BVAR's variables:
+; the ball drawing ($150a4-$153bc) and its 13 fillers' per-line reads of
+; $15080.
+
+enh_bvarrefs
+		dc.l	$150c8,$150d6,$15102,$1510e,$15116,$1511c,$15144,$1514c
+		dc.l	$15162,$1516e,$15174,$15188,$151a8,$151b8,$151c0,$151c8
+		dc.l	$151da,$151ea,$151f2,$15224,$15232,$1523a,$15240,$152de
+		dc.l	$152e4,$152ea,$152f4,$152fa,$1530a,$15310,$15316,$1531c
+		dc.l	$15326,$15332,$15338,$1533e,$1534c,$15362,$1536a,$153a0
+		dc.l	$153a8,$153ba,$3cc1e,$3cd72,$3cec6,$3d01a,$3d16e,$3d2c2
+		dc.l	$3d416,$3d56a,$3d6be,$3d808,$3d922,$3d9da,$3da76
+		dc.l	0
 
 ; The balls' tables: after the game builds them, the Fast table from
 ; G_BALLTAB0, its back buffer's lines moved to the Fast buffer (the same
