@@ -11,9 +11,6 @@ the option on.
 
 ## Candidates
 
-Enemy aircraft in enhanced mode are unchecked: scripted flights did not find the war zone.
-Fly into a fight on `a1200-040` with `CUSTOM1=1` and look for objects jumping or sliding.
-
 1. **Frame cost.** Interpolated frames cost what a frame costs now, so the 68040 would stay at
    25–37 fps until drawing gets cheaper. In order of the measured prize: blitter waits
    (14–16 ms a frame: the clears wait for the previous frame's blits, and every blit is

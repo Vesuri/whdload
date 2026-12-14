@@ -246,8 +246,10 @@ after 22 passes (137 fields); diving in went to "You crashed" and Q on the runwa
 landed ok"; switching to the left view drew the new view in the next frame; a Sidewinder
 fired at 20000 ft closed on the centre frame by frame; the sweep turned 63.9 units a step;
 a scripted take-off and touchdown (lift-off below 320 kt with the gear down, idle, hold
-1-2 ft, brake, Q) ended in "You landed ok". No combat was reached by script: enemy aircraft
-go through the same object path as the missile and the shells.
+1-2 ft, brake, Q) ended in "You landed ok". In a flown recording of Zulu Alert (enrolment:
+Return, 1 for the American desert, 6 for Zulu Alert: in the air, diving, an enemy below to
+the right; seen at heading 20, 4300 ft) the enemy aircraft moved and turned a little every
+frame while the HUD speed changed every two or three, so it blends between steps.
 
 ## Performance
 
