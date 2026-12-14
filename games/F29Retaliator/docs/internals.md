@@ -159,9 +159,15 @@ PAL releases' (`$c392`; early `$c834`), so its step is 1/8 s too.
 from a dump taken at `$6c0`, each write put down to the main-loop call that made it) on the
 runway and in low flight. Pure drawing, left out of the step: the clear `$87ca` (call site
 `$7ec`), horizon `$1cef2` (`$7f2`), own aircraft `$af1a` (`$818`), world `$2d8e` (`$824`),
-cockpit and HUD `$e836` (`$a04`), messages `$26dc6` (`$a10`), the swap `$b0e`, the VBL wait
-`$fcc6` and the instruments `$cb4c`. The simulation reads nothing they write but `$fdae`
-(the blit mode, set before use). Kept in the step although they sit among the drawing calls:
+cockpit and HUD `$e836` (`$a04`), the swap `$b0e`, the VBL wait `$fcc6` and the instruments
+`$cb4c`. The simulation reads nothing they write but `$fdae` (the blit mode, set before use;
+a static crawl of each and its callees, `tmp/`-only, agrees). The messages `$26dc6` (`$a10`)
+look like drawing on the runway but decide a touchdown: on the ground (the high word of the
+height `$9fce` at ground level) they set end state 2 unless the gear `$a0c2` is down and
+whole (1 to 3; above 320 kt down, `$183c8` sets `$ff` in its high byte), the speed is below
+320 kt and pitch and roll are near level, and stopped on one of the theatre's runways they
+show "PRESS Q KEY TO QUIT MISSION" and take Q (end state 20, "You landed ok"). They stay in
+the step; frames draw them again with the end state kept. Kept in the step although they sit among the drawing calls:
 the object sort `$1d8f2` (`$804`; it sorts against the camera into the object records, and
 `$1f764` at `$8ac` and the collision test `$1d8cc` at `$8dc` read the result), the object
 scripts `$1d978` (`$80a`), `$1d1de` (`$81e`, per-pass counters), the collision passes
@@ -230,13 +236,18 @@ ejecting and landing are states of the main loop counted in passes, now steps: e
 shows the outside view (4) while `$a0bc` counts down from 14, the same passes as the
 original. Pause holds the simulation in the main loop; the blend starts again after it.
 
+Before the messages went back into the step, frames tested "on the ground" against the
+blended height, which a descent never reaches exactly between steps, so a bad touchdown
+could go unnoticed.
+
 MEASURED (68040, `CACHE`, enhanced): pause held the position over 200 fields and the
 aircraft went on at its real-time rate after it; ejecting at 300 ft ended in the debrief
 after 22 passes (137 fields); diving in went to "You crashed" and Q on the runway to "You
 landed ok"; switching to the left view drew the new view in the next frame; a Sidewinder
-fired at 20000 ft closed on the centre frame by frame; the sweep turned 63.9 units a step.
-A touchdown was not scripted (it crashed past the runway's end), and no combat was reached:
-enemy aircraft go through the same object path as the missile and the shells.
+fired at 20000 ft closed on the centre frame by frame; the sweep turned 63.9 units a step;
+a scripted take-off and touchdown (lift-off below 320 kt with the gear down, idle, hold
+1-2 ft, brake, Q) ended in "You landed ok". No combat was reached by script: enemy aircraft
+go through the same object path as the missile and the shells.
 
 ## Performance
 

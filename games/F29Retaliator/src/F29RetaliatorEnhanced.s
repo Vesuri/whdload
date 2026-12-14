@@ -6,7 +6,9 @@
 ;
 ; The flight main loop (game $6c0-$aa0, one pass a frame) keeps its simulation
 ; calls and loses its pure drawing: the clear, horizon, own aircraft, world,
-; cockpit and HUD, messages, the swap, the VBL wait and the instruments. At the
+; cockpit and HUD, the swap, the VBL wait and the instruments. The messages
+; ($26dc6) stay, as they decide how a touchdown ends, and frames draw them again
+; with the end state kept. At the
 ; clear's call ($7ec) _EnSnap snapshots the camera (the 18 bytes $9fb6 that $aafe
 ; writes: x, y, z longs and three angle words), where the original would draw
 ; it. At the swap ($a44) _EnFrames runs the warnings call it replaced, then draws
@@ -80,6 +82,7 @@ EA_LOOK		rs.l	1			; word, the cockpit's look: front, rear, left, right
 EA_TRACK	rs.l	1			; long, the object view 8 follows
 EA_SWEEP	rs.l	1			; word, the radar sweep's angle
 EA_BEEP		rs.l	1			; word, frames between warning beeps (none early)
+EA_STATE	rs.l	1			; word, the flight's end state (the main loop leaves on it)
 EA_SIZE		rs.b	0
 
 ; Later PAL release, game at GAMEADDR_PAL. The table _EnSetup copies the others over.
@@ -87,18 +90,18 @@ G		equ	GAMEADDR_PAL
 _EnA		dc.l	G+$fb90,G+$9fb6,G+$9fca,G+$143a,G+$f30,G+$87ca,G+$1cef2
 		dc.l	G+$2cfc,G+$2cf8,G+$1d8f2,G+$af1a,G+$2d8e,G+$e836,G+$26dc6
 		dc.l	G+$b0e,0,G+$183c8,G+$cb4c,G+$fdae,G+$a0b2,G+$fc8,G+$2d00
-		dc.l	G+$1178,G+$1d0b8,92,104,G+$a0b8,G+$186a6,G+$da18,G+$d1fc
+		dc.l	G+$1178,G+$1d0b8,92,104,G+$a0b8,G+$186a6,G+$da18,G+$d1fc,G+$a1e4
 ; Early PAL release ("Demo 2"), game at GAMEADDR_PAL
 _EnA_Demo	dc.l	G+$fbb0,G+$a36e,G+$a382,G+$13a4,G+$e9a,G+$8b88,G+$1c5da
 		dc.l	G+$2c6a,G+$2c66,G+$1cff6,G+$b1de,G+$2cfc,G+$e800,G+$26194
 		dc.l	G+$a3c,G+$f470,0,G+$cd60,G+$fdd4,G+$a464,G+$f32,G+$2c6e
-		dc.l	G+$10e2,G+$1c7a0,92,104,G+$a46c,G+$18012,G+$da28,0
+		dc.l	G+$10e2,G+$1c7a0,92,104,G+$a46c,G+$18012,G+$da28,0,G+$a50c
 ; US release, game at GAMEADDR_US: smaller object records
 U		equ	GAMEADDR_US
 _EnA_US		dc.l	U+$fd20,U+$9d3c,U+$9d50,U+$1458,U+$f46,U+$8848,U+$1d20c
 		dc.l	U+$2d58,U+$2d54,U+$1dc5e,U+$ac9c,U+$2dea,U+$e5ea,U+$271bc
 		dc.l	U+$b50,0,U+$18672,U+$c8be,U+$ff3e,U+$9e38,U+$fde,U+$2d5c
-		dc.l	U+$118e,U+$1d3d4,78,90,U+$9e3e,U+$18950,U+$d77a,U+$cf74
+		dc.l	U+$118e,U+$1d3d4,78,90,U+$9e3e,U+$18950,U+$d77a,U+$cf74,U+$9f6c
 	IFNE	_EnA_Demo-_EnA-EA_SIZE
 		FAIL	the address table's length
 	ENDC
@@ -111,7 +114,6 @@ _PL_Game_PAL_Enh
 		PL_S	$818,6				; own aircraft
 		PL_S	$824,6				; world
 		PL_S	$a04,6				; cockpit and HUD
-		PL_S	$a10,6				; messages
 		PL_PS	$a44,_EnFrames			; swap, warnings, VBL wait, instruments
 		PL_SA	$a4a,$a62
 		PL_PS	$fc8,_EnObj			; objects: recorded in the step, blended in frames
@@ -126,7 +128,6 @@ _PL_Game_Demo_Enh
 		PL_S	$7b8,6				; $818
 		PL_S	$7c4,6				; $824
 		PL_S	$94a,6				; $a04
-		PL_S	$956,6				; $a10
 		PL_PS	$98a,_EnFrames			; swap, copper list, VBL wait, instruments
 		PL_SA	$990,$9a8
 		PL_PS	$f32,_EnObj			; $fc8
@@ -140,7 +141,6 @@ _PL_Game_US_Enh
 		PL_S	$850,6				; $818
 		PL_S	$85c,6				; $824
 		PL_S	$a3c,6				; $a04
-		PL_S	$a48,6				; $a10
 		PL_PS	$a76,_EnFrames			; $a44
 		PL_SA	$a7c,$a94
 		PL_PS	$fde,_EnObj			; $fc8
@@ -417,7 +417,11 @@ _EnDraw		movem.l	d0-d7/a0-a6,-(sp)
 		bra	.debris
 .nodebris	jsr	([_EnA+EA_WORLD,pc])
 		jsr	([_EnA+EA_HUD,pc])
+		move.l	_EnA+EA_STATE(pc),a0		; messages: drawn here, decided in the step
+		move.w	(a0),-(sp)			; (landed, crashed on the ground, Q)
 		jsr	([_EnA+EA_MSG,pc])
+		move.l	_EnA+EA_STATE(pc),a0
+		move.w	(sp)+,(a0)
 		lea	_EnMode(pc),a0
 		clr.b	(a0)
 		bsr	_EnRestore
