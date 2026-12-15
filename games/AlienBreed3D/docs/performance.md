@@ -443,6 +443,31 @@ clocks a pixel: 25.6 to 26.1 in every build before `_t_bm0`-`_t_bm2`.
   all DMA off on a Blizzard 1230-IV at 50 MHz, which is 20.6 ms at 288x240. FS-UAE measures
   20.0 ms with the display on. Only fewer bytes to Chip would make it faster.
 
+## The robot's explosions
+
+Level 8 (Test Arena Gamma), its robot firing grenades at player 1 from close by, the
+explosions filling the view; measured 15.12.2026 on the 68030 aprof machine with the release
+build and a test-only slave that starts the level beside the robot (`tmp/robo`, not
+committed), 300 fields facing it without firing back.
+
+| | small view | full screen |
+|---|---|---|
+| Before the run loop: fps / work a frame | 6.03 / 166 ms | 3.07 / 326 ms |
+| Bitmap columns: pixels visited a frame, ms | 110553, 48.7 | 444074, 193.3 |
+| With the run loop (`_t_bmr0`-`_t_bmr2`): fps / work a frame | 7.60 / 132 ms | 3.90 / 257 ms |
+
+- **Where the explosions' pixels are** (MEASURED, a counting build over 300 fields): 96%
+  of the small view's and 97% of full screen's in columns of less than 1/4 texel a pixel
+  (64% and 75% less than 1/8); 0.5% and none at a texel a pixel or more.
+- **The run loop** (MEASURED, aprof, instruction clocks): 22 to 16.7 clocks a pixel visited
+  in the small view and 13.1 in full screen (longer runs, more of them transparent). An
+  opaque pixel is about 13 (the byte store 7, the untaken branch 4, the add 2), a
+  transparent one about 7, a texel's stub about 30, once every 7 pixels here. The fight's
+  pixel counts differ between captures (73000 a frame in the small view with the run loop
+  against 110000 before), so compare the clocks a pixel, not the frame rates.
+- **The rest:** the robot itself (a polygon object, the game's `drawpol`, `nocr`,
+  `drawpol2`, `dopoly`, `putinlines`) 20-25 ms a frame in the small view, 35 in full screen.
+
 ## Not measured
 
 - A barrel shot point-blank. The dark room's barrels stand at the far ends of its side

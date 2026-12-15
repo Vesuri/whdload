@@ -417,7 +417,11 @@ K	SET	K-1
 ; tree pairs it), the loop's addx last and d4 restored by move: the flags as the game's.
 ; Bits 8-15 of d0 end 0, which the game's pen index needs.
 BMCOL	MACRO
-	move.l	d5,d6
+	tst.w	d2			;less than a texel a pixel, two rows or more:
+	bne.s	.n\@			;the run loop (BMRUN)
+	tst.w	d4
+	bgt.w	_t_bmr\1
+.n\@	move.l	d5,d6
 	move.l	d5,d1
 	move.w	d4,-(sp)
 	move.w	d4,d0
@@ -461,6 +465,124 @@ K	SET	K+1
 _t_bm0	BMCOL	0,_t_wjs,20
 _t_bm1	BMCOL	1,_t_wjb,22
 _t_bm2	BMCOL	2,_t_wjb,22
+
+; BMCOL's columns of less than a texel a pixel (d2's integer word 0), two rows or more:
+; the texel's pen stays in d7 until the row's fraction (d6) carries, so a pixel is a store,
+; an add and an untaken branch; a texel's rows are fetched, unpacked and looked up once.
+; Two copies of the pass, opaque (O: the store) and transparent (T: texel 0, no store),
+; each eight pixels at displacements k * DS_STRIDE, entered as BMCOL's; a carry leaves for
+; slot k's stub, which reads the next row and returns to slot k + 1 of the copy its texel
+; needs. The last row by the game's own steps, so that the rows read, d0, d1, d6, the
+; lines, a6 and the flags are the game's (tools/bmcheck.py); d7 and a1 saved.
+BMTEX	MACRO				;d0 = the texel at row d1, eq if 0 (\1 the packing)
+	IFEQ	\1
+	move.b	1(a0,d1.w*2),d0
+	andi.b	#31,d0
+	ENDC
+	IFEQ	\1-1
+	move.w	0(a0,d1.w*2),d0
+	lsr.w	#5,d0
+	andi.w	#31,d0
+	ENDC
+	IFEQ	\1-2
+	move.b	0(a0,d1.w*2),d0
+	lsr.b	#2,d0
+	andi.b	#31,d0
+	ENDC
+	ENDM
+
+BMRUN	MACRO				;\1 the packing, \2 a stub's bytes
+_t_bmr\1
+	move.w	d4,-(sp)
+	movem.l	d7/a1,-(sp)
+	move.l	d5,d6
+	move.l	d5,d1
+	move.w	d4,d0			;d4 - 1 pixels in the passes, then the last
+	subq.w	#1,d0
+	move.w	d0,d4
+	lsr.w	#3,d4
+	andi.w	#7,d0
+	suba.w	_t_wback(pc,d0.w*2),a6
+	add.w	d0,d0
+	move.w	d0,d7
+	BMTEX	\1
+	beq.s	.t
+	lea	_t_bmoj\1(pc),a1
+	move.w	(a1,d7.w),d7
+	lea	_t_bmo\1(pc),a1
+	adda.w	d7,a1
+	move.b	(a4,d0.w),d7
+	jmp	(a1)
+.t	lea	_t_bmtj\1(pc),a1
+	move.w	(a1,d7.w),d7
+	lea	_t_bmt\1(pc),a1
+	adda.w	d7,a1
+	jmp	(a1)
+_t_bmo\1
+K	SET	0
+	REPT	8
+	move.b	d7,K*DS_STRIDE(a6)
+	add.l	d2,d6
+	bcs.w	_t_bmos\1+K*\2
+K	SET	K+1
+	ENDR
+	lea	8*DS_STRIDE(a6),a6
+	dbf	d4,_t_bmo\1
+	move.b	d7,(a6)			;the last row
+	bra.s	_t_bmf\1
+_t_bmt\1
+K	SET	0
+	REPT	8
+	add.l	d2,d6
+	bcs.w	_t_bmos\1+K*\2
+K	SET	K+1
+	ENDR
+	lea	8*DS_STRIDE(a6),a6
+	dbf	d4,_t_bmt\1
+_t_bmf\1
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6			;the game's last step
+	addx.w	d2,d1
+	movem.l	(sp)+,d7/a1
+	move.w	(sp)+,d4
+	rts
+_t_bmos\1				;the stubs (both copies'): the next row's texel, to slot k + 1
+K	SET	0
+	REPT	8
+	addq.w	#1,d1
+	BMTEX	\1
+	beq.w	_t_bmt\1+(K+1)*6
+	move.b	(a4,d0.w),d7
+	bra.w	_t_bmo\1+(K+1)*10
+K	SET	K+1
+	ENDR
+.e
+	IFNE	_t_bmt\1-_t_bmo\1-8*10-12
+	FAIL	BMRUN: not 10 bytes an opaque slot
+	ENDC
+	IFNE	_t_bmf\1-_t_bmt\1-8*6-8
+	FAIL	BMRUN: not 6 bytes a transparent slot
+	ENDC
+	IFNE	.e-_t_bmos\1-8*\2
+	FAIL	BMRUN: not \2 bytes a stub
+	ENDC
+_t_bmoj\1				;by (pixels - 1) % 8: the entry slot's offset
+K	SET	7
+	REPT	8
+	dc.w	K*10
+K	SET	K-1
+	ENDR
+_t_bmtj\1
+K	SET	7
+	REPT	8
+	dc.w	K*6
+K	SET	K-1
+	ENDR
+	ENDM
+
+	BMRUN	0,22
+	BMRUN	1,24
+	BMRUN	2,24
 
 _t_wdraw
 	blt.w	.p0

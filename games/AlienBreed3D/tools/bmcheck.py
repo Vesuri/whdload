@@ -6,7 +6,8 @@
 Runs the game's BitMapObj column loops ($21a08, $21a30, $21a5a to their dbf d3; from
 tmp/exe/abd.flat with the release build's pen-byte and stride patches) and the same with
 the slave's PL_PS to _t_bm0-2 and PL_S past the game's loop (assembled from src/hires.s), in Unicorn's 68030, on N random
-columns of each packing (default 20000): 1-301 rows, random texture, start, step and pens,
+columns of each packing (default 20000): 1-301 rows, random texture, start and pens, half
+the steps less than a texel a pixel (the run loops _t_bmr0-2) and half 1/8 to 4 texels,
 texel 0 transparent, d0 with bits 8-15 clear (the game's pen index needs it). Compares the
 lines (and the bytes around them), every register and the condition codes. Exit status 1
 on a difference.
@@ -66,7 +67,8 @@ def main():
         pack = t % 3
         start, stop = LOOPS[pack]
         rows = t // 3 % 12 if t < 36 else rnd.randrange(MAXROWS)   # d4 = rows - 1 + 1 ... 0-300
-        step = rnd.randrange(0x2000, 0x40000)
+        # half of them less than a texel a pixel (the run loops, _t_bmr0-2), down to 1/4096
+        step = rnd.randrange(0x10, 0x10000) if t % 2 else rnd.randrange(0x2000, 0x40000)
         d2 = ((step & 0xffff) << 16) | (step >> 16)                 # [frac:int]
         d5 = (rnd.getrandbits(16) << 16) | (rnd.randrange(0x4000) if t % 4 else rnd.randrange(0xfe00, 0x10000))
         pens = rnd.randbytes(64)

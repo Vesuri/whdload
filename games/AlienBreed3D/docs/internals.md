@@ -493,7 +493,13 @@ draws, with black's pen (pen 0 is the border, which the damage flash turns red).
   and a `PL_S` past the game's loop to its `dbf d3`): ours (`_t_bm0`-`_t_bm2`), 8 rows a
   pass at displacements k * `DS_STRIDE`, entered as the wall strips' from the same
   tables (`_t_wjb` for the 22-byte rows of packings 1 and 2), with no `adda` or `dbf` a
-  pixel. Texel 0 is not drawn, as in the game.
+  pixel. Texel 0 is not drawn, as in the game. A column of less than a texel a pixel
+  (`d2`'s integer word 0) and two rows or more takes the run loop (`_t_bmr0`-`_t_bmr2`):
+  the texel's pen stays in `d7` until the row's fraction carries, in an opaque copy of the
+  pass (a store, an add and an untaken branch a pixel) and a transparent one (no store);
+  a carry leaves for slot k's stub, which reads the next row and returns to slot k + 1
+  of the copy its texel needs. The last row by the game's own steps: the rows read, `d0`,
+  `d1`, `d6`, the lines, `a6` and the flags are the game's.
 - **Gouraud spans** (`gouraudfloor` $20fbc, `PL_P`): ours (`_t_gour`), the game's stepping
   in two unrolled tracks of four pixels, one for each step, where a pixel's carry
   branches to the other track's next pixel: one branch a pixel in place of the game's

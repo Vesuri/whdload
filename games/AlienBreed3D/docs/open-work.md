@@ -51,6 +51,11 @@ in [resolution-plan.md](resolution-plan.md); how the original draws is in
       no `adda` or `dbf` a pixel: 25.8 to 19.9 clocks a pixel visited (MEASURED), 1.5 to
       2 ms a frame here at 8500-16000 pixels a frame (the count follows the fight).
       `tools/bmcheck.py`: the same lines, registers and flags as the game's loops.
+      Magnified columns (less than a texel a pixel, the explosions close by) take a run
+      loop (`_t_bmr0`-`_t_bmr2`, 15.12.2026): 22 to 13-17 clocks a pixel visited
+      ([performance](performance.md#the-robots-explosions)). A store is now about 7
+      clocks of an opaque pixel's 13: next would be fewer stores, two columns at a time
+      where neighbouring columns read the same texture column.
    6. **The c2p at FMODE 3 below the 68040** (tried, not kept): Kalms' loop with a check
       in each pass that adds 4 to the destination at each row's end, so that one call
       writes 36 of each 40-byte row, on every CPU. The 68030 gained 2% (458 to 448
