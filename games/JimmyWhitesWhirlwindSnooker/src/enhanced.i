@@ -80,9 +80,8 @@ ENH_FBTAB	= ENH_FLINES+200*4	; the balls' line table for it (868
 ENH_FFILL	= ENH_FBTAB+868*4	; the span fillers' tables ($160e2-$169e1)
 ENH_FBVAR	= ENH_FFILL+G_FILLEND-G_FILL	; the ball drawing's variables
 ENH_FEND	= ENH_FBVAR+G_BVAREND-G_BVAR
-	IFGT	ENH_FEND-$a000
-	FAIL	"EXPMEM_SIZE too small"
-	ENDC
+ENH_FCODE	= (ENH_FEND+$400+15)&-16	; the 3D view's code (after ENH_TIMING's
+					; ring of 256 longs at ENH_FEND)
 
 	MACHINE	MC68020
 
@@ -345,7 +344,7 @@ enh_FastInit	movem.l	d0-d1/a0-a1,-(a7)
 		lea	enh_fillrefs(pc),a0	; the fillers' lea operands to the
 		move.l	enh_fast(pc),d1		; copies
 		add.l	#ENH_FFILL-ENH_FBUF-G_FILL,d1
-		bsr.b	enh_Relocate
+		bsr.w	enh_Relocate
 		lea	G_BVAR,a0		; the ball variables: copied, and
 		move.l	enh_fast(pc),a1		; every reference to the copy
 		add.l	#ENH_FBVAR-ENH_FBUF,a1
@@ -355,9 +354,122 @@ enh_FastInit	movem.l	d0-d1/a0-a1,-(a7)
 .v		move.l	(a0)+,(a1)+
 		dbf	d0,.v
 		lea	enh_bvarrefs(pc),a0
-		bsr.b	enh_Relocate
+		bsr.w	enh_Relocate
 		movem.l	(a7)+,d0-d1/a0-a1
 		rts
+
+; The 3D view's code in Fast RAM. After every patch list, enh_CodeFast copies
+; the frame routine's call tree (src/fastcode.i, from tools/fastcode.py) to
+; ENH_FCODE, points the copy's operands that name copied code (and the data
+; the copy must keep: two variables and two tables of code addresses) at the
+; copies, replaces the copy's calls through the ball structures' routine
+; pointers with calls to stubs that go to the copy, points the slave's own calls
+; of the panel and the backdrop fill at their copies, and makes the frame
+; routine's entry jump to its copy. The rest of the game's data stays where it
+; is. -DENH_NOFASTCODE leaves the code in Chip RAM (for tools/framecheck.py's
+; snapshots).
+
+enh_CodeFast
+	IFND	ENH_NOFASTCODE
+		movem.l	d0-d3/a0-a2,-(a7)
+		move.l	enh_fast(pc),d0
+		add.l	#ENH_FCODE-ENH_FBUF,d0
+		lea	enh_fcbase(pc),a0
+		move.l	d0,(a0)
+		lea	fc_blocks(pc),a2
+.block		movem.l	(a2)+,d0-d2		; start, end, offset
+		tst.l	d0
+		beq.b	.ops
+		move.l	d0,a0
+		move.l	enh_fcbase(pc),a1
+		add.l	d2,a1
+		sub.l	d0,d1
+		lsr.l	#1,d1
+		subq.l	#1,d1
+.copy		move.w	(a0)+,(a1)+
+		dbf	d1,.copy
+		bra.b	.block
+.ops		lea	fc_ops(pc),a2
+.op		move.l	(a2)+,d0
+		beq.b	.calls
+		bsr.b	enh_ToCopy
+		move.l	d0,a0
+		move.l	(a0),d0
+		bsr.b	enh_ToCopy
+		move.l	d0,(a0)
+		bra.b	.op
+.calls		lea	fc_calls(pc),a2
+.call		movem.l	(a2)+,d0-d1		; address, displacement
+		tst.l	d0
+		beq.b	.slave
+		bsr.b	enh_ToCopy
+		move.l	d0,a0
+		lea	enh_Call20(pc),a1
+		cmp.w	#$20,d1
+		beq.b	.stub
+		lea	enh_Call24(pc),a1
+.stub		move.w	#$4eb9,(a0)+		; jsr stub
+		move.l	a1,(a0)
+		bra.b	.call
+.slave		move.l	#G_PANEL,d0
+		bsr.b	enh_ToCopy
+		lea	enh_panel+2(pc),a0
+		move.l	d0,(a0)
+		move.l	#G_BACKDROP,d0
+		bsr.b	enh_ToCopy
+		lea	enh_backdrop+2(pc),a0
+		move.l	d0,(a0)
+		move.l	#FC_ENTRY,d0
+		bsr.b	enh_ToCopy
+		move.w	#$4ef9,FC_ENTRY		; jmp to the copy
+		move.l	d0,FC_ENTRY+2
+		movem.l	(a7)+,d0-d3/a0-a2
+	ENDC
+		rts
+
+; d0 = an address: in a block, its copy's; else unchanged.
+
+enh_ToCopy	movem.l	d1-d3/a1,-(a7)
+		lea	fc_blocks(pc),a1
+.find		movem.l	(a1)+,d1-d3
+		tst.l	d1
+		beq.b	.out
+		cmp.l	d1,d0
+		blo.b	.find
+		cmp.l	d2,d0
+		bhs.b	.find
+		sub.l	d1,d0
+		add.l	d3,d0
+		add.l	enh_fcbase(pc),d0
+.out		movem.l	(a7)+,d1-d3/a1
+		rts
+
+; The copy's movea.l $20/$24(a2),a2; jsr (a2): the ball routine's copy when it
+; has one. Registers as the original's (a2 = the routine called), flags kept.
+
+enh_Call20	movea.l	$20(a2),a2
+		bra.b	enh_CallA2
+enh_Call24	movea.l	$24(a2),a2
+enh_CallA2	move.w	ccr,-(a7)
+		move.l	d0,-(a7)
+		move.l	a2,d0
+		bsr.b	enh_ToCopy
+		move.l	d0,a2
+		move.l	(a7)+,d0
+		move.w	(a7)+,ccr
+		jmp	(a2)
+
+; The slave's calls of the game's panel and backdrop fill (enh_CodeFast points
+; them at the copies).
+
+enh_panel	jmp	G_PANEL
+enh_backdrop	jmp	G_BACKDROP
+enh_fcbase	dc.l	0
+
+	INCLUDE	fastcode.i
+	IFGT	ENH_FCODE+FC_SIZE+EXPMEM_SIZE
+	FAIL	"EXPMEM_SIZE too small"
+	ENDC
 
 ; IN:	a0 = a list of addresses of absolute long operands (0 ends it),
 ;	d1 = what to add to each
@@ -461,7 +573,7 @@ enh_FrameIn	clr.w	$62ea.w
 ; view from line 0 and the horizon in it: the original fills the line above
 ; the back buffer, in the gap before it).
 
-enh_Backdrop	jsr	G_BACKDROP
+enh_Backdrop	jsr	enh_backdrop(pc)
 		move.l	d0,-(a7)
 		move.l	a6,d0
 		sub.l	enh_fast(pc),d0
@@ -510,7 +622,7 @@ enh_FrameOut	movem.l	d0-d7/a0-a6,-(a7)
 		moveq	#0,d7
 		bsr.b	enh_CopyLines
 .done		movem.l	(a7)+,d0-d7/a0-a6
-		jmp	G_PANEL
+		jmp	enh_panel(pc)
 
 ; IN:	d5.w = the first line (-1 or more), d7.w = lines - 1, d6 = the Chip back
 ;	buffer

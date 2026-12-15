@@ -219,12 +219,16 @@ work area at `$400`-`$4f00` (16-bit pointers and absolute words), the camera glo
 `$4f00` and the image's own tables, read and written by the routines at `$13300`-`$15400`,
 `$3cc00`-`$3fe00` and `$8e00`.
 
-Proposed, in order:
+In order:
 
-1. **The 3D routines run from Fast RAM.** Copy the code of the frame routine's call tree into
-   the expansion memory, relocate its absolute references into the copied ranges, keep its
-   data where it is, and jump to the copies. Removes the code fetches: about half the Chip
-   accesses on a 68020/030, 15% on a 68040.
+1. **The 3D routines run from Fast RAM: done** (`enh_CodeFast`, `src/fastcode.i`,
+   [internals.md](internals.md#enhanced-framerate)). The route on the cycle-exact
+   `a1200-030`: zoom 25.0 -> 50.0 fps, turn 47.0 -> 50.0; the `a1200-040` zoom 46, turn 50.
+   Four frames byte-identical to the original's (`framecheck --fastcode`), the copy in
+   lockstep with the Chip RAM code over a whole frame, and a 4,000-field VERIFY demo game on
+   the `a1200-030` (the copy) and the A1200 (no Fast RAM, the code in Chip) with the same shots
+   and camera rests. The expansion memory is 84 KB; the ReadMe's requirement line needs that
+   at the next release.
 2. **The 3D work area in Fast RAM** (step 5.4, extended): the transform, polygon set-up and
    fill routines re-hosted in the slave with the transformed vertices, the polygon lists and
    the camera globals in Fast RAM, so the 3D view reads and writes only Fast RAM until the

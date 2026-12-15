@@ -2,7 +2,7 @@
 """Replay one frame of the 3D view twice in Unicorn, with the slave's Enhanced framerate
 drawing patches and with the original code, and compare Chip RAM afterwards.
 
-    python3 tools/framecheck.py SNAP [SNAP ...]
+    python3 tools/framecheck.py [--fastcode] SNAP [SNAP ...]
 
 SNAP is a prefix: SNAP-chip.bin (Chip RAM 0-$80000), SNAP-regs.txt (gdb's `info registers`)
 and SNAP-hi.bin with SNAP-hi.txt (memory from the hex address in the .txt: the
@@ -15,6 +15,14 @@ as idle and no interrupt is taken (as tools/census.py).
 The ball drawing's variables ($1507c-$150a3) live in the expansion memory with the patches,
 so the original run starts with that copy in Chip RAM and the patched run's copy stands in for
 its Chip bytes in the comparison.
+
+With --fastcode the patched run also puts the 3D view's code in Fast RAM as the slave's
+enh_CodeFast does (src/fastcode.i: the blocks copied to FC_BASE, their operands relocated, the
+frame routine's entry jumping to the copy; the calls through the ball structures' pointers
+translated to the copy by a hook where the stub would), and stops at the copy's swap. Take
+those snapshots with a slave assembled with -DENH_NOFASTCODE: once the game runs from the copy,
+Chip RAM's blocks go stale (the game rewrites operands in its code and keeps variables there),
+so they cannot seed the original run.
 
 Prints, per snapshot, the bytes of Chip RAM that differ (beyond the scratch words that hold
 a buffer address, SCRATCH), the Fast buffer's bytes read before the frame wrote them, and the
@@ -76,6 +84,23 @@ for _a, _v in (
 SCRATCH = set(range(0x14218, 0x1421c))
 FREE_STACK = 0x2f0
 STOP = 0x3b720
+FC_BASE = 0x50000000                  # where --fastcode puts the copy
+
+
+def fastcode():
+    """src/fastcode.i: the blocks (start, end, offset), the operands, the calls, and copy()."""
+    import re
+    text = (Path(__file__).resolve().parents[1] / 'src/fastcode.i').read_text()
+    def section(name):
+        body = text.split(name + '\n', 1)[1].split('\tdc.l\t0\n', 1)[0]
+        return [int(v, 16) for v in re.findall(r'\$([0-9a-f]+)', body)]
+    b = section('fc_blocks')
+    blocks = [tuple(b[k:k + 3]) for k in range(0, len(b), 3)]
+    c = section('fc_calls')
+    size = int(re.search(r'FC_SIZE\t+= \$([0-9a-f]+)', text).group(1), 16)
+    def copy(a):
+        return next((FC_BASE + o + a - x for x, y, o in blocks if x <= a < y), None)
+    return blocks, section('fc_ops'), list(zip(c[::2], c[1::2])), size, copy
 
 
 def load(snap):
@@ -90,7 +115,7 @@ def load(snap):
     return chip, hi_base, hi, regs
 
 
-def run(chip, hi_base, hi, regs, original):
+def run(chip, hi_base, hi, regs, original, fast_code=False):
     uc = cs.P()
     cs.ok(L.uc_open(7, 1 << 30, C.byref(uc)))
     cs.ok(L.uc_ctl(uc, 7 | 1 << 26 | 1 << 30, C.c_int(4)))          # 68040
@@ -105,6 +130,31 @@ def run(chip, hi_base, hi, regs, original):
         chip = bytes(chip)
     cs.ok(L.uc_mem_write(uc, 0, chip, len(chip)))
     cs.ok(L.uc_mem_write(uc, hi_base, hi, len(hi)))
+    stop, entry, keep = STOP, 0x3b64c, []
+    if fast_code:
+        blocks, ops, calls, size, copy = fastcode()
+        cs.ok(L.uc_mem_map(uc, FC_BASE, (size + 0xfff) & ~0xfff, 7))
+        for x, y, o in blocks:
+            cs.ok(L.uc_mem_write(uc, copy(x), chip[x:y], y - x))
+        for a in ops:
+            v = copy(struct.unpack('>I', chip[a:a + 4])[0])
+            cs.ok(L.uc_mem_write(uc, copy(a), struct.pack('>I', v), 4))
+        jmp = b'\x4e\xf9' + struct.pack('>I', copy(0x3b646))
+        cs.ok(L.uc_mem_write(uc, 0x3b646, jmp, 6))
+        stop, entry = copy(STOP), copy(0x3b64c)
+
+        def call(u, addr, size, user):        # at the copy's jsr (a2): to the copy
+            a2 = C.c_uint32()
+            L.uc_reg_read(u, cs.REG['a2'], C.byref(a2))
+            t = copy(a2.value)
+            if t is not None:
+                L.uc_reg_write(u, cs.REG['a2'], C.byref(C.c_uint32(t)))
+        hcall = cs.CODECB(call)
+        keep.append(hcall)
+        for a, d in calls:
+            hh = C.c_size_t()
+            cs.ok(L.uc_hook_add(uc, C.byref(hh), cs.HOOK_CODE, C.cast(hcall, cs.P), None,
+                                copy(a + 4), copy(a + 4)))
     for n, r in sorted(cs.REG.items(), key=lambda kv: kv[0] != 'sr'):
         if n in regs and n != 'pc':
             cs.ok(L.uc_reg_write(uc, r, C.byref(C.c_uint32(regs[n]))))
@@ -112,7 +162,7 @@ def run(chip, hi_base, hi, regs, original):
     written, stale, acc = set(), set(), Counter()
 
     def code(u, addr, size, user):
-        if addr == STOP:
+        if addr == stop:
             L.uc_emu_stop(u)
 
     def mem(u, kind, addr, size, value, user):
@@ -136,7 +186,7 @@ def run(chip, hi_base, hi, regs, original):
                     fast['lo'] = v
         ent = cs.CODECB(entry_done)
         h0 = C.c_size_t()
-        cs.ok(L.uc_hook_add(uc, C.byref(h0), cs.HOOK_CODE, C.cast(ent, cs.P), None, 0x3b64c, 0x3b64c))
+        cs.ok(L.uc_hook_add(uc, C.byref(h0), cs.HOOK_CODE, C.cast(ent, cs.P), None, entry, entry))
     hc, hm = cs.CODECB(code), cs.MEMCB(mem)
     h = C.c_size_t()
     cs.ok(L.uc_hook_add(uc, C.byref(h), cs.HOOK_CODE, C.cast(hc, cs.P), None, 1, 0))
@@ -148,16 +198,29 @@ def run(chip, hi_base, hi, regs, original):
     L.uc_mem_read(uc, 0, out, 0x80000)
     moved = C.create_string_buffer(BVAR_END - BVAR)
     L.uc_mem_read(uc, bvar, moved, BVAR_END - BVAR)
-    return out.raw, pc.value, err, stale, acc, fast['lo'], moved.raw
+    if fast_code:       # the variables the copy keeps (its reads are PC-relative): compared
+        from fastcode import VARS
+        out = bytearray(out.raw)
+        for v in VARS:
+            m = C.create_string_buffer(4)
+            L.uc_mem_read(uc, copy(v), m, 4)
+            out[v:v + 4] = m.raw
+        out = bytes(out)
+    else:
+        out = out.raw
+    return out, pc.value, err, stale, acc, fast['lo'], moved.raw, stop
 
 
-def check(snap):
+def check(snap, fast_code=False):
     chip, hi_base, hi, regs = load(snap)
     if regs.get('pc') != 0x3b646:
         print(f'{snap}: not at the frame routine (pc {regs.get("pc", 0):#x})')
         return False
-    a, pca, erra, _, acca, _, _ = run(chip, hi_base, hi, regs, True)
-    b, pcb, errb, stale, accb, fast, moved = run(chip, hi_base, hi, regs, False)
+    if chip[0x3b646:0x3b648] == b'\x4e\xf9':
+        print(f'{snap}: taken with the code in Fast RAM (use an -DENH_NOFASTCODE slave)')
+        return False
+    a, pca, erra, _, acca, _, _, _ = run(chip, hi_base, hi, regs, True)
+    b, pcb, errb, stale, accb, fast, moved, stopb = run(chip, hi_base, hi, regs, False, fast_code)
     patched = {x for p, o in ORIGINAL.items() for x in range(p, p + len(o))}
     free = set(range(FREE_STACK, regs['sp']))
     b = b[:BVAR] + moved + b[BVAR_END:]
@@ -169,10 +232,11 @@ def check(snap):
           f'{len(diff)} bytes differ, {len(stale)} Fast bytes read unwritten')
     if diff:
         print('  first', ' '.join(f'{x:#x}' for x in diff[:12]), 'last', hex(diff[-1]))
-    return not diff and not stale and pca == pcb == STOP and fast
+    return not diff and not stale and pca == STOP and pcb == stopb and fast
 
 
 if __name__ == '__main__':
-    if len(sys.argv) < 2:
+    args = [a for a in sys.argv[1:] if a != '--fastcode']
+    if not args:
         sys.exit(__doc__)
-    sys.exit(0 if all([check(s) for s in sys.argv[1:]]) else 1)
+    sys.exit(0 if all([check(s, '--fastcode' in sys.argv) for s in args]) else 1)

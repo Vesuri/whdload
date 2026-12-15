@@ -16,12 +16,13 @@ Read `docs/open-work.md` first.
 | `docs/development.md` | what differs from the shared workflow: inputs, the SaveDat files, the build against the shipped slave |
 | `docs/internals.md` | the releases, how it loads, every slave patch, the saves |
 
-The slave source is `src/JimmyWhiteSnookerHD.s` with `src/enhanced.i`; `src/JimmyWhiteSnooker.islave.s` and
+The slave source is `src/JimmyWhiteSnookerHD.s` with `src/enhanced.i` and `src/fastcode.i`; `src/JimmyWhiteSnooker.islave.s` and
 `src/SaveGame.s` are Girv's RawDIC imagers for the game and its saves, not built.
 `game.sh` copies the two `SaveDat` files the slave includes from the install package
 ([development.md](docs/development.md)). `tools/jws.py` drives the game (to the table, the
 camera route, a demo game, aprof captures), `tools/aprof_report.py` reads its captures,
 `tools/census.py` counts one frame's memory accesses by region, `tools/framecheck.py`
-compares a frame drawn with the slave's drawing patches against the original's, and `tools/demo_run.sh` and
+compares a frame drawn with the slave's drawing patches against the original's, `tools/fastcode.py`
+generates `src/fastcode.i` (the 3D view's code copied to Fast RAM), and `tools/demo_run.sh` and
 `tools/demo_compare.py` run and compare demo games
 ([development.md](docs/development.md#driving-and-measuring)).

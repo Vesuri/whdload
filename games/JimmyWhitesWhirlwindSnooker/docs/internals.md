@@ -18,7 +18,7 @@ version 2's addresses (checked in a run).
 
 JOTD's 2.2 (`src/JimmyWhiteSnookerHD.s`): a direct slave (`ws_Version` 16, `WHDLF_EmulTrap`),
 current directory `data`, 512 KB of chip memory, no expansion memory, no Kickstart. 3.0b
-makes it `ws_Version` 17 (`ws_config`) with 40 KB of optional expansion memory for Enhanced
+makes it `ws_Version` 17 (`ws_config`) with optional expansion memory for Enhanced
 framerate. Quit key
 F10, debug key F9.
 
@@ -201,6 +201,31 @@ and the copy takes that line too. The interrupts read only the shown buffer (`$5
 blitter routines that take `$5f12` (`$39ec0`) run only with `$62ea` set, which the frame
 routine clears.
 
+**The 3D view's code in Fast RAM** (`enh_CodeFast`, after every patch list, with the frame in
+Fast RAM). The frame routine's call tree runs from a copy in the expansion memory, so on a
+68020/030 its instruction fetches no longer go over the Chip bus. `tools/fastcode.py`
+generates `src/fastcode.i` from frame replays and a recursive descent through the copied
+blocks (`$8e00`-`$9eff`, `$b000`-`$b9ff`, `$13200`-`$159ff`, `$1a700`-`$1cd9f`,
+`$3b646`-`$3c0ff`, `$3cc00`-`$3feff`, 42,848 bytes). In the copy:
+
+| What | |
+|---|---|
+| absolute long operands naming copied code (calls, jumps, addresses pushed) | point at the copies |
+| the code-address tables `$3dc8e`, `$3dcd6`, `$3dda2` (18 entries, read `(pc,d1.w)`, then `rts`), `$138ba` (48, through `lea $138fa,a4`) and `$145a4` (20, through `lea $145a4,a1`) | their entries and the two `lea`s point at the copies |
+| the variables `$143fc` and `$14494` (read `adda.l var(pc),a3`, set by four `move.l`s at `$142d4`-`$14304`, the only instructions that name them) | the four writers' operands point at the copy's, so the copy keeps them |
+| `movea.l $20(a2),a2; jsr (a2)` at `$1532a`, `$24` at `$15350` (routine pointers in the ball structures, Chip data) | `jsr enh_Call20`/`enh_Call24`: the stub loads the pointer and jumps to its copy when it points into a block, registers and flags as the original's |
+| the slave's own calls of `$9c4e` and `$3b802` | the copies |
+| `$3b646` in Chip RAM | `jmp` to the copy |
+
+The rest of the blocks' data stays where it is: the copied code reaches it by absolute
+addresses. The game also rewrites operands inside its code (`$1431c`, the polygon's last line
+address), which happens in the copy now, so Chip RAM's blocks go stale and a snapshot of a run
+with the copy cannot seed `tools/framecheck.py`'s original run: its `--fastcode` builds the copy
+from `src/fastcode.i` on a snapshot of an `-DENH_NOFASTCODE` build. The PC-indexed sine table
+at `$1ad9a` (`(d7 & $fff) * 2`, to `$1cd99`) is why that block reaches `$1cda0`. Calls into the
+blocks from the rest of the game (the game loop, the VBL) still run the Chip RAM code, which is
+the same code reading the same data.
+
 A VERIFY build (`make verify`, either setting of the option) takes the time out of the
 random number generator (`PL_NOP $3c8e6 $3c908 $3c90e`) and resets its state at every rack
 (`$8d84`), so a demo game from the start plays the same shots on every machine and build.
@@ -209,9 +234,9 @@ random number generator (`PL_NOP $3c8e6 $3c908 $3c90e`) and resets its state at 
 
 The game itself is all in Chip RAM: the image (code, tables), the work area below `$5ed0`,
 the stack at `$3f0`, the shot records at `$60760` and the screens. The slave and WHDLoad run
-from Fast RAM, and with Enhanced framerate the slave's 40 KB of optional expansion memory
+from Fast RAM, and with Enhanced framerate the slave's optional expansion memory
 holds the Fast buffer the frame is drawn in, the balls' line table for it, the fillers'
-mask tables and the ball drawing's variables. With `CACHE` the 040's instruction cache serves
+mask tables, the ball drawing's variables and the copy of the 3D view's code (84 KB in all). With `CACHE` the 040's instruction cache serves
 the code, but every other data access goes over the Chip bus.
 
 A census of one moving-camera frame of the original (`tools/census.py`, 49,834 instructions, 30,562 accesses,

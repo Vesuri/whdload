@@ -100,6 +100,17 @@ python3 tools/jws.py gdb "dump binary memory $PWD/tmp/s-hi.bin $BASE $((BASE+0x1
 python3 tools/framecheck.py tmp/s
 ```
 
+With the 3D view's code in Fast RAM, take the snapshots with a slave assembled with
+`-DENH_NOFASTCODE` (by hand, as `common/build.sh` does, adding the define; `SLAVE=` boots it)
+and check with `--fastcode`, which builds the copy from `src/fastcode.i` as the slave would.
+After a change to the copied code's patches or `BLOCKS`, regenerate the include from such
+snapshots (moving, zoomed out, turning and a demo frame) and check again:
+
+```sh
+python3 tools/fastcode.py tmp/s0 tmp/s1 tmp/s2 tmp/s3
+python3 tools/framecheck.py --fastcode tmp/s0 tmp/s1 tmp/s2 tmp/s3
+```
+
 **Per region.** `tools/census.py` replays one frame in Unicorn from a dump at the frame
 routine's entry and counts every access by region and routine (`--blocks`: the hottest
 256-byte blocks, and whether their instructions address them absolutely). For a moving
