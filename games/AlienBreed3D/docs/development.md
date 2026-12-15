@@ -215,6 +215,7 @@ alone), so check a replaced loop by itself instead:
     python3 tools/wallcheck.py [N]     # the wall strip loops against the game's
     python3 tools/objcheck.py [N]      # the object search against the game's ObjDraw
     python3 tools/bmcheck.py [N]       # the bitmap column loops against the game's
+    python3 tools/bmobjcheck.py [N]    # the loop over an object's columns (run fills) against the game's
 
 runs the game's loop (from `tmp/exe/abd.flat`, with the pen-byte patches) and ours
 (assembled from `src/hires.s`) in Unicorn's 68030 on N random spans (default 20000) and

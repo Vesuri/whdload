@@ -34,6 +34,10 @@ _gofs
 	GOFS	DOUPPER,$6ce2		;DOUPPER: the zone's upper part (byte)
 	GOFS	OBJWALK,$21218		;ObjDraw's walk of every object, after the clear
 	GOFS	OBJSORTED,$21272	;its draw of the sorted list
+	GOFS	TOPPT,$21a90		;BitMapObj: the object's top line in the list (long),
+	GOFS	MIDOBJ,$21a9a		;its strips' first entry (long), the graphics' wad (long)
+	GOFS	WADPTR,$21aa4
+	GOFS	OBJBEHIND,$21a82	;its end: the registers back (GETREGS), rts
 	GOFS	ANGLE,$18ff2		;the view's angle (word; the sky's column)
 	GOFS	XSHIFT,$5d8c		;the eye's x shift, added to x * 128 (long)
 	GOFS	FONT,$4414		;the pause screen's letters, 8x8 colour words each

@@ -53,9 +53,11 @@ in [resolution-plan.md](resolution-plan.md); how the original draws is in
       `tools/bmcheck.py`: the same lines, registers and flags as the game's loops.
       Magnified columns (less than a texel a pixel, the explosions close by) take a run
       loop (`_t_bmr0`-`_t_bmr2`, 15.12.2026): 22 to 13-17 clocks a pixel visited
-      ([performance](performance.md#the-robots-explosions)). A store is now about 7
-      clocks of an opaque pixel's 13: next would be fewer stores, two columns at a time
-      where neighbouring columns read the same texture column.
+      ([performance](performance.md#the-robots-explosions)). Neighbouring columns that
+      read the same strip are filled as one run, each texel's rows across it with long and
+      word stores (`_t_bmobj`, 16.12.2026; `tools/bmobjcheck.py`): the grenade fight's
+      bitmaps 58 to 8 ms a frame in the small view, 164 to 17 in full screen. What is left
+      there is the robot itself, a polygon object (the game's `drawpol`, `nocr`, `drawpol2`).
    6. **The c2p at FMODE 3 below the 68040** (tried, not kept): Kalms' loop with a check
       in each pass that adds 4 to the destination at each row's end, so that one call
       writes 36 of each 40-byte row, on every CPU. The 68030 gained 2% (458 to 448

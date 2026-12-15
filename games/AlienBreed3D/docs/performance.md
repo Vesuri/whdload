@@ -468,6 +468,22 @@ committed), 300 fields facing it without firing back.
 - **The rest:** the robot itself (a polygon object, the game's `drawpol`, `nocr`,
   `drawpol2`, `dopoly`, `putinlines`) 20-25 ms a frame in the small view, 35 in full screen.
 
+### The grenade fight
+
+The same start, player 1 with the grenade launcher (the test slave's hook) firing it at the
+robot for the whole 300 fields, the robot at full health: its grenades and player 1's
+explode around both (MEASURED, aprof, 16.12.2026).
+
+| | small view | full screen |
+|---|---|---|
+| The run loop: fps / work a frame / the bitmap code | 5.67 / 177 / 58 ms | 3.38 / 296 / 164 ms |
+| The runs filled (`_t_bmobj`): fps / work a frame / the bitmap code | 9.23 / 109 / 8 ms | 6.80 / 147 / 17 ms |
+
+At these distances a texel spans several columns as well as several rows, so most of the
+explosions' pixels are now long stores of four pens, with a texel's set-up and a row's
+loop shared by the run. What is left is the robot (its polygons about 26 ms a frame in
+the small view, 37 in full screen), the c2p (10 and 20) and the walls.
+
 ## Not measured
 
 - A barrel shot point-blank. The dark room's barrels stand at the far ends of its side

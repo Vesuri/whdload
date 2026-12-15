@@ -1593,6 +1593,483 @@ _ob_key	dc.l	0			;fromPt when the lists were built (0: not built)
 _ob_ok	dc.b	0			;the lists are valid
 	even
 
+; PL_P at $219d8 (BitMapObj's loop over the object's columns, to objbehind $21a82, whose
+; GETREGS restores every register): d3 + 1 columns, d7 the strips' index (16.16, step a2),
+; a1 each column's x (objintocop), topPt, midobj and WAD_PTR the game's; every column the
+; same rows: d4 + 1 from line topPt, start d5, step d2 (frac:int), pens a4. A strip (a long:
+; the packing in its top byte, as the game's signed tests read it; 0 none) is a column of
+; texels; at a distance its texels span several columns, which read the same strip.
+; Neighbouring columns with the same strip (and consecutive x) are one run, up to BMW_MAX
+; wide: with less than a texel a pixel and two rows or more, each texel's rows filled across
+; the run (_t_bmw0-2), else each column by _t_bm0-2. The lines are the game's
+; (tools/bmobjcheck.py).
+BMW_MAX	= 32
+_t_bmobj
+	HUNK	G_WADPTR,a0
+	move.l	(a0),-(sp)		;4(sp) the wad
+	HUNK	G_TOPPT,a0
+	move.l	(a0),-(sp)		;(sp) the object's top line
+	HUNK	G_MIDOBJ,a0
+	movea.l	(a0),a3			;the strips
+.col	move.l	d7,d0
+	swap	d0
+	lea	(a3,d0.w*4),a5		;the column's strip
+	add.l	a2,d7
+	move.w	(a1)+,d6		;its x
+	moveq	#1,d1			;the run's columns
+.grp	tst.w	d3			;the next column: in the run when it reads the
+	beq.s	.run			;same strip at the next x
+	cmpi.w	#BMW_MAX,d1
+	beq.s	.run
+	move.l	d7,d0
+	swap	d0
+	lea	(a3,d0.w*4),a0
+	cmpa.l	a0,a5
+	bne.s	.run
+	move.w	(a1),d0
+	sub.w	d6,d0
+	cmp.w	d1,d0
+	bne.s	.run
+	add.l	a2,d7
+	addq.l	#2,a1
+	subq.w	#1,d3
+	addq.w	#1,d1
+	bra.s	.grp
+.run	move.l	(a5),d0
+	beq.w	.next			;no strip
+	movea.l	4(sp),a0
+	andi.l	#$ffffff,d0
+	adda.l	d0,a0
+	movea.l	(sp),a6
+	adda.w	d6,a6
+	cmpi.w	#1,d1
+	beq.s	.cols
+	tst.w	d2			;a texel a pixel or more: by columns
+	bne.s	.cols
+	tst.w	d4			;one row: by columns
+	beq.s	.cols
+	move.w	d1,d6			;the width
+	cmpi.b	#1,(a5)
+	bgt.s	.w2
+	beq.s	.w1
+	bsr.w	_t_bmw0
+	bra.s	.next
+.w1	bsr.w	_t_bmw1
+	bra.s	.next
+.w2	bsr.w	_t_bmw2
+	bra.s	.next
+.cols	move.w	d1,-(sp)		;the columns left in the run,
+	move.l	a6,-(sp)		;the next one's top
+.c	movea.l	(sp),a6
+	cmpi.b	#1,(a5)
+	bgt.s	.c2
+	beq.s	.c1
+	bsr.w	_t_bm0
+	bra.s	.cn
+.c1	bsr.w	_t_bm1
+	bra.s	.cn
+.c2	bsr.w	_t_bm2
+.cn	addq.l	#1,(sp)
+	subq.w	#1,4(sp)
+	bne.s	.c
+	addq.l	#6,sp
+.next	dbf	d3,.col
+	addq.l	#8,sp
+	JMPG	G_OBJBEHIND
+
+; a run of d6 columns (2 to BMW_MAX) from a6, less than a texel a pixel, d4 + 1 rows (two or
+; more), strip a0: each texel's pen in the four bytes of d7, its rows filled d6 wide by the
+; width's row loop (a5) until the row's fraction (d6) carries; a transparent texel's rows
+; skipped. The next row's texel is read only when there is a row for it, as the game reads
+; only the rows it draws. d3, d7, a1, a3 and a5 saved.
+BMWIDE	MACRO				;\1 the packing
+_t_bmw\1
+	movem.l	d3/d7/a1/a3/a5,-(sp)
+	lea	_t_bmwx\1(pc),a3
+	lea	_t_bmwt(pc),a5
+	add.w	d6,d6
+	adda.w	-2(a5,d6.w),a5
+	move.l	d5,d6
+	move.l	d5,d1
+	move.w	d4,d3
+	moveq	#0,d0			;(bits 8-15 clear for the pen's index)
+_t_bmwx\1
+	BMTEX	\1
+	beq.w	_t_bmwtr
+	move.b	(a4,d0.w),d7
+	move.b	d7,d0
+	lsl.w	#8,d7
+	move.b	d0,d7
+	move.w	d7,d0
+	swap	d7
+	move.w	d0,d7
+	moveq	#0,d0
+	jmp	(a5)
+	ENDM
+
+	BMWIDE	0
+	BMWIDE	1
+	BMWIDE	2
+
+_t_bmwtr				;a transparent texel's rows
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwtr
+_t_bmwc	bcc.s	.done			;the rows done, or the fraction carried:
+	subq.w	#1,d3			;the next texel's when a row is left for it
+	bmi.s	.done
+	addq.w	#1,d1
+	jmp	(a3)
+.done	movem.l	(sp)+,d3/d7/a1/a3/a5
+	rts
+
+_t_bmwf1
+	move.b	d7,0(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf1
+	bra.w	_t_bmwc
+_t_bmwf2
+	move.w	d7,0(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf2
+	bra.w	_t_bmwc
+_t_bmwf3
+	move.w	d7,0(a6)
+	move.b	d7,2(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf3
+	bra.w	_t_bmwc
+_t_bmwf4
+	move.l	d7,0(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf4
+	bra.w	_t_bmwc
+_t_bmwf5
+	move.l	d7,0(a6)
+	move.b	d7,4(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf5
+	bra.w	_t_bmwc
+_t_bmwf6
+	move.l	d7,0(a6)
+	move.w	d7,4(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf6
+	bra.w	_t_bmwc
+_t_bmwf7
+	move.l	d7,0(a6)
+	move.w	d7,4(a6)
+	move.b	d7,6(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf7
+	bra.w	_t_bmwc
+_t_bmwf8
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf8
+	bra.w	_t_bmwc
+_t_bmwf9
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.b	d7,8(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf9
+	bra.w	_t_bmwc
+_t_bmwf10
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.w	d7,8(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf10
+	bra.w	_t_bmwc
+_t_bmwf11
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.w	d7,8(a6)
+	move.b	d7,10(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf11
+	bra.w	_t_bmwc
+_t_bmwf12
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf12
+	bra.w	_t_bmwc
+_t_bmwf13
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.b	d7,12(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf13
+	bra.w	_t_bmwc
+_t_bmwf14
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.w	d7,12(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf14
+	bra.w	_t_bmwc
+_t_bmwf15
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.w	d7,12(a6)
+	move.b	d7,14(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf15
+	bra.w	_t_bmwc
+_t_bmwf16
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf16
+	bra.w	_t_bmwc
+_t_bmwf17
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.b	d7,16(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf17
+	bra.w	_t_bmwc
+_t_bmwf18
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.w	d7,16(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf18
+	bra.w	_t_bmwc
+_t_bmwf19
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.w	d7,16(a6)
+	move.b	d7,18(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf19
+	bra.w	_t_bmwc
+_t_bmwf20
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf20
+	bra.w	_t_bmwc
+_t_bmwf21
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	move.b	d7,20(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf21
+	bra.w	_t_bmwc
+_t_bmwf22
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	move.w	d7,20(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf22
+	bra.w	_t_bmwc
+_t_bmwf23
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	move.w	d7,20(a6)
+	move.b	d7,22(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf23
+	bra.w	_t_bmwc
+_t_bmwf24
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	move.l	d7,20(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf24
+	bra.w	_t_bmwc
+_t_bmwf25
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	move.l	d7,20(a6)
+	move.b	d7,24(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf25
+	bra.w	_t_bmwc
+_t_bmwf26
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	move.l	d7,20(a6)
+	move.w	d7,24(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf26
+	bra.w	_t_bmwc
+_t_bmwf27
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	move.l	d7,20(a6)
+	move.w	d7,24(a6)
+	move.b	d7,26(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf27
+	bra.w	_t_bmwc
+_t_bmwf28
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	move.l	d7,20(a6)
+	move.l	d7,24(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf28
+	bra.w	_t_bmwc
+_t_bmwf29
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	move.l	d7,20(a6)
+	move.l	d7,24(a6)
+	move.b	d7,28(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf29
+	bra.w	_t_bmwc
+_t_bmwf30
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	move.l	d7,20(a6)
+	move.l	d7,24(a6)
+	move.w	d7,28(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf30
+	bra.w	_t_bmwc
+_t_bmwf31
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	move.l	d7,20(a6)
+	move.l	d7,24(a6)
+	move.w	d7,28(a6)
+	move.b	d7,30(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf31
+	bra.w	_t_bmwc
+_t_bmwf32
+	move.l	d7,0(a6)
+	move.l	d7,4(a6)
+	move.l	d7,8(a6)
+	move.l	d7,12(a6)
+	move.l	d7,16(a6)
+	move.l	d7,20(a6)
+	move.l	d7,24(a6)
+	move.l	d7,28(a6)
+	lea	DS_STRIDE(a6),a6
+	add.l	d2,d6
+	dbcs	d3,_t_bmwf32
+	bra.w	_t_bmwc
+_t_bmwt				;by width - 1: its row loop
+	dc.w	_t_bmwf1-_t_bmwt
+	dc.w	_t_bmwf2-_t_bmwt
+	dc.w	_t_bmwf3-_t_bmwt
+	dc.w	_t_bmwf4-_t_bmwt
+	dc.w	_t_bmwf5-_t_bmwt
+	dc.w	_t_bmwf6-_t_bmwt
+	dc.w	_t_bmwf7-_t_bmwt
+	dc.w	_t_bmwf8-_t_bmwt
+	dc.w	_t_bmwf9-_t_bmwt
+	dc.w	_t_bmwf10-_t_bmwt
+	dc.w	_t_bmwf11-_t_bmwt
+	dc.w	_t_bmwf12-_t_bmwt
+	dc.w	_t_bmwf13-_t_bmwt
+	dc.w	_t_bmwf14-_t_bmwt
+	dc.w	_t_bmwf15-_t_bmwt
+	dc.w	_t_bmwf16-_t_bmwt
+	dc.w	_t_bmwf17-_t_bmwt
+	dc.w	_t_bmwf18-_t_bmwt
+	dc.w	_t_bmwf19-_t_bmwt
+	dc.w	_t_bmwf20-_t_bmwt
+	dc.w	_t_bmwf21-_t_bmwt
+	dc.w	_t_bmwf22-_t_bmwt
+	dc.w	_t_bmwf23-_t_bmwt
+	dc.w	_t_bmwf24-_t_bmwt
+	dc.w	_t_bmwf25-_t_bmwt
+	dc.w	_t_bmwf26-_t_bmwt
+	dc.w	_t_bmwf27-_t_bmwt
+	dc.w	_t_bmwf28-_t_bmwt
+	dc.w	_t_bmwf29-_t_bmwt
+	dc.w	_t_bmwf30-_t_bmwt
+	dc.w	_t_bmwf31-_t_bmwt
+	dc.w	_t_bmwf32-_t_bmwt
+_t_bmwend
+
 ; From _p_loaded, at each level's load (a4 = the area, a5 = hunk 0): each wall file's
 ; texture unpacked into three planes of a byte a texel, one for each packing (lt: the low
 ; 5 bits of a word, eq: bits 5-9, gt: the high byte / 4, as the game's loops read them),
