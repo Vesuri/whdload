@@ -39,7 +39,7 @@ _expmem:	dc.l	EXPMEM_SIZE	; ws_ExpMem
 	dc.w	_config-_base	; ws_config
 
 DECL_VERSION:MACRO
-	dc.b	"3.0b (14.12.2026)"
+	dc.b	"3.0b (15.12.2026)"
 	ENDM
 ;-----
 

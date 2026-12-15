@@ -1,8 +1,8 @@
 # Open work
 
 `src/` is JOTD's 2.2 source plus Enhanced framerate (`src/enhanced.i`, below): the slave
-header is version 17 for `ws_config`, the expansion memory an optional 40 KB, and the rest of
-JOTD's code is unchanged. Released as 3.0b (14.12.2026): `make dist` repacks JOTD's install
+header is version 17 for `ws_config`, the expansion memory an optional 84 KB, and the rest of
+JOTD's code is unchanged. Released as 3.0b (15.12.2026, replacing the 14.12.2026 release): `make dist` repacks JOTD's install
 package with the slave, the ReadMe (3.0b above JOTD's history) and `release/Install`, which
 writes `CUSTOM1=1` and `CACHE` into the installed icon.
 
@@ -234,13 +234,6 @@ In order:
    the camera globals in Fast RAM, so the 3D view reads and writes only Fast RAM until the
    copy. Removes the game data's 6,000-12,000 accesses; it is the CPU-rendering rewrite.
 3. The copy (6,857 longword writes) stays: it is the one Chip transfer a frame needs.
-
-### For the next release
-
-- The ReadMe's requirement line: 84 KB of optional expansion memory (step 7.1).
-- A history line for the mouse fix: the pointer no longer jumps back when the mouse moves
-  quickly right or down (the original's wrap correction, [internals.md](internals.md#second-list-_p1_pl_v)),
-  fixed for the Beau Jolly release, with or without the option.
 
 ### Decisions
 

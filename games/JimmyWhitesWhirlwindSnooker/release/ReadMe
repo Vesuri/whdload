@@ -14,7 +14,7 @@
  the WHDLoad package.
  To install from a different drive than DF0: select installation mode Expert.
 
- The installed program requires 0.5 MB ChipMem and uses 0.04 MB OtherMem when
+ The installed program requires 0.5 MB ChipMem and uses 0.09 MB OtherMem when
  available.
  It can be quit by pressing F10 (key can be changed with Tooltype "QuitKey=").
 
@@ -99,11 +99,13 @@ ORIGINAL AUTHOR
 
 HISTORY
 
- Version 3.0b (14.12.2026) done by Vesuri:
+ Version 3.0b (15.12.2026) done by Vesuri:
  - Enhanced framerate on 68020 and later: a smoother table view, more so
    with Fast RAM; enabled in the installed icon (CUSTOM1=1), Beau Jolly
    release only
  - camera moves keep the same speed at any frame rate
+ - fixed the mouse pointer jumping back when moved quickly right or down
+   (Beau Jolly release)
  - requires WHDLoad 17
 
  Version 2.2 (26.06.2022) done by JOTD:
