@@ -57,6 +57,15 @@ All offsets are absolute addresses (the lists are applied at 0). Versions 1, 2, 
 | `PL_NOP` 12: the manual protection | `$11ed6` | `$17340` | `$17524` | `$11ef6` |
 | `PL_L move.w d1,$4a(a0)` | `$1203c` | `$174da` | `$176be` | `$12090` |
 | `PL_P _diskaccess`: the save routine | `$4a37e` | `$4a39e` | `$4a5de` | `$4a3de` |
+| `PL_L`/`PL_W` `ext.w d2`/`d3`, `bra.w`: the mouse's step is the low byte of old - new as a signed byte (after 3.0b; below) | - | `$3991a`, `$39966` | - | - |
+
+**The pointer's jump back** (the original's, every release presumably; fixed for v2). The VBL's
+mouse routine `$3989e` takes `old - new` of each 8-bit counter and corrects a wrap past 127:
+for a negative difference below -127 it adds 255 (moving left across 0 to 255: right but for
+the off-by-one), for a positive one above 127 it takes `255 - old + new` (`$3993e`, `$3998a`),
+positive where moving right or down across 255 to 0 needs it negative. So once every 256
+counts moving right or down the pointer stepped the wrong way by half the step, which a fast
+mouse made visible several times a second. The patch replaces the corrections with `ext.w`.
 
 ## Saves
 

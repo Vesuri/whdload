@@ -235,6 +235,13 @@ In order:
    copy. Removes the game data's 6,000-12,000 accesses; it is the CPU-rendering rewrite.
 3. The copy (6,857 longword writes) stays: it is the one Chip transfer a frame needs.
 
+### For the next release
+
+- The ReadMe's requirement line: 84 KB of optional expansion memory (step 7.1).
+- A history line for the mouse fix: the pointer no longer jumps back when the mouse moves
+  quickly right or down (the original's wrap correction, [internals.md](internals.md#second-list-_p1_pl_v)),
+  fixed for the Beau Jolly release, with or without the option.
+
 ### Decisions
 
 1. **The camera's rate** (decided 2026-12-14): time-based, the same speed at any frame rate

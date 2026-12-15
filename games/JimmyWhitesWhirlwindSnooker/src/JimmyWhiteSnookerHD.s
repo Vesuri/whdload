@@ -266,6 +266,14 @@ _p1_pl_v2:	PL_START
 	PL_NOP	$17340,12
 	PL_L	$174da,$3228004a
 	PL_P	$4a39e,_diskaccess
+	; the mouse ($3989e, from the VBL): the counters' change is the low byte of
+	; old - new as a signed byte. The original's wrap correction gave a step
+	; the wrong way when a counter passed 255 to 0 (moving right or down), so
+	; the pointer jumped back; ext.w, then on to the original's asr.
+	PL_L	$3991a,$48826000	; ext.w d2; bra.w $3994a
+	PL_W	$3991e,$002c
+	PL_L	$39966,$48836000	; ext.w d3; bra.w $39996
+	PL_W	$3996a,$002c
 
 	PL_END
 
