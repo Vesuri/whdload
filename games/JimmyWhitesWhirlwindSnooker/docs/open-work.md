@@ -192,6 +192,45 @@ on all four; demo games ran on each. `release/Install`'s icon block, run under I
 on the plain and the NewIcon icon, writes `CACHE` and `CUSTOM1=1` beside `SLAVE` and
 `PRELOAD`. No 060 boot and no real hardware yet.
 
+### 7. After 3.0b: the Chip bus on real hardware
+
+3.0b on a real A1200 with a 68040/40 and Zorro III Fast RAM was disappointing (the user,
+2026-12-15). FS-UAE's 040 is an instruction count, so the cycle-exact `a1200-030` (68030/50)
+is the reference here. The route, release slave, `CACHE`: with the option the zoom draws at
+25.0 fps and the turn at 47.0 (without it 25.0 and 25.0); 32 MB of Zorro III Fast RAM in
+place of the preset's Zorro II (`--fast_memory=0 --zorro_iii_memory=32768`) gives the same.
+An aprof capture of the zoom (100 fields, 50 frames, no MMU model) puts a frame at 142,000
+colour clocks against a field's 70,938: the game's code 92,000 (81,000 of it Chip-bus time,
+37,800 Chip accesses, 61,800 instructions) and the slave's fill and copy 50,000 (FS-UAE times
+its Fast RAM accesses like bus accesses, Zorro III too, so this share reads high).
+
+The game's code is in Chip RAM, so on the 68020/030 (256-byte instruction cache) every
+instruction fetched outside the cache is a Chip access too. A replay of frame snapshots with
+cache models (Unicorn, the frame routine `$3b646` to the swap) splits a frame's Chip
+accesses:
+
+| Frame | Instructions | Code fetches, 030 cache | Code fetches, 040 cache | Game data | The copy |
+|---|---:|---:|---:|---:|---:|
+| close view | 57,237 | 24,432 | 2,652 | 12,147 | 6,857 |
+| zoomed out | 30,388 | 11,392 | 2,736 | 6,342 | 6,857 |
+
+Code fetches count a 16-byte line as 4 accesses. The game data is the transform and polygon
+work area at `$400`-`$4f00` (16-bit pointers and absolute words), the camera globals at
+`$4f00` and the image's own tables, read and written by the routines at `$13300`-`$15400`,
+`$3cc00`-`$3fe00` and `$8e00`.
+
+Proposed, in order:
+
+1. **The 3D routines run from Fast RAM.** Copy the code of the frame routine's call tree into
+   the expansion memory, relocate its absolute references into the copied ranges, keep its
+   data where it is, and jump to the copies. Removes the code fetches: about half the Chip
+   accesses on a 68020/030, 15% on a 68040.
+2. **The 3D work area in Fast RAM** (step 5.4, extended): the transform, polygon set-up and
+   fill routines re-hosted in the slave with the transformed vertices, the polygon lists and
+   the camera globals in Fast RAM, so the 3D view reads and writes only Fast RAM until the
+   copy. Removes the game data's 6,000-12,000 accesses; it is the CPU-rendering rewrite.
+3. The copy (6,857 longword writes) stays: it is the one Chip transfer a frame needs.
+
 ### Decisions
 
 1. **The camera's rate** (decided 2026-12-14): time-based, the same speed at any frame rate
