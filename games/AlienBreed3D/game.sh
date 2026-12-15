@@ -1,5 +1,24 @@
 # Alien Breed 3D hooks (common/template/game.sh lists them).
 
+# SetPatch 40.16 ($SETPATCH) before WHDLoad, as a real Amiga's startup runs it; NOSETPATCH=1
+# leaves it out. The binary goes onto DH0 here; the line goes into the startup-sequence in
+# game_setup, after common/run.sh has written it.
+game_drives() {
+  [ "${NOSETPATCH:-0}" = 1 ] && return 0
+  mkdir -p "$1/c"
+  cp -f "$SETPATCH" "$1/c/SetPatch"
+  chmod u+w "$1/c/SetPatch"
+}
+
+# The launcher may set the machine up more than once; the line goes in once.
+game_setup() {
+  local seq="$DH0/s/startup-sequence"
+  [ "${NOSETPATCH:-0}" = 1 ] && return 0
+  grep -q '^DH0:c/SetPatch' "$seq" && return 0
+  awk '/^Stack / && !sp { print "DH0:c/SetPatch QUIET"; sp = 1 } { print }' "$seq" > "$seq.new"
+  mv "$seq.new" "$seq"
+}
+
 # BUILD=original (-DORIGINAL) must rebuild Psygore's two slaves byte for byte; the release
 # build adds Enhanced resolution (CUSTOM5).
 game_check() {

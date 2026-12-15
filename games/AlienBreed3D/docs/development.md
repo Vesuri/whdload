@@ -23,6 +23,8 @@ executables, and slaves equal to `AlienBreed3D_nomusic.slave`.
 The runs boot the AGA drawer; both variants replace its `AlienBreed3DAGA.slave`. The CD32
 version: `make run GAME_DIR=AlienBreed3DCD32 SLAVE_FILE=AlienBreed3DCD32.slave`; the same
 two variables run `tools/ab3d.py`, `tools/display.sh` and the other harness scripts on it.
+Every run starts SetPatch 40.16 before WHDLoad, as a real Amiga's startup does (`game.sh`);
+`NOSETPATCH=1` leaves it out.
 `python3 tools/exe.py [FILE [OUT]]` unpacks a game executable into `OUT/abd` and
 `OUT/abd.flat` (default the AGA drawer's into `tmp/exe`; the CD32 one into `tmp/exe-cd32` by
 convention).
