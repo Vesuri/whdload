@@ -99,7 +99,7 @@ ORIGINAL AUTHOR
 
 HISTORY
 
- Version 3.0b (15.12.2026) done by Vesuri:
+ Version 3.0b (16.12.2026) done by Vesuri:
  - Enhanced framerate on 68020 and later: a smoother table view, more so
    with Fast RAM; enabled in the installed icon (CUSTOM1=1), Beau Jolly
    release only

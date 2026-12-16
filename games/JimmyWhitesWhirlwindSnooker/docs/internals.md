@@ -57,7 +57,7 @@ All offsets are absolute addresses (the lists are applied at 0). Versions 1, 2, 
 | `PL_NOP` 12: the manual protection | `$11ed6` | `$17340` | `$17524` | `$11ef6` |
 | `PL_L move.w d1,$4a(a0)` | `$1203c` | `$174da` | `$176be` | `$12090` |
 | `PL_P _diskaccess`: the save routine | `$4a37e` | `$4a39e` | `$4a5de` | `$4a3de` |
-| `PL_L`/`PL_W` `ext.w d2`/`d3`, `bra.w`: the mouse's step is the low byte of old - new as a signed byte (3.0b of 15.12.2026; below) | - | `$3991a`, `$39966` | - | - |
+| `PL_L`/`PL_W` `ext.w d2`/`d3`, `bra.w`: the mouse's step is the low byte of old - new as a signed byte (3.0b of 15.12.2026 and later; below) | - | `$3991a`, `$39966` | - | - |
 
 **The pointer's jump back** (the original's, every release presumably; fixed for v2). The VBL's
 mouse routine `$3989e` takes `old - new` of each 8-bit counter and corrects a wrap past 127:

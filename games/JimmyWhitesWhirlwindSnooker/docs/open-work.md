@@ -2,7 +2,7 @@
 
 `src/` is JOTD's 2.2 source plus Enhanced framerate (`src/enhanced.i`, below): the slave
 header is version 17 for `ws_config`, the expansion memory an optional 84 KB, and the rest of
-JOTD's code is unchanged. Released as 3.0b (15.12.2026, replacing the 14.12.2026 release): `make dist` repacks JOTD's install
+JOTD's code is unchanged. Released as 3.0b (16.12.2026, replacing the 14.12 and 15.12.2026 releases): `make dist` repacks JOTD's install
 package with the slave, the ReadMe (3.0b above JOTD's history) and `release/Install`, which
 writes `CUSTOM1=1` and `DCACHE` into the installed icon (`CACHE` in the 3.0b archives).
 
