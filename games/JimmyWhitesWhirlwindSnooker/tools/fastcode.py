@@ -51,8 +51,29 @@ NAMED = VARS + tuple(n for t, k, n in TABLES if n)        # data whose naming op
 # game): movea.l d(a2),a2; jsr (a2). The slave replaces each in the copy with a jsr to a stub
 # that loads the pointer, and calls the copy when it points into the blocks.
 CALLS = [(0x1532a, 0x20), (0x15350, 0x24)]
-# PC-indexed reads whose tables are long: the table's bytes must be in the copy too.
-INDEXED = {0x1ad94: 0x2000}           # move.w $1ad9a(pc,d0.w),d0 with d0 = (d7 & $fff) * 2: a sine table
+# Every PC-indexed read in the copied code, with the extent of its table around the target
+# (from the code's index ranges). The table's bytes must be in the copy, and since the copy reads
+# its own, nothing in the image may name them by an absolute address (a writer would change the
+# Chip RAM table only) unless the read is in PATCHES.
+INDEXED = {
+    0xb9e4: (0, 8),                   # move.b $b9ea(pc,d0.w),d0: d0 a few bits
+    0x14084: (0, 0x20),               # lea $140a4(pc,d1.w),a2, then up to four longs: patched
+    0x1409c: (-0x10, 0x10),           # lea $140b4(pc,d0.w),a2, then -(a2): patched
+    0x1ad94: (0, 0x2000),             # move.w $1ad9a(pc,d0.w),d0, d0 = (d7 & $fff) * 2: a sine table
+    0x3dc72: (0, 72), 0x3dc7e: (0, 72), 0x3dc88: (0, 72), 0x3dd9c: (0, 72),   # TABLES
+    0x3ebfa: (0, 10), 0x3ec96: (0, 8),    # move.w tab(pc,d1.w),d1, d1 = $3ebdc.w * 2; code after
+}
+# Sequences the slave replaces in the copy with jsr stub; nop; nop (10 bytes): the stub does
+# the same with the table's absolute address, so the copy reads the Chip RAM table the game
+# writes ($140a4-$140c7: the view's limits, set by $185b2/$185ba outside the blocks).
+# Original bytes and the stub's (68020: lea (bd.l,dn.w),a2).
+PATCHES = [
+    (0x1407e, '3206d241d24145fb101e', '3206d241d24145f011b0000140a44e75'),  # move.w d6,d1; add x2; lea $140a4(pc,d1.w),a2
+    (0x14096, '3006d040d04045fb0016', '3006d040d04045f001b0000140b44e75'),  # move.w d6,d0; add x2; lea $140b4(pc,d0.w),a2
+]
+# Absolute references to those tables that only read them (checked by hand): no writer.
+READERS = {0xd996, 0xda20}            # lea $b9ea.l,a2; clr.w d2; move.b (a2,d1.w),d2
+PATCHED = {a + k for a, o, s in PATCHES for k in range(len(o) // 2)}
 UNCOND = {'bra', 'jmp', 'rts', 'rte', 'rtr', 'illegal'}
 
 
@@ -88,6 +109,25 @@ def replay(snap, seen, writes):
     return chip
 
 
+def named_in(chip, md, lo, hi):
+    """(operand address, value) of every absolute long operand in the image naming [lo, hi)."""
+    out = []
+    for k in range(IMAGE, IMAGE_END - 3, 2):
+        v = struct.unpack('>I', chip[k:k + 4])[0]
+        if not lo <= v < hi:
+            continue
+        for st in (k - 2, k - 4, k - 6):
+            i = next(md.disasm(chip[st:st + 10], st), None)
+            if i is None or i.id == 0 or st + i.size < k + 4:
+                continue
+            if any(o.address_mode == M.M68K_AM_ABSOLUTE_DATA_LONG and o.imm & 0xffffffff == v
+                   for o in i.operands):
+                if i.mnemonic not in ('jsr', 'jmp') and k not in READERS:   # a call is code
+                    out.append((k, v))
+                break
+    return out
+
+
 def inblocks(a):
     return any(x <= a < y for x, y in BLOCKS)
 
@@ -106,6 +146,9 @@ def main(snaps):
     for a, d in CALLS:
         if chip[a:a + 6] != bytes.fromhex('246a') + d.to_bytes(2, 'big') + bytes.fromhex('4e92'):
             problems.append(f'{a:x}: not movea.l ${d:x}(a2),a2; jsr (a2)')
+    for a, orig, stub in PATCHES:
+        if chip[a:a + 10] != bytes.fromhex(orig):
+            problems.append(f'{a:x}: not the patched sequence')
     for a, v in tabent:
         if not inblocks(v):
             problems.append(f'table entry {a:x} -> {v:x} outside the blocks')
@@ -156,8 +199,15 @@ def main(snaps):
             elif o.address_mode in (M.M68K_AM_PCI_DISP, M.M68K_AM_PCI_INDEX_8_BIT_DISP,
                                     M.M68K_AM_PCI_INDEX_BASE_DISP) and i.mnemonic not in ('jmp', 'jsr'):
                 t = (a + 2 + o.mem.disp) & 0xffffffff
-                if not inblocks(t) or (a in INDEXED and not inblocks(t + INDEXED[a] - 1)):
+                indexed = o.address_mode != M.M68K_AM_PCI_DISP
+                lo, hi = INDEXED.get(a, (0, 1))
+                if indexed and a not in INDEXED:
+                    problems.append(f'{a:x}: {i.mnemonic} {i.op_str}: PC-indexed, extent not in INDEXED')
+                if not inblocks(t + lo) or not inblocks(t + hi - 1):
                     problems.append(f'{a:x}: {i.mnemonic} {i.op_str}: PC-relative out of the blocks')
+                if indexed and a not in PATCHED:
+                    for k, v in named_in(chip, md, t + lo, t + hi):
+                        problems.append(f'{a:x}: {i.mnemonic} {i.op_str}: its table named at {k:x} ({v:x})')
                 elif t not in VARS and o.address_mode == M.M68K_AM_PCI_DISP and t in writes:
                     problems.append(f'{a:x}: {i.mnemonic} {i.op_str}: reads data a frame writes')
     # every absolute long naming a NAMED address anywhere in the image must be one we relocate
@@ -190,7 +240,14 @@ def main(snaps):
         f.write('\tdc.l\t0\n\n; The calls through ball structures\' pointers: address, displacement.\nfc_calls\n')
         for a, d in CALLS:
             f.write(f'\tdc.l\t${a:x},${d:x}\n')
-        f.write('\tdc.l\t0\n')
+        f.write('\tdc.l\t0\n\n; The sequences replaced by jsr stub; nop; nop: address, stub\'s offset after\n'
+                '; FC_SIZE. Then the stubs.\nfc_patches\n')
+        for k, (a, orig, stub) in enumerate(PATCHES):
+            f.write(f'\tdc.l\t${a:x},${16 * k:x}\n')
+        f.write(f'\tdc.l\t0\nFC_STUBS\t= {16 * len(PATCHES)}\nfc_stubs\n')
+        for a, orig, stub in PATCHES:
+            w = [stub[k:k + 4] for k in range(0, len(stub), 4)]
+            f.write('\tdc.w\t' + ','.join(f'${x}' for x in w) + '\n')
     print(f'{out.relative_to(ROOT)}: {len(BLOCKS)} blocks, {size} bytes, {len(ops)} operands; '
           f'{len(seen)} instructions run, {len(code)} in the blocks')
 

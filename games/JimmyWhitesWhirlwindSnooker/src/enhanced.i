@@ -363,7 +363,9 @@ enh_FastInit	movem.l	d0-d1/a0-a1,-(a7)
 ; ENH_FCODE, points the copy's operands that name copied code (and the data
 ; the copy must keep: two variables and two tables of code addresses) at the
 ; copies, replaces the copy's calls through the ball structures' routine
-; pointers with calls to stubs that go to the copy, points the slave's own calls
+; pointers with calls to stubs that go to the copy, replaces the copy's two
+; PC-indexed reads of the view's limits ($140a4, which the game writes in Chip
+; RAM) with calls to stubs that read the Chip RAM table, points the slave's own calls
 ; of the panel and the backdrop fill at their copies, and makes the frame
 ; routine's entry jump to its copy. The rest of the game's data stays where it
 ; is. -DENH_NOFASTCODE leaves the code in Chip RAM (for tools/framecheck.py's
@@ -392,17 +394,17 @@ enh_CodeFast
 .ops		lea	fc_ops(pc),a2
 .op		move.l	(a2)+,d0
 		beq.b	.calls
-		bsr.b	enh_ToCopy
+		bsr.w	enh_ToCopy
 		move.l	d0,a0
 		move.l	(a0),d0
-		bsr.b	enh_ToCopy
+		bsr.w	enh_ToCopy
 		move.l	d0,(a0)
 		bra.b	.op
 .calls		lea	fc_calls(pc),a2
 .call		movem.l	(a2)+,d0-d1		; address, displacement
 		tst.l	d0
 		beq.b	.slave
-		bsr.b	enh_ToCopy
+		bsr.w	enh_ToCopy
 		move.l	d0,a0
 		lea	enh_Call20(pc),a1
 		cmp.w	#$20,d1
@@ -411,16 +413,34 @@ enh_CodeFast
 .stub		move.w	#$4eb9,(a0)+		; jsr stub
 		move.l	a1,(a0)
 		bra.b	.call
-.slave		move.l	#G_PANEL,d0
-		bsr.b	enh_ToCopy
+.slave		lea	fc_stubs(pc),a0		; the stubs after the blocks, and
+		move.l	enh_fcbase(pc),a1	; jsr stub; nop; nop at the
+		add.l	#FC_SIZE,a1		; sequences they replace
+		moveq	#FC_STUBS/2-1,d0
+.stubs		move.w	(a0)+,(a1)+
+		dbf	d0,.stubs
+		lea	fc_patches(pc),a2
+.patch		movem.l	(a2)+,d0-d1		; address, stub's offset
+		tst.l	d0
+		beq.b	.panel
+		bsr.w	enh_ToCopy
+		move.l	d0,a0
+		add.l	enh_fcbase(pc),d1
+		add.l	#FC_SIZE,d1
+		move.w	#$4eb9,(a0)+
+		move.l	d1,(a0)+
+		move.l	#$4e714e71,(a0)
+		bra.b	.patch
+.panel		move.l	#G_PANEL,d0
+		bsr.w	enh_ToCopy
 		lea	enh_panel+2(pc),a0
 		move.l	d0,(a0)
 		move.l	#G_BACKDROP,d0
-		bsr.b	enh_ToCopy
+		bsr.w	enh_ToCopy
 		lea	enh_backdrop+2(pc),a0
 		move.l	d0,(a0)
 		move.l	#FC_ENTRY,d0
-		bsr.b	enh_ToCopy
+		bsr.w	enh_ToCopy
 		move.w	#$4ef9,FC_ENTRY		; jmp to the copy
 		move.l	d0,FC_ENTRY+2
 		movem.l	(a7)+,d0-d3/a0-a2
@@ -453,7 +473,7 @@ enh_Call24	movea.l	$24(a2),a2
 enh_CallA2	move.w	ccr,-(a7)
 		move.l	d0,-(a7)
 		move.l	a2,d0
-		bsr.b	enh_ToCopy
+		bsr.w	enh_ToCopy
 		move.l	d0,a2
 		move.l	(a7)+,d0
 		move.w	(a7)+,ccr
@@ -467,7 +487,7 @@ enh_backdrop	jmp	G_BACKDROP
 enh_fcbase	dc.l	0
 
 	INCLUDE	fastcode.i
-	IFGT	ENH_FCODE+FC_SIZE+EXPMEM_SIZE
+	IFGT	ENH_FCODE+FC_SIZE+FC_STUBS+EXPMEM_SIZE
 	FAIL	"EXPMEM_SIZE too small"
 	ENDC
 

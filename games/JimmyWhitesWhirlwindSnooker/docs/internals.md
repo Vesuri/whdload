@@ -223,11 +223,14 @@ blocks (`$8e00`-`$9eff`, `$b000`-`$b9ff`, `$13200`-`$159ff`, `$1a700`-`$1cd9f`,
 | the code-address tables `$3dc8e`, `$3dcd6`, `$3dda2` (18 entries, read `(pc,d1.w)`, then `rts`), `$138ba` (48, through `lea $138fa,a4`) and `$145a4` (20, through `lea $145a4,a1`) | their entries and the two `lea`s point at the copies |
 | the variables `$143fc` and `$14494` (read `adda.l var(pc),a3`, set by four `move.l`s at `$142d4`-`$14304`, the only instructions that name them) | the four writers' operands point at the copy's, so the copy keeps them |
 | `movea.l $20(a2),a2; jsr (a2)` at `$1532a`, `$24` at `$15350` (routine pointers in the ball structures, Chip data) | `jsr enh_Call20`/`enh_Call24`: the stub loads the pointer and jumps to its copy when it points into a block, registers and flags as the original's |
+| `move.w d6,d1; add.w d1,d1` (x2); `lea $140a4(pc,d1.w),a2` at `$1407e`, and the same with `d0` and `$140b4` at `$14096` (the view's limits, which `$185b2`/`$185ba` set in Chip RAM when the view changes) | `jsr` to a stub after the blocks that does the same with the table's absolute address (`lea (bd.l,dn.w)`), then `nop`s: the copy reads the live table. A copy reading its own stale table drew the view with the wide view's limits in the narrow one (7,000 writes more in a replay) |
 | the slave's own calls of `$9c4e` and `$3b802` | the copies |
 | `$3b646` in Chip RAM | `jmp` to the copy |
 
 The rest of the blocks' data stays where it is: the copied code reaches it by absolute
-addresses. The game also rewrites operands inside its code (`$1431c`, the polygon's last line
+addresses. `tools/fastcode.py` lists every PC-indexed read with its table's extent
+(`INDEXED`) and fails when anything in the image names such a table by an absolute address,
+unless the read is patched or the reference only reads (`READERS`). The game also rewrites operands inside its code (`$1431c`, the polygon's last line
 address), which happens in the copy now, so Chip RAM's blocks go stale and a snapshot of a run
 with the copy cannot seed `tools/framecheck.py`'s original run: its `--fastcode` builds the copy
 from `src/fastcode.i` on a snapshot of an `-DENH_NOFASTCODE` build. The PC-indexed sine table
@@ -245,8 +248,20 @@ The game itself is all in Chip RAM: the image (code, tables), the work area belo
 the stack at `$3f0`, the shot records at `$60760` and the screens. The slave and WHDLoad run
 from Fast RAM, and with Enhanced framerate the slave's optional expansion memory
 holds the Fast buffer the frame is drawn in, the balls' line table for it, the fillers'
-mask tables, the ball drawing's variables and the copy of the 3D view's code (84 KB in all). With `CACHE` the 040's instruction cache serves
-the code, but every other data access goes over the Chip bus.
+mask tables, the ball drawing's variables and the copy of the 3D view's code (84 KB in all).
+
+**Caches.** WHDLoad's `CACHE` enables the instruction cache and disables the data cache;
+`DCACHE` enables both, and with the MMU marks Chip RAM cacheable write-through (the Amiga's
+hardware refuses data caching there, so Chip data is never cached, and its writes are not the
+copyback writes a 68040/060 cancels and restarts). With Enhanced framerate the code copy, the
+Fast buffer and the tables are in the expansion memory, so only `DCACHE` caches their data; the
+installed icon sets it. Nothing writes into the copied code after `enh_CodeFast` and its
+`resload_FlushCache` (a run through the table, the route and 1,500 fields of a demo game on the
+`a1200-030` left the copy byte for byte as it was), so neither cache can hold stale code there;
+the game's own operand writes in Chip RAM code (`$aaaaaaaa` placeholders, `$3b454`..., `$da2e`)
+are cached for instructions under `CACHE` as much as under `DCACHE`. A VERIFY demo game with
+`DCACHE` on the `a1200-040` (MMU and both caches emulated) played the A1200's shots and camera
+rests, and the route stayed at 50 fps on the `a1200-030` and `a1200-040`.
 
 A census of one moving-camera frame of the original (`tools/census.py`, 49,834 instructions, 30,562 accesses,
 interrupts not counted):

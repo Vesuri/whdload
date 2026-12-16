@@ -97,10 +97,12 @@ def fastcode():
     b = section('fc_blocks')
     blocks = [tuple(b[k:k + 3]) for k in range(0, len(b), 3)]
     c = section('fc_calls')
+    p = section('fc_patches')
     size = int(re.search(r'FC_SIZE\t+= \$([0-9a-f]+)', text).group(1), 16)
+    stubs = bytes.fromhex(''.join(re.findall(r'\$([0-9a-f]{4})', text.split('fc_stubs\n', 1)[1])))
     def copy(a):
         return next((FC_BASE + o + a - x for x, y, o in blocks if x <= a < y), None)
-    return blocks, section('fc_ops'), list(zip(c[::2], c[1::2])), size, copy
+    return blocks, section('fc_ops'), list(zip(c[::2], c[1::2])), size, copy, list(zip(p[::2], p[1::2])), stubs
 
 
 def load(snap):
@@ -132,13 +134,17 @@ def run(chip, hi_base, hi, regs, original, fast_code=False):
     cs.ok(L.uc_mem_write(uc, hi_base, hi, len(hi)))
     stop, entry, keep = STOP, 0x3b64c, []
     if fast_code:
-        blocks, ops, calls, size, copy = fastcode()
-        cs.ok(L.uc_mem_map(uc, FC_BASE, (size + 0xfff) & ~0xfff, 7))
+        blocks, ops, calls, size, copy, patches, stubs = fastcode()
+        cs.ok(L.uc_mem_map(uc, FC_BASE, (size + len(stubs) + 0xfff) & ~0xfff, 7))
         for x, y, o in blocks:
             cs.ok(L.uc_mem_write(uc, copy(x), chip[x:y], y - x))
         for a in ops:
             v = copy(struct.unpack('>I', chip[a:a + 4])[0])
             cs.ok(L.uc_mem_write(uc, copy(a), struct.pack('>I', v), 4))
+        cs.ok(L.uc_mem_write(uc, FC_BASE + size, stubs, len(stubs)))
+        for a, o in patches:          # jsr stub; nop; nop
+            seq = b'\x4e\xb9' + struct.pack('>I', FC_BASE + size + o) + b'\x4e\x71\x4e\x71'
+            cs.ok(L.uc_mem_write(uc, copy(a), seq, len(seq)))
         jmp = b'\x4e\xf9' + struct.pack('>I', copy(0x3b646))
         cs.ok(L.uc_mem_write(uc, 0x3b646, jmp, 6))
         stop, entry = copy(STOP), copy(0x3b64c)

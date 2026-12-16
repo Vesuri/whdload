@@ -60,3 +60,14 @@ fc_calls
 	dc.l	$1532a,$20
 	dc.l	$15350,$24
 	dc.l	0
+
+; The sequences replaced by jsr stub; nop; nop: address, stub's offset after
+; FC_SIZE. Then the stubs.
+fc_patches
+	dc.l	$1407e,$0
+	dc.l	$14096,$10
+	dc.l	0
+FC_STUBS	= 32
+fc_stubs
+	dc.w	$3206,$d241,$d241,$45f0,$11b0,$0001,$40a4,$4e75
+	dc.w	$3006,$d040,$d040,$45f0,$01b0,$0001,$40b4,$4e75

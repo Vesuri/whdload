@@ -328,12 +328,13 @@
     (setstack 10240)
     (noposition)
   )
-  ; Enhanced framerate is on in the installed icon, with the CPU caches;
-  ; CUSTOM1=0 restores the original. A 68000 or 68010 ignores it.
+  ; Enhanced framerate is on in the installed icon, with both CPU caches
+  ; (its code and buffers in Fast RAM use the data cache); CUSTOM1=0
+  ; restores the original. A 68000 or 68010 ignores it.
   (tooltype
     (dest (tackon #dest #prefix))
     (settooltype "CUSTOM1" "1")
-    (settooltype "CACHE" "")
+    (settooltype "DCACHE" "")
   )
 ))
 
