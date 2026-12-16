@@ -60,9 +60,9 @@ make server INSTANCE=x CMD='wait 30'; make server INSTANCE=x CMD='shot tmp/shots
 make server INSTANCE=x CMD=quit
 ```
 
-`SLAVE=original` boots the shipped 2.0. `WHD_ARGS='CUSTOM1=1'` is the real-time speed: the
-enhanced framerate on a 68020 or better, a cap on the 68000 ([internals.md](internals.md);
-2.0's installer sets `CUSTOM1=4`, its frame delay, which now turns it on).
+`SLAVE=original` boots the shipped 2.0. `WHD_ARGS='CUSTOM1=1'` enables **Enhanced framerate
+(68020+)**. It caps game speed on the 68000 ([internals.md](internals.md)). The 2.0
+installer's `CUSTOM1=4` also enables the option.
 
 ## Flying and profiling
 

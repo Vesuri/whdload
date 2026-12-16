@@ -9,7 +9,7 @@
 ; Translator:	vasm
 ;---------------------------------------------------------------------------*
 ; History:
-; Version 3.0b (2026-12-14) by Vesuri
+; Version 3.0b (2026-12-16) by Vesuri
 ; - Real-time speed (CUSTOM1) replaces the frame delay: the enhanced
 ;   framerate on a 68020 or better, a real-time cap on a 68000
 ; Version 2.0 (2025-11-20) by DJ Mike
@@ -81,11 +81,11 @@ _info		dc.b	"Installed and fixed by",10,"Dark Angel & DJ Mike",10
 	IFD	SLVDEBUG
 		dc.b	"!!! WARNING !!! DEBUG BUILD !!! "
 	ENDIF
-		dc.b	"Version 3.0b (14.12.2026)",0
-		dc.b	"$VER: F29Retaliator.Slave 3.0b (14.12.2026)",0
+		dc.b	"Version 3.0b (16.12.2026)",0
+		dc.b	"$VER: F29Retaliator.Slave 3.0b (16.12.2026)",0
 		even
 _config
-		dc.b	"C1:B:Real-time speed (smooth on 68020+);"
+		dc.b	"C1:B:Enhanced framerate (68020+);"
 		dc.b	0
 		even
 
@@ -397,6 +397,8 @@ _PL_Game_PAL	PL_START
 		PL_PS	$f350,_FixMemOffset		; fix bad use of SSP for end of chip mem
 		PL_PS	$db10,_BlitWaitFix		; Missing blitter wait
 		PL_PS	$db56,_BlitWaitFix2		; Missing blitter wait
+		PL_PSSA	$2b34,_PolygonFacing,$2b50	; test the whole polygon's winding
+		PL_PSSA	$2b5e,_PolygonFacing,$2b7a	; same test before viewport clipping
 		PL_IFC1
 		PL_PS	$a8c,_RealTimeCap		; real time on a 68000
 		PL_GA	$fb90,_FrameCountAddr
@@ -477,6 +479,8 @@ _PL_Game_Demo	PL_START
 		PL_PS	$f2f0,_FixMemOffset		; fix bad use of SSP for end of chip mem
 		PL_PS	$dade,_BlitWaitFix		; Missing blitter wait
 		PL_PSS	$db1c,.BlitWaitFix2,2		; Missing blitter wait
+		PL_PSSA	$2aa2,_PolygonFacing,$2abe	; $2b34
+		PL_PSSA	$2acc,_PolygonFacing,$2ae8	; $2b5e
 		PL_IFC1
 		PL_PS	$9ba,_RealTimeCap		; real time on a 68000
 		PL_GA	$fbb0,_FrameCountAddr
@@ -578,6 +582,8 @@ _PL_Game_US	PL_START
 		PL_NOPS	$100a8,1			; remove cache disable trap
 		PL_PS	$d872,_BlitWaitFix		; Missing blitter wait
 		PL_PS	$d8b8,_BlitWaitFix2		; Missing blitter wait
+		PL_PSSA	$2b90,_PolygonFacing,$2bac	; $2b34
+		PL_PSSA	$2bba,_PolygonFacing,$2bd6	; $2b5e
 		PL_IFC1
 		PL_PS	$abe,_RealTimeCap		; real time on a 68000
 		PL_GA	$fd20,_FrameCountAddr
@@ -707,6 +713,35 @@ _BlitWait	BLITWAIT
 ; Another missing wait in same function
 _BlitWaitFix2	bsr	_BlitWait
 		move.w	d0,$dff044
+		rts
+
+; The projected outline can start with three nearly collinear vertices.
+; Their winding can flip as projection rounds to pixels, hiding the whole face.
+; a1 = second copy of the packed x:y words, d6 = their length in bytes.
+; Sum the signed edge cross products in d3:d7. Vertices can be off screen.
+_PolygonFacing	movem.l	d3/a1,-(sp)
+		move.w	d6,d2
+		lsr.w	#2,d2
+		subq.w	#1,d2
+		move.l	-4(a1),d0			; close the outline, last vertex to first
+		moveq	#0,d3
+		moveq	#0,d7
+.edge		move.l	(a1),d1
+		move.l	d0,d5
+		swap	d5
+		muls.w	d1,d5				; previous x * next y
+		swap	d1
+		muls.w	d0,d1				; previous y * next x
+		sub.l	d1,d5
+		smi	d1
+		ext.w	d1
+		ext.l	d1
+		add.l	d5,d7
+		addx.l	d1,d3
+		move.l	(a1)+,d0
+		dbf	d2,.edge
+		tst.l	d3				; native BPL accepts front faces and zero area
+		movem.l	(sp)+,d3/a1
 		rts
 
 _FrameCountAddr	dc.l	-1				; address of game's field counter

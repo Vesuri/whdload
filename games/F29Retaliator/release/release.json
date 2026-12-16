@@ -9,6 +9,11 @@
       },
       "add": {},
       "remove": [],
+      "tooltypes": {
+        "F29RetaliatorHD/F29Retaliator.colicon": [
+          "CACHE"
+        ]
+      },
       "source": {
         "dir": "F29RetaliatorHD/src",
         "variants": [

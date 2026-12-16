@@ -6,7 +6,7 @@
 ;
 ; The flight main loop (game $6c0-$aa0, one pass a frame) keeps its simulation
 ; calls and loses its pure drawing: the clear, horizon, own aircraft, world,
-; cockpit and HUD, the swap, the VBL wait and the instruments. The messages
+; cockpit, HUD and view overlays, the swap, the VBL wait and the instruments. The messages
 ; ($26dc6) stay, as they decide how a touchdown ends, and frames draw them again
 ; with the end state kept. At the
 ; clear's call ($7ec) _EnSnap snapshots the camera (the 18 bytes $9fb6 that $aafe
@@ -68,6 +68,7 @@ EA_OWN		rs.l	1			; the player's aircraft, outside views
 EA_WORLD	rs.l	1
 EA_HUD		rs.l	1			; cockpit and HUD
 EA_MSG		rs.l	1			; messages
+EA_OVERLAY	rs.l	1			; pilot's head and outside-view overlays
 EA_SWAP		rs.l	1
 EA_COPPER	rs.l	1			; the copper list after a swap, 0 where the swap builds it
 EA_WARN		rs.l	1			; warnings, 0 where there are none
@@ -91,30 +92,41 @@ EA_CLRMOD	rs.l	1			; word, its modulo in bytes, then its width in words
 EA_TXPOS	rs.l	1			; words: text x, y, colour (one bit a plane)
 EA_FONT		rs.l	1			; the text glyphs, 5 rows of a word each
 EA_FINEP	rs.l	1			; word, the flight model's pitch in 1/64 degree
+EA_LADSIN	rs.l	1			; sine and cosine pairs used by the pitch ladder
+EA_LADLINE	rs.l	1			; clipped line, d1/d2 endpoints as packed x:y
+EA_LADNUM	rs.l	1			; the ladder's BCD numbers for a full turn
+EA_LADMASK	rs.l	1			; skip odd-numbered rungs in the early release
+EA_BACKBUF	rs.l	1			; long, the screen being drawn
 EA_SIZE		rs.b	0
 
 ; Later PAL release, game at GAMEADDR_PAL. The table _EnSetup copies the others over.
 G		equ	GAMEADDR_PAL
 _EnA		dc.l	G+$fb90,G+$9fb6,G+$9fca,G+$143a,G+$f30,G+$87ca,G+$1cef2
-		dc.l	G+$2cfc,G+$2cf8,G+$1d8f2,G+$af1a,G+$2d8e,G+$e836,G+$26dc6
+		dc.l	G+$2cfc,G+$2cf8,G+$1d8f2,G+$af1a,G+$2d8e,G+$e836,G+$26dc6,G+$b232
 		dc.l	G+$b0e,0,G+$183c8,G+$cb4c,G+$fdae,G+$a0b2,G+$fc8,G+$2d00
 		dc.l	G+$1178,G+$1d0b8,92,104,G+$a0b8,G+$186a6,G+$da18,G+$d1fc,G+$a1e4
 		dc.l	G+$9fa0,G+$9fa4,G+$8f9c,G+$118f2,G+$11ef6,G+$ba52
+		dc.l	G+$689a,G+$8fbe,G+$f1b4,0,G+$95c8
 ; Early PAL release ("Demo 2"), game at GAMEADDR_PAL
 _EnA_Demo	dc.l	G+$fbb0,G+$a36e,G+$a382,G+$13a4,G+$e9a,G+$8b88,G+$1c5da
-		dc.l	G+$2c6a,G+$2c66,G+$1cff6,G+$b1de,G+$2cfc,G+$e800,G+$26194
+		dc.l	G+$2c6a,G+$2c66,G+$1cff6,G+$b1de,G+$2cfc,G+$e800,G+$26194,G+$b4d0
 		dc.l	G+$a3c,G+$f470,0,G+$cd60,G+$fdd4,G+$a464,G+$f32,G+$2c6e
 		dc.l	G+$10e2,G+$1c7a0,92,104,G+$a46c,G+$18012,G+$da28,0,G+$a50c
 		dc.l	G+$a358,G+$a35c,G+$935a,G+$11842,G+$11e46,G+$bc66
+		dc.l	G+$7b68,G+$937c,G+$f170,1,G+$9980
 ; US release, game at GAMEADDR_US: smaller object records
 U		equ	GAMEADDR_US
 _EnA_US		dc.l	U+$fd20,U+$9d3c,U+$9d50,U+$1458,U+$f46,U+$8848,U+$1d20c
-		dc.l	U+$2d58,U+$2d54,U+$1dc5e,U+$ac9c,U+$2dea,U+$e5ea,U+$271bc
+		dc.l	U+$2d58,U+$2d54,U+$1dc5e,U+$ac9c,U+$2dea,U+$e5ea,U+$271bc,U+$af92
 		dc.l	U+$b50,0,U+$18672,U+$c8be,U+$ff3e,U+$9e38,U+$fde,U+$2d5c
 		dc.l	U+$118e,U+$1d3d4,78,90,U+$9e3e,U+$18950,U+$d77a,U+$cf74,U+$9f6c
 		dc.l	U+$9d26,U+$9d2a,U+$901a,U+$11c0e,U+$12214,U+$b7c4
+		dc.l	U+$6918,U+$903c,U+$ef7e,0,U+$966e
 	IFNE	_EnA_Demo-_EnA-EA_SIZE
 		FAIL	the address table's length
+	ENDC
+	IFNE	_EnA_US-_EnA_Demo-EA_SIZE
+		FAIL	the early PAL address table's length
 	ENDC
 
 ; The flight main loop's drawing calls, per release (later PAL offsets in the comments)
@@ -125,11 +137,14 @@ _PL_Game_PAL_Enh
 		PL_S	$818,6				; own aircraft
 		PL_S	$824,6				; world
 		PL_S	$a04,6				; cockpit and HUD
+		PL_S	$a3e,6				; rear-view head and outside-view overlays
 		PL_PS	$a44,_EnFrames			; swap, warnings, VBL wait, instruments
 		PL_SA	$a4a,$a62
 		PL_PS	$fc8,_EnObj			; objects: recorded in the step, blended in frames
 		PL_PSS	$d73c,_EnSweep,2		; radar sweep: by time, not by frame
 		PL_PS	$d178,_EnBeep			; warning beep: counted in steps
+		PL_PS	$ef00,_EnLadder			; pitch ladder, inside its native clip setup
+		PL_SA	$ef06,$f108
 		PL_END
 
 ; On a 68040 or 68060 the CPU clears and plots text faster than waited blits.
@@ -148,10 +163,13 @@ _PL_Game_Demo_Enh
 		PL_S	$7b8,6				; $818
 		PL_S	$7c4,6				; $824
 		PL_S	$94a,6				; $a04
+		PL_S	$984,6				; $a3e
 		PL_PS	$98a,_EnFrames			; swap, copper list, VBL wait, instruments
 		PL_SA	$990,$9a8
 		PL_PS	$f32,_EnObj			; $fc8
 		PL_PSS	$d782,_EnSweep,2		; $d73c
+		PL_PS	$eeb2,_EnLadder			; $ef00
+		PL_SA	$eeb8,$f0b8
 		PL_END
 
 _PL_Game_Demo_Fast
@@ -169,11 +187,14 @@ _PL_Game_US_Enh
 		PL_S	$850,6				; $818
 		PL_S	$85c,6				; $824
 		PL_S	$a3c,6				; $a04
+		PL_S	$a70,6				; $a3e
 		PL_PS	$a76,_EnFrames			; $a44
 		PL_SA	$a7c,$a94
 		PL_PS	$fde,_EnObj			; $fc8
 		PL_PSS	$d4b4,_EnSweep,2		; $d73c
 		PL_PS	$cef0,_EnBeep			; $d178
+		PL_PS	$ecc8,_EnLadder			; $ef00
+		PL_SA	$ecce,$eed0
 		PL_END
 
 _PL_Game_US_Fast
@@ -235,7 +256,9 @@ _EnT		dc.l	0				; time of the last step, in quarter fields
 _EnShown	dc.l	0				; field of the last frame shown
 _EnCost		dc.l	2				; fields from a frame's start to its swap
 _EnPrev		ds.b	CAM_SIZE			; camera at the previous step
+		ds.w	1				; followed by its fine HUD pitch
 _EnCur		ds.b	CAM_SIZE			; camera at the last step
+		ds.w	1
 _EnLive		ds.b	CAM_SIZE+COPY_SIZE		; live camera and copy while a frame draws
 _EnMode		dc.b	0				; 1 the step records objects, 2 a frame blends them
 		even
@@ -284,6 +307,7 @@ _EnSnap		movem.l	d0-d3/a0-a2,-(sp)
 		bsr	.shift
 		move.l	_EnA+EA_PLAYER(pc),a0
 		bsr	.shift
+		move.w	(a1),(a2)			; previous HUD pitch = last
 		bra	.done
 .shift		moveq	#POSE/2-1,d1
 .copy		move.w	(a1),(a2)+
@@ -338,8 +362,11 @@ _EnSnap		movem.l	d0-d3/a0-a2,-(sp)
 ; a degree on some steps and none on others. Where the whole degrees match the
 ; recorded pose, the poses take the fine pitch, in the drawing's steps of 4 (0.35
 ; degree); the camera too where it had the player's pitch (the cockpit).
-; a1 = a camera and player pose pair.
-_EnFine		moveq	#90,d2				; whole degrees, as $b7fa-$b822
+; a1 = a camera and player pose pair followed by HUD pitch, 32768 a turn.
+_EnFine		move.w	14(a1),d0
+		lsl.w	#3,d0
+		move.w	d0,CAM_SIZE(a1)			; default to the recorded camera angle
+		moveq	#90,d2				; whole degrees, as $b7fa-$b822
 		move.w	([_EnA+EA_FINEP,pc]),d1
 		asr.w	#6,d1
 		bsr	.deg
@@ -353,6 +380,7 @@ _EnFine		moveq	#90,d2				; whole degrees, as $b7fa-$b822
 		move.w	#90*64,d2			; then the 1/64 degrees
 		move.w	([_EnA+EA_FINEP,pc]),d1
 		bsr	.deg
+		move.w	d1,d2				; keep the model's angle for the HUD
 		ext.l	d1				; x 4096 / (360 x 64)
 		asl.l	#3,d1
 		divs.w	#45,d1
@@ -362,6 +390,10 @@ _EnFine		moveq	#90,d2				; whole degrees, as $b7fa-$b822
 		cmp.w	14(a1),d0
 		bne	.no
 		move.w	d1,14(a1)
+		ext.l	d2				; x 32768 / (360 x 64)
+		asl.l	#6,d2
+		divs.w	#45,d2
+		move.w	d2,CAM_SIZE(a1)
 .no		rts
 .deg		move.w	d2,d0				; d1 to -90..90 degrees as $bf7a, d2 = 90
 		neg.w	d0
@@ -494,7 +526,7 @@ _EnDraw		movem.l	d0-d7/a0-a6,-(sp)
 		move.w	16(a0),d1
 		move.w	12(a0),d2
 		jsr	([_EnA+EA_MATRIX,pc])
-		; the drawing calls of $7ec-$830 and $a04-$a10
+		; the drawing calls of $7ec-$830 and $a04-$a3e
 		lea	_EnTxOn(pc),a0			; text gathers from here to the frame's end
 		st	(a0)
 		jsr	([_EnA+EA_CLEAR,pc])
@@ -529,6 +561,7 @@ _EnDraw		movem.l	d0-d7/a0-a6,-(sp)
 		jsr	([_EnA+EA_MSG,pc])
 		move.l	_EnA+EA_STATE(pc),a0
 		move.w	(sp)+,(a0)
+		jsr	([_EnA+EA_OVERLAY,pc])		; rear-view head over the cockpit, as at $a3e
 		lea	_EnMode(pc),a0
 		clr.b	(a0)
 		lea	_EnTxOn(pc),a0
@@ -550,6 +583,141 @@ _EnDraw		movem.l	d0-d7/a0-a6,-(sp)
 		dbf	d1,.rest2
 		movem.l	(sp)+,d0-d7/a0-a6
 		rts
+
+; Pitch ladder. Work in 36 equal intervals around a turn, each 57 pixels apart.
+; Draw the nearest rung and its neighbours. Any farther rung is at least 85.5
+; pixels from the centre, beyond the corners of the HUD window.
+_EnLadder	movem.l	d0-d7/a0-a4,-(sp)
+		move.w	_EnPrev+CAM_SIZE(pc),d0
+		move.w	_EnCur+CAM_SIZE(pc),d1
+		sub.w	d0,d1				; interpolate pitch the short way
+		add.w	#$4000,d1
+		and.w	#$7fff,d1
+		sub.w	#$4000,d1
+		muls.w	_EnK+2(pc),d1
+		divs.w	_EnTick+2(pc),d1
+		add.w	d1,d0
+		and.w	#$7fff,d0
+		mulu.w	#36,d0
+		add.l	#$4000,d0			; round to the nearest rung
+		add.l	d0,d0
+		swap	d0
+		move.w	d0,d7				; rung index, 0..36
+		clr.w	d0
+		swap	d0
+		sub.l	#$8000,d0			; signed fraction of a rung, 16 bits
+		muls.w	#57,d0
+		asr.l	#8,d0
+		move.w	d0,d5				; signed distance in pixels, 8 fractional bits
+
+		move.l	_EnA+EA_LADSIN(pc),a0
+		move.w	([_EnA+EA_CAM,pc],12),d0		; the same bank angle as the horizon
+		movem.w	(a0,d0.w),d3-d4			; sin and cos, 15 fractional bits
+		moveq	#28,d0				; half-width in the direction (cos, -sin)
+		muls.w	d4,d0
+		lsl.l	#8,d0
+		move.l	d0,a3
+		moveq	#-28,d0
+		muls.w	d3,d0
+		lsl.l	#8,d0
+		move.l	d0,a4
+		add.w	#57*256,d5			; rung before the nearest one
+		subq.w	#1,d7
+		bpl.s	.first
+		moveq	#35,d7
+.first		moveq	#2,d6
+.rung		move.w	d5,d0
+		muls.w	d3,d0
+		move.l	d0,a1
+		move.w	d5,d1
+		muls.w	d4,d1
+		move.l	d1,a2
+		sub.l	a3,d0
+		sub.l	a4,d1
+		bsr.s	.pack
+		move.l	d1,d2				; label end
+		move.l	a1,d0
+		move.l	a2,d1
+		add.l	a3,d0
+		add.l	a4,d1
+		bsr.s	.pack
+		moveq	#15,d0
+		jsr	([_EnA+EA_LADLINE,pc])
+		bsr.s	.label
+		sub.w	#57*256,d5
+		addq.w	#1,d7
+		cmp.w	#36,d7
+		blo.s	.next
+		moveq	#0,d7
+.next		dbf	d6,.rung
+		movem.l	(sp)+,d0-d7/a0-a4
+		rts
+
+; Round the projected endpoint to pixels and pack it as x:y for the clipper.
+.pack		add.l	#(160<<23)+(1<<22),d0
+		add.l	#(50<<23)+(1<<22),d1
+		swap	d0
+		swap	d1
+		lsr.w	#7,d0
+		asr.w	#7,d1
+		swap	d0
+		move.w	d1,d0
+		move.l	d0,d1
+		rts
+
+; Plot the two 3x5 digits as a mask across two screen words. The game's number
+; routine forces x to a multiple of 4 so its single-word glyphs cannot cross a
+; word boundary. A pitch label's x can land on any pixel.
+.label		move.w	_EnA+EA_LADMASK+2(pc),d0
+		and.w	d7,d0
+		bne	.off
+		move.w	d2,d1
+		cmp.w	#10,d1
+		bls	.off
+		cmp.w	#92,d1
+		bhi	.off
+		swap	d2
+		cmp.w	#96,d2
+		bls	.off
+		cmp.w	#220,d2
+		bhi	.off
+		addq.w	#4,d1
+		mulu.w	#40,d1
+		move.l	([_EnA+EA_BACKBUF,pc]),a2
+		add.l	d1,a2
+		move.w	d2,d0
+		lsr.w	#4,d0
+		add.w	d0,d0
+		adda.w	d0,a2
+		move.l	_EnA+EA_LADNUM(pc),a0
+		moveq	#0,d0
+		move.b	(a0,d7.w),d0
+		move.w	d0,d1
+		lsr.w	#4,d0
+		and.w	#15,d1
+		mulu.w	#10,d0
+		mulu.w	#10,d1
+		move.l	_EnA+EA_FONT(pc),a0
+		lea	10*'0'(a0),a0
+		lea	(a0,d1.w),a1
+		adda.w	d0,a0
+		and.w	#15,d2
+		moveq	#4,d0
+		bsr	_EnTxFlush
+		BLITWAIT
+.row		moveq	#0,d1
+		move.w	(a1)+,d1
+		lsr.w	#4,d1
+		or.w	(a0)+,d1
+		swap	d1
+		lsr.l	d2,d1
+		or.l	d1,(a2)
+		or.l	d1,8000(a2)
+		or.l	d1,16000(a2)
+		or.l	d1,24000(a2)
+		lea	40(a2),a2
+		dbf	d0,.row
+.off		rts
 
 ;---------------------------------------------------------------------------
 ; Objects. Every object the drawing sees goes through the transform ($fc8), from the

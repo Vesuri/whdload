@@ -72,6 +72,7 @@ Offsets are into the unpacked files (each patch list is applied at the file's lo
 | timed button waits: credits and intro | | `$174b2 $174f8 $1752e $17578` | `$17cde $17d2a $17d60 $17daa` |
 | timed button wait: mission | `$13f00` | `$13d4c` | `$141d8` |
 | TRAPV made BVS (fails above a 68000) | `$244a`-`$248c` | `$23b8`-`$23fa` | done by the original |
+| `PL_PSSA _PolygonFacing`: use the full face for the winding test | `$2b34 $2b5e` | `$2aa2 $2acc` | `$2b90 $2bba` |
 | text plot SMC fix | `$114ea`-`$11576` | `$1143a`-`$114c6` | `$117f8`-`$11886` |
 | `PL_GA`: text plot code, its jump slot, the draw code to relocate | `$11590 $11576 $31fa` | `$114e0 $114c6 $41a4` | `$118a0 $11886 $3272` |
 
@@ -81,6 +82,18 @@ The game's character plot copies one of 32 OR/AND combinations of `$14` bytes of
 its loop before each character. The slave builds all 32 as complete routines at `$400` (in
 expansion memory when there is some), and the patched plot calls the one for the character
 through a jump slot (`move.l (4,pc),-(sp); rts`).
+
+### Terrain polygon winding
+
+In the later PAL release, Zulu Alert in the American desert flies toward sector 4E
+without control input. Near heading 179, 250 kt and 11,450 ft, a strip of river disappears
+on the shipped 2.0 slave and in enhanced mode. The projected five-vertex face at the start
+of the gap reaches `$2abc` in both frames. Between the two original-slave frames, the
+signed cross product of its first three projected vertices changes from +30 to -9 as
+the coordinates round to pixels. The signed double area of the full face stays positive
+(323 and 337). The original test therefore rejects a front-facing polygon.
+`_PolygonFacing` uses the signed area of the entire projected outline. The 68000 routine
+uses a 64-bit sum because the same test also runs before viewport clipping.
 
 ## Frame loop and game time
 
@@ -159,8 +172,9 @@ PAL releases' (`$c392`; early `$c834`), so its step is 1/8 s too.
 from a dump taken at `$6c0`, each write put down to the main-loop call that made it) on the
 runway and in low flight. Pure drawing, left out of the step: the clear `$87ca` (call site
 `$7ec`), horizon `$1cef2` (`$7f2`), own aircraft `$af1a` (`$818`), world `$2d8e` (`$824`),
-cockpit and HUD `$e836` (`$a04`), the swap `$b0e`, the VBL wait `$fcc6` and the instruments
-`$cb4c`. The simulation reads nothing they write but `$fdae` (the blit mode, set before use;
+cockpit and HUD `$e836` (`$a04`), view overlays `$b232` (`$a3e`), the swap `$b0e`, the VBL
+wait `$fcc6` and the instruments `$cb4c`. The simulation reads nothing they write but
+`$fdae` (the blit mode, set before use;
 a static crawl of each and its callees, `tmp/`-only, agrees). The messages `$26dc6` (`$a10`)
 look like drawing on the runway but decide a touchdown: on the ground (the high word of the
 height `$9fce` at ground level) they set end state 2 unless the gear `$a0c2` is down and
@@ -172,6 +186,11 @@ the object sort `$1d8f2` (`$804`; it sorts against the camera into the object re
 `$1f764` at `$8ac` and the collision test `$1d8cc` at `$8dc` read the result), the object
 scripts `$1d978` (`$80a`), `$1d1de` (`$81e`, per-pass counters), the collision passes
 `$17d70` and `$18892` (`$82a`, `$830`), sound `$23970` and the warnings `$183c8`.
+
+**View overlays.** F2 draws the pilot's head over the rear cockpit after the messages,
+through the same pass that draws the outside views' markings. The early PAL and US entry
+points are `$b4d0` and `$af92`. The enhanced frame runs this pass in the original draw
+order. F3 and F4 draw their side windows through the background pass and need no overlay.
 
 **What the drawing reads from the step.** The camera (18 bytes at `$9fb6`: x, y, z longs,
 angles `$9fc2`, `$9fc4`, `$9fc6`, written by `$aafe`), which `$70e`-`$744` copy to
@@ -203,6 +222,17 @@ in bursts. `_EnFine` gives the recorded poses the fine pitch (x 4096 / (360 x 64
 the camera's too where it had the player's pitch (the cockpit). The game's own state keeps
 its whole degrees. MEASURED (68040, stick held back): the frames' pitch moves 4 or 8 units a
 frame, against steps of 8 to 24 units before.
+
+**HUD pitch ladder.** The original ladder (later PAL `$eec8`, early PAL `$ee7a`, US
+`$ec90`) already read the blended camera. Its positioning interval did not divide a full
+turn evenly, so the ladder shifted as pitch wrapped through level. The later PAL and US
+releases also used different intervals for rung selection and placement. The two-digit text
+routine rounded X down to a multiple of four pixels. With the enhanced framerate on,
+`_EnFine` records a separate HUD pitch at 32768 units per turn. `_EnLadder` blends it on the
+same frame cadence as the camera and projects the three nearest rungs at consistent
+10-degree, 57-pixel intervals. It uses the game's clipped line routine and font, and rounds
+the endpoints and their labels to individual pixels. The early PAL release labels every
+20 degrees.
 
 **The loop.** `_EnSnap` replaces the clear's call: it keeps the last two steps' camera and
 player poses. It starts again without a blend after a gap of more than 3 steps (a pause)
