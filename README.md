@@ -31,7 +31,7 @@ ReadMe and only the files that changed replaced. Install it as you would the ori
 | Gunship Enhanced | JOTD | [2.0b (19.11.2026)](https://github.com/Vesuri/whdload/releases/tag/GunshipEnhanced-2.0b-20261119) |
 | Hard Drivin' Enhanced | JOTD | [4.0b (06.11.2026)](https://github.com/Vesuri/whdload/releases/tag/HardDrivinEnhanced-4.0b-20261106) |
 | Indianapolis 500 Enhanced | StingRay | [4.0b (11.11.2026)](https://github.com/Vesuri/whdload/releases/tag/Indianapolis500Enhanced-4.0b-20261111) |
-| Jimmy White's Whirlwind Snooker Enhanced | JOTD | [3.0b (15.12.2026)](https://github.com/Vesuri/whdload/releases/tag/JimmyWhitesWhirlwindSnookerEnhanced-3.0b-20261215) |
+| Jimmy White's Whirlwind Snooker Enhanced | JOTD | [3.0b (16.12.2026)](https://github.com/Vesuri/whdload/releases/tag/JimmyWhitesWhirlwindSnookerEnhanced-3.0b-20261216) |
 | Legends of Valour Enhanced | CFou! | [2.0b (09.11.2026)](https://github.com/Vesuri/whdload/releases/tag/LegendsOfValourEnhanced-2.0b-20261109) |
 | Links - The Challenge of Golf Enhanced | StingRay | [2.0b (25.11.2026)](https://github.com/Vesuri/whdload/releases/tag/LinksEnhanced-2.0b-20261125) |
 | Marble Madness Enhanced | JOTD | [3.0b (27.11.2026)](https://github.com/Vesuri/whdload/releases/tag/MarbleMadnessEnhanced-3.0b-20261127) |
