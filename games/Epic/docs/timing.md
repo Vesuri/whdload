@@ -276,10 +276,13 @@ Each frame projects effect copies at the selected snapshot's native drawing ages
 including the final frame of a retired entry. The projection hook restores the native
 records' transformed coordinates after each independent frame because target tracking
 reads them on the next tick. It saves up to 512 projections and records overflow in the
-verification build. The scheduler can omit a viewport when another draw would reach the
-next deadline, then forces a picture after two consecutive omissions if it is
-less than two periods behind. In `VERIFY`, `CUSTOM3=2` suppresses independent pictures and
-`CUSTOM3=3` permits at most one per detached tick for matched-state checks.
+verification build. Retiring a swap leaves the next field available for drawing. The
+scheduler uses `(next field − scheduled tick field) / period` as the blend fraction.
+The deadline field gets alpha 1 from the finished pose pair. Once that field starts,
+the next tick takes precedence and its first possible picture is for the following
+field. A draw that outlasts its intended field keeps the blend sampled when it started.
+In `VERIFY`, `CUSTOM3=2` suppresses independent pictures and `CUSTOM3=3` permits at most one
+per detached tick for matched-state checks.
 
 With independent drawing enabled, keyboard releases enter a bounded FIFO at the native
 keyboard interrupt, with the live mission field attached. A tick consumes up to

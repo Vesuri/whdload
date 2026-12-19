@@ -2,7 +2,8 @@
 
 The 2.1b implementation below covers disk v2 (SPS 1819), the HD edition
 (SPS 1820) and the mission disk. [Timing and validation](timing.md) records the
-measurements, native code offsets and observer commands.
+measurements, native code offsets and observer commands. The [frame-rate
+work](open-work.md#s1-results) records changes to the scheduler after 2.1b.
 
 ## P1. Capture a reference — complete
 

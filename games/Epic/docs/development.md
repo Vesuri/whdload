@@ -106,10 +106,11 @@ those CPUs' cache costs.
 
 `--scanout [N]` follows the APROF capture with a separate window because the
 instruction tracer used to capture pixels can affect cycle-exact execution.
-That window reports both its own swaps and the number of changes between
-consecutive scanouts. The opening counter covers the hooked presentation path
-and excludes fallback swaps on cast changes. Both windows leave the CPU
-stopped. Keep each capture inside one view or movie shot.
+That window reports its swaps, the distribution of swap counts per field and
+the number of changes between consecutive scanouts. Flight profiles also report
+late ticks, clock rebases and dropped keyboard releases. The opening counter
+covers the hooked presentation path and excludes fallback swaps on cast changes.
+Both windows leave the CPU stopped. Keep each capture inside one view or movie shot.
 
 | Route | Capture point |
 |---|---|

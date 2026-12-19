@@ -217,11 +217,8 @@ EPIC_FLIGHT_START:MACRO
 	bsr.w	_epic_input_begin
 	lea	_epic_cockpit_mode(pc),a0
 	clr.w	(a0)
-	move.l	#1,_epic_cockpit_cost-_epic_cockpit_mode(a0)
 	clr.l	_epic_cockpit_frames-_epic_cockpit_mode(a0)
 	clr.l	_epic_cockpit_detached-_epic_cockpit_mode(a0)
-	clr.l	_epic_cockpit_omitted-_epic_cockpit_mode(a0)
-	clr.w	_epic_cockpit_undrawn-_epic_cockpit_mode(a0)
 	lea	_epic_actor_blends(pc),a0
 	clr.l	(a0)
 	bsr.w	_epic_actor_reset

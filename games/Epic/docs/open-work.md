@@ -41,7 +41,7 @@ therefore reach 50 fps on the 030 from scheduling alone. That is a projection, n
 measurement. Chip accesses take 12.1 and 10.8 ms a picture, 37% and 35% of all time.
 They are the cost that does not shrink on a faster CPU.
 
-Two structural limits cause the idle time:
+Two structural limits caused the idle time in 2.1b:
 
 - **Five pictures in six fields at most.** `_epic_cockpit_present` draws only while the
   fields since the tick plus the last picture's cost (at least one) stay under the period.
@@ -156,6 +156,48 @@ What does not carry over: F-29 fills polygons with blitter area fills and runs e
 Chip RAM with no relocation table. Epic fills with CPU spans and already runs its code and
 globals from expansion memory; only its heap is in Chip (R3).
 
+### S1 results
+
+**S1 complete.** The flight scheduler targets the field after the latest retired swap,
+or the next live field if scanout has already advanced. It draws for the deadline field
+at alpha 1 from the finished pose pair. Once the deadline starts, it runs the tick before
+any further drawing. See the [scheduler and blend rules](timing.md#flight-timing-and-presentation).
+
+On the M1 cycle-exact 50 MHz 68030, each matched APROF window ran 240 PAL fields
+and advanced the player 40 times. The following 30-field scanout window captured
+at most one scheduled swap per field in each run.
+
+| Route | 2.1b → S1 swaps/s | 2.1b → S1 scanout pixel changes | 2.1b → S1 late ticks |
+|---|---:|---:|---:|
+| Mission disk, front cockpit | 33.28 → 41.60 | 5 → 5 | 0 → 0 |
+| Mission disk, F6 | 33.28 → 41.60 | 24 → 22 | 0 → 0 |
+| Disk v2, terrain cockpit | 16.64 → 24.96 | 22 → 25 | 0 → 0 |
+| HD AURIGA, external target camera | 8.32 → 20.80 | 5 → 12 | 0 → 20 |
+
+The mission-disk views gained a fifth swap per period. The light cockpit can
+produce identical consecutive pictures at the lowest throttle. The heavy AURIGA
+camera used previously idle fields. Some of its draws finished after the next
+deadline and delayed the start of a tick. The scheduled cadence held and neither
+build rebased the clock in these windows.
+
+Six mission-disk checkpoints through field 324 on the 030/MMU matched across
+`VERIFY` drawing modes with 0, 51 and 255 independent swaps. The route used
+throttle, mouse turns and sustained fire. The compared values included craft
+pose, controls, sampled axes, projectile counts, score, view and the scheduled
+field. All three runs recorded zero late ticks, clock rebases and dropped releases.
+For the mission-disk latency route, the mouse sample changed at field 559, committed
+yaw at 564 and the viewport at 566 in both builds. Temporary alpha-0, one-picture-per-tick
+builds produced identical scanout pixels across 16 consecutive fields.
+
+The current build completed mission-disk flight and returned through WHDLoad on the
+A500 with 512 KB Chip RAM, stock A1200 and 68040/MMU with 32 MB Zorro III. The latter
+published 100 swaps in 120 fields, with 20 detached ticks and zero late ticks.
+The HD AURIGA cockpit on the emulated 68060/MMU with DCACHE and 32 MB Zorro III
+went from 100 to 120 swaps in 120 PAL fields. Both builds advanced 20 detached ticks
+without lateness. The S1 build also published 120 swaps in 120 NTSC fields with
+17 detached ticks and zero late ticks. The PAL and NTSC S1 field-by-field samples
+each contained exactly one swap in each of 30 consecutive fields.
+
 ### Steps
 
 Work in the order listed. Judge each step on the cycle-exact 030 with the M1 tool. FS-UAE's
@@ -164,19 +206,6 @@ and instruction counts, never for cache effects.
 
 **Schedule**
 
-- **S1. Draw for the next display field, without the five-in-six ceiling.** Replace the
-  `_epic_cockpit_present` policy, together with its omission and forced-picture counters,
-  with these rules:
-  - The next picture is for the field after the last published one. Its alpha is (that
-    field − tick field) / period, clamped to [0, 1].
-  - When that field reaches the next deadline, return so that the tick runs first, then
-    draw.
-  - The picture for the tick's own field (alpha 1 of the finished pair) is drawn before the
-    tick.
-
-  Draw as fast as frames go, in one mode. Check that matched tick states are unchanged
-  (VERIFY `CUSTOM3=2`/`3`, [timing](timing.md)). Expect light scenes on the 060 to go from
-  5 to 6 pictures a tick.
 - **S2. Retire the back buffer lazily.** Drop the `.retire` loop after the native swap
   (`$17afe`), which costs 9.1 ms a picture. Record the publication field instead, return to
   the scheduler, and wait for that field to pass only before the next write into the back
@@ -286,7 +315,7 @@ and instruction counts, never for cache effects.
   - matched world state with 0, 1 and n pictures a tick;
   - an alpha-0 build repeating the tick's picture pixel for pixel;
   - input-to-picture latency;
-  - late-tick, rebase and omission counters;
+  - late-tick and rebase counters, plus swaps per field;
   - consecutive-picture review on the 030.
 - **V2. Machines.** Run the minimal matrix (a500, a1200, a1200-030, a1200-040) after each
   finished step. Once before release, also run the 68060, NTSC, a 28 MHz 68020 with Fast

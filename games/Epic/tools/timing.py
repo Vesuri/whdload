@@ -179,8 +179,8 @@ class Reader:
                                        for i in range(4)],
                  'motion_scale': struct.unpack_from('>H', b, 0x5138 + world)[0]}
         if self.args.presentation_stats is not None:
-            frames, ticks, omitted = struct.unpack('>III', self.read(self.args.presentation_stats, 12))
-            state.update(scheduled_swaps=frames, ticks_without_viewport=ticks, omitted_viewports=omitted)
+            frames, ticks = struct.unpack('>II', self.read(self.args.presentation_stats, 8))
+            state.update(scheduled_swaps=frames, ticks_without_viewport=ticks)
         if self.args.input_stats is not None:
             produced, consumed, paused, key, *counts = struct.unpack(
                 '>BBBBIII', self.read(self.args.input_stats, 16))
@@ -287,10 +287,10 @@ class FrameReader(Reader):
             source, = struct.unpack('>I', self.read(self.symbol('_epic_input_source'), 4))
             if source != self.base + clock_offset:
                 raise ValueError('stop in active flight before measuring')
-            for key, symbol in (('scheduled_swaps', '_epic_cockpit_frames'),
-                                ('detached_ticks', '_epic_cockpit_detached'),
-                                ('omitted_viewports', '_epic_cockpit_omitted')):
-                state[key], = struct.unpack('>I', self.read(self.symbol(symbol), 4))
+            swaps, ticks = struct.unpack('>II', self.read(self.symbol('_epic_cockpit_frames'), 8))
+            state.update(scheduled_swaps=swaps, detached_ticks=ticks)
+            counts = struct.unpack('>III', self.read(self.symbol('_epic_input_dropped'), 12))
+            state.update(zip(INPUT_COUNTERS, counts))
             a4 = self.base + VERSIONS[self.args.version]['a4']
             world = 0x1fc if self.args.version == 'mission' else 0
             controls = 0x34 if world else 0
@@ -394,7 +394,7 @@ def frames(args):
         path.unlink(missing_ok=True)
 
     counts = {key: (after[key] - before[key]) & 0xffffffff
-              for key in ('scheduled_swaps', 'detached_ticks', 'omitted_viewports') if key in before}
+              for key in ('scheduled_swaps', 'detached_ticks', *INPUT_COUNTERS) if key in before}
     if args.scene:
         counts['script_updates'] = pcs.get(r.base + VERSIONS[args.version]['ship_step'], (0, 0))[1]
     else:
@@ -412,12 +412,19 @@ def frames(args):
         # raw cost window with a separate window that compares pixels and swaps.
         r.picture_digest()  # Repark after aprof stop before counting scanout fields.
         start = r.frame_state()
-        picture = r.picture_digest()
+        swap_count = start['scheduled_swaps']
+        swap_address = r.symbol('_epic_opening_swaps' if args.scene else '_epic_cockpit_frames')
+        swaps_per_field = Counter()
+        picture = None
         changes = 0
-        for _ in range(1, args.scanout):
+        for _ in range(args.scanout):
             following = r.picture_digest()
-            changes += picture != following
+            if picture is not None:
+                changes += picture != following
             picture = following
+            count, = struct.unpack('>I', r.read(swap_address, 4))
+            swaps_per_field[(count - swap_count) & 0xffffffff] += 1
+            swap_count = count
         end = r.frame_state()
         elapsed_fields(start, end, args.scanout)
         # Each screenshot shows the scanout ending at the start boundary of
@@ -425,6 +432,7 @@ def frames(args):
         changes += picture != r.picture_digest()
         result['scanout'] = {'fields': args.scanout, 'before': start, 'after': end,
                              'scheduled_swaps': (end['scheduled_swaps'] - start['scheduled_swaps']) & 0xffffffff,
+                             'swaps_per_field': dict(sorted(swaps_per_field.items())),
                              'displayed_picture_changes': changes,
                              'displayed_picture_changes_per_second': changes * args.fields * 1000
                              / (args.scanout * total_ms)}
@@ -439,10 +447,10 @@ def print_frame_report(result):
         scan = result['scanout']
         print(f"Scanout over the following {scan['fields']} fields: {scan['displayed_picture_changes']} "
               f"picture changes ({scan['displayed_picture_changes_per_second']:.2f}/s), "
-              f"{scan['scheduled_swaps']} scheduled swaps")
+              f"{scan['scheduled_swaps']} scheduled swaps, {max(scan['swaps_per_field'])} max per field")
     if 'detached_ticks' in result:
         print(f"{result['player_updates']} player updates, {result['detached_ticks']} detached ticks, "
-              f"{result['omitted_viewports']} omitted viewports")
+              f"{result['late_ticks']} late ticks, {result['clock_rebases']} clock rebases")
     else:
         print(f"{result['script_updates']} actor script updates")
     print('\n| Flat PC cost | Window ms | ms per scheduled swap |\n|---|---:|---:|')
@@ -511,7 +519,7 @@ def flight(args):
                   'displacement': [b - a for a, b in zip(before['xyz'], after['xyz'])]}
         if args.scanout:
             window['displayed_picture_changes'] = picture_changes
-        for counter in ('scheduled_swaps', 'ticks_without_viewport', 'omitted_viewports', *INPUT_COUNTERS):
+        for counter in ('scheduled_swaps', 'ticks_without_viewport', *INPUT_COUNTERS):
             if counter in after:
                 window[counter] = (after[counter] - before[counter]) & 0xffffffff
         # Native zero-angle motion at speed 32 adds floor(32767 * 32 / 65536)

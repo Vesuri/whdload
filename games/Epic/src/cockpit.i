@@ -412,8 +412,6 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	clr.l	(a0)
 .raster
 	bsr.w	_epic_hud_paint
-	lea	_epic_cockpit_undrawn(pc),a0
-	clr.w	(a0)
 	adda.l	#$17c08,a2
 	move.l	a2,42(sp)
 	move.w	(sp)+,ccr
@@ -496,10 +494,10 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	movea.l	(sp)+,a0
 	rts
 
-; Called between completed world passes. A0/A1 and D1 retain the scheduler's
-; clock, counter and next interval. Recheck the field before another draw.
-; If a detached tick has no time for a picture, leave the previous buffer
-; on screen. Force a picture after two consecutive omissions.
+; A0/A1 and D1 are the scheduled tick field, live field clock and period.
+; Draw retires the previous publication before returning, so the next
+; available scanout is live + 1. Include the deadline field at alpha 1
+; with the finished pose pair. Hand off to the world once that field starts.
 \1_present
 	move.b	_epic_cockpit_mode(pc),d0
 	beq.w	.out
@@ -511,40 +509,13 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	move.l	a1,a6
 	move.l	d1,d7
 .next
-	move.l	(a6),d6
-	move.l	d6,d0
+	move.l	(a6),d0
 	sub.l	(a5),d0
-	move.l	d7,d1
-	add.l	d7,d1
-	cmp.l	d1,d0
-	bge.s	.finished              ; several world ticks are already due
-	add.l	_epic_cockpit_cost(pc),d0
-	bpl.s	.nonnegative
-	moveq	#0,d0
-.nonnegative
 	cmp.l	d7,d0
-	blo.s	.draw
-	move.b	_epic_cockpit_mode(pc),d0
-	bmi.s	.finished
-	lea	_epic_cockpit_undrawn(pc),a0
-	cmpi.w	#2,(a0)
-	bhs.s	.force
-	addq.w	#1,(a0)
-	lea	_epic_cockpit_omitted(pc),a0
-	addq.l	#1,(a0)
-	bra.s	.finished
-.force
-	move.l	d7,d0
-.draw
+	bhs.s	.finished              ; tick due, or native clock reset
+	addq.w	#1,d0
 	move.w	d7,d1
 	bsr	\1_draw
-	move.l	(a6),d0
-	sub.l	d6,d0
-	bne.s	.cost
-	moveq	#1,d0
-.cost
-	lea	_epic_cockpit_cost(pc),a0
-	move.l	d0,(a0)
 	move.b	_epic_presentation_mode(pc),d0
 	cmpi.b	#3,d0                  ; verification with at most one picture per tick
 	beq.s	.finished
@@ -720,16 +691,10 @@ _epic_cockpit_mode
 	dc.b	0                    ; ordinary, deferred (+1), presentation (-1)
 _epic_cockpit_history
 	dc.b	0
-_epic_cockpit_cost
-	dc.l	1                    ; measured fields from render start to retirement
 _epic_cockpit_frames
 	dc.l	0
 _epic_cockpit_detached
 	dc.l	0
-_epic_cockpit_omitted
-	dc.l	0
-_epic_cockpit_undrawn
-	dc.w	0
 _epic_camera_current
 	dcb.b	20,0
 _epic_camera_previous
