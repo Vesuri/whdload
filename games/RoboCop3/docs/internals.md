@@ -80,6 +80,13 @@ directory at `$3078`, reads the file's first sector and calls the loader's decru
   them. Its original unconditional branch discards the result and the
   successful probe restores the operands and port state. The slave returns
   at entry to avoid executing stale instruction bytes with the cache and MMU on.
+- In `VERIFY`, Police Strike runs the setup of two self-modifying traffic
+  routines separately from the code they update. The 68060 faulted while
+  fetching an old operand even with `NoCache`. The staged setup branches
+  to the original body to restart instruction fetch. The native routines
+  restore their instructions before the slave restores cache settings.
+  The NTSC contact and waypoint reads are at `DRIVING.3D +$b118` and
+  `+$fefa`. The PAL counterparts are at `+$b176` and `+$ff58`.
 
 ### Cache handlers
 

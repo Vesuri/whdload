@@ -1,18 +1,32 @@
 # Open work
 
-The 1.4b slave fixes fast-CPU failures in Gyropack Trials, Mediabreak and
-Police Strike. Hardware gameplay remains pending.
+The 1.4b slave fixes fast-CPU failures in the Gyropack Trials renderer linker,
+the Mediabreak abort path and the Police Strike hardware probe. The measurements
+and remaining timing work are in [arcade-performance.md](arcade-performance.md).
 
-## Candidates
+Hardware gameplay and the remaining long arcade routes are pending.
 
-Not started and not measured; each needs its own investigation first.
+## Remaining work
 
-1. **Game time and frame rate.** A filled-polygon 3D game: find its frame loop, what paces
-   it, and what an A500 and faster machines reach. The playbooks' fixed-time and
-   simulation/presentation docs apply.
+1. **O1. Game time and frame rate** (in progress).
+
+   - **O1b. Prove skipped draws preserve world state** (in progress).
+     - **O1b1. Corridor combat** (in progress). Replace the full Fast RAM
+       combat raster with equivalent visibility for the foreground aim read
+       and the interrupt query against the last completed world image.
+   - **O1c. Implement independent pacing and interpolation** (in progress).
+     - **O1c1. PAL preview cost** (in progress). Reduce the cost of previews in
+       longer driving and cockpit flight on the 68040. Verify that a late
+       PAL preview can abort and resume interpolation under load.
+     - **O1c2. Overdue world updates** (in progress). Extend field-indexed
+       input to driving, flight and the duel. Verify consecutive misses and
+       stage transitions under sustained render load.
+     - **O1c3. Accelerator validation** (pending). Verify pacing, rendering,
+       audio and memory behavior on physical accelerators before release
+       integration.
 2. **The slave's age.** A `ws_Version` 10 slave: no keyboard patch (the quit key is left to
    WHDLoad's own handling), the high scores saved only for registered users, no
-   `ws_config`. A rewrite on a current slave header would come before features.
-3. **Memory.** The boot needs 1 MB of fast memory beside the 1 MB chip on this setup, more
-   than the ReadMe states ([development.md](development.md)); find out whether that is
-   WHDLoad 20's own need or something the game or slave asks for.
+   `ws_config`. Use the minimum header version needed for the arcade enhancement option.
+3. **Memory.** Inventory DMA reads and writes before assigning CPU-only tables and
+   work buffers to optional WHDLoad expansion memory. Audit renderer paths that use
+   A7 as a graphics pointer before moving the supervisor stack.

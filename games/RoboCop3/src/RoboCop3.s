@@ -32,7 +32,12 @@ _base		SLAVE_HEADER			;ws_Security + ws_ID
 		dc.w	0			;ws_DontCache
 _keydebug	dc.b	0			;ws_keydebug
 _keyexit	dc.b	$59			;ws_keyexit = F10
+		IFD	VERIFY
+VerifyExpSize	= $21000
+_expmem		dc.l	-VerifyExpSize	; optional arcade verification workspace
+		ELSE
 _expmem		dc.l	0			;ws_ExpMem
+		ENDC
 		dc.w	_name-_base		;ws_name
 		dc.w	_copy-_base		;ws_copy
 		dc.w	_info-_base		;ws_info
@@ -159,6 +164,17 @@ _tags		dc.l	WHDLTAG_Private3	;non-zero for registered users
 _registered	dc.l	0
 		dc.l	WHDLTAG_MONITOR_GET
 _monitor	dc.l	0
+		IFD	VERIFY
+		dc.l	WHDLTAG_CUSTOM2_GET
+_verify_preview_control dc.l 0
+		dc.l	WHDLTAG_CUSTOM3_GET
+_verify_cursor_tape dc.l 0
+		dc.l	WHDLTAG_CUSTOM4_GET
+_verify_pacing	dc.l	0
+		dc.l	WHDLTAG_CUSTOM5_GET
+_verify_raster_pass
+		dc.l	0
+		ENDC
 		dc.l	TAG_DONE
 
 ;--------------------------------
@@ -283,6 +299,13 @@ _LoadFile	movem.l	d0-a6,-(sp)
 		bne.b	.done
 		bsr.w	_PatchMediaBreak
 		bsr.w	_PatchDrivingProbe
+		IFD	VERIFY
+		bsr.w	_PatchDriveContactCache
+		bsr.w	_PatchDriveWaypointCache
+		bsr.w	_VerifyCorridor
+		bsr.w	_InstallCorridorPacing
+		bsr.w	_InstallArcadePacing
+		ENDC
 .done
 		movem.l	(sp)+,d0-a6
 		rts
@@ -385,6 +408,65 @@ _PatchDrivingProbe
 		jmp	(resload_FlushCache,a0)
 .done		rts
 
+		IFD	VERIFY
+; OCP Tower and Crazed Punks use the same two corridor raster calls.
+; CUSTOM5 selects the native enemy counter value at which to skip them.
+; Both arms retain the clear, collision and actor passes and the aim read.
+CORRIDOR_AI_COUNTER = GAME_OVERLAY+$13084
+CORRIDOR_DRAW1	= $6e6
+CORRIDOR_DRAW2	= $6fe
+CORRIDOR_RASTER	= RENDERER+$1ed8
+
+_VerifyCorridor	lea	(GAME_OVERLAY).l,a2
+		cmpi.l	#$61000024,($5ca,a2)	; first VBL wait in the live loop
+		bne.b	.done
+		cmpi.l	#$4eb90007,(CORRIDOR_DRAW1,a2)
+		bne.b	.done
+		cmpi.w	#$902c,(CORRIDOR_DRAW1+4,a2)
+		bne.b	.done
+		cmpi.l	#$4eb90007,(CORRIDOR_DRAW2,a2)
+		bne.b	.done
+		cmpi.w	#$902c,(CORRIDOR_DRAW2+4,a2)
+		bne.b	.done
+		cmpi.l	#$4eb90002,($724,a2)	; the foreground aim read
+		bne.b	.done
+		cmpi.w	#$6ffe,($728,a2)
+		bne.b	.done
+		cmpi.l	#$203ae1aa,(CORRIDOR_RASTER).l
+		bne.b	.done
+		lea	(_VerifyCorridorDraw,pc),a0
+		move.l	a0,(CORRIDOR_DRAW1+2,a2)
+		move.l	a0,(CORRIDOR_DRAW2+2,a2)
+		lea	(_verify_raster_skips,pc),a0
+		clr.w	(a0)
+		move.l	(_resload,pc),a0
+		jmp	(resload_FlushCache,a0)
+.done		rts
+
+		dc.b	"RCR1"
+_verify_raster_skips
+		dc.w	0
+_VerifyCorridorDraw
+		move.w	sr,-(sp)
+		movem.l	d0/a0,-(sp)
+		move.l	(_verify_raster_pass,pc),d0
+		beq.b	.draw
+		cmp.w	(CORRIDOR_AI_COUNTER).l,d0
+		bne.b	.draw
+		lea	(_verify_raster_skips,pc),a0
+		addq.w	#1,(a0)
+		movem.l	(sp)+,d0/a0
+		move.w	(sp)+,sr
+		rts
+.draw		movem.l	(sp)+,d0/a0
+		move.w	(sp)+,sr
+		jmp	(CORRIDOR_RASTER).l
+		INCLUDE	corridor-verify.i
+		INCLUDE	arcade-verify.i
+		INCLUDE	arcade-snapshot.i
+		INCLUDE	drive-road.i
+		INCLUDE	duel-query.i
+		ENDC
 
 ; a0 = the game's three cache handlers, at +0, +$10 and +$1c: jump to ours
 _PatchTraps	move.w	d0,(a0)
