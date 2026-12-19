@@ -1,3 +1,17 @@
+Epic Enhanced
+Short: Epic Enhanced WHDLoad install
+
+Version 2.1b (19.12.2026)
+- Stabilised flight speed on 68020 and later in disk v2, the HD version
+  and the mission disk. The world advances once per six PAL fields,
+  with the same average pace in NTSC.
+- Paced the opening, ALERT and launch animations on faster CPUs.
+- Added independent, interpolated drawing on 68030 and later, with
+  the original mission clock, collision and targeting rules.
+- Fixed the CEPHEUS patrol crash in disk v2 and the HD version.
+- The HD version plays the full title music with 512 KB Chip RAM.
+
+Original WHDLoad install by Graham, resourced by Wepl and updated by JOTD.
 
 
 	THIS PACKAGE COMES WITH ABSOLUTELY NO WARRANTY OF ANY KIND, EITHER
@@ -24,7 +38,7 @@
 	installation mode.
 
 
-	You need 0.5 MB ChipMem and 1.0 MB OtherMem.
+	You need 0.5 MB ChipMem and 0.5 MB expansion memory for either slave.
 	You can quit the game by pressing F10 (key can be changed with
 	Tooltype "QuitKey=")
 
@@ -32,11 +46,10 @@
 	Highscores are saved to HD.
 
 
-	ATTENTION! The mission code "CEPHEUS" (mission 3) will
-	crash the game. This was also a problem of both disk
-	versions i have seen (HD version is ok!)
-	I have not found the reason for this yet, however, all
-	other codes work fine.
+	The CEPHEUS mission code starts mission 3. A broken patrol route
+	in this mission is repaired for disk v2 (SPS 1819) and the hard disk
+	version (SPS 1820). A CEPHEUS crash was also reported for disk v1,
+	which was unavailable for verification.
 
 	To get the code for mission 4 you'll have to finish
 	both, mission 2 and 3 without dying, but as these
@@ -46,9 +59,15 @@
 	The "CUSTOM1" tooltype is used as a switch for starting
 	the standard or mission disk game.
 
-    On the hard disk installable version, the "CEPHEUS" mission
-	code works properly. The "mission disk" isn't supported here.
-	
+	Use Epic_1MB.slave for the HD-installable edition (SPS 1820).
+	It keeps the original slave name and plays the full title music
+	with 512 KB Chip RAM. Use the standard Epic.slave for the
+	mission disk.
+
+	CUSTOM2=1 selects the original timing and drawing. CUSTOM3=4
+	keeps the timing fixes with original drawing. On a 68020,
+	CUSTOM3=1 enables independent drawing.
+
 Version 2.0 (31.10.2022) done by JOTD:
 
 - enabled caches for better speed (issue #0002560)
@@ -65,11 +84,3 @@ Version 2.0 (31.10.2022) done by JOTD:
 Version 1.x done by Wepl
 
 - previous releases, run in chipmem only, only supports non-HD versions.
-
-Note: the HD installed version (SPS1820) uses a different slave with 1MB chip, so
-music plays in the intro. If you want to use that version but only have 512k chip,
-you can replace the slave with the other slave (for diskimage version). The only drawbacks willbe:
-
-- no music in the first part of the intro (credits)
-- useless "select mission disk" option in whdload splash screen
-- message saying that password crashes the game while actually it doesn't.

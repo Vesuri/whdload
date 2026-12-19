@@ -18,6 +18,7 @@
 	INCLUDE whdmacros.i
 	INCLUDE	exec/memory.i
 	INCLUDE	lvo/exec.i
+	INCLUDE	graphics/modeid.i
 
 	IFD	BARFLY
 	OUTPUT	"wart:e/Epic/Epic.Slave"
@@ -32,13 +33,22 @@
 
 ;CHIP_ONLY
 
+; The original package's Windows makefile still uses this build switch.
+	IFD	ONEMEG_CHIP
+	IFND	HD_SLAVE
+HD_SLAVE = 1
+	ENDC
+	ENDC
+
 CHIPMEMSTART=$2000
 EXPMEMSIZE=$80000
-	IFD	ONEMEG_CHIP
-CHIPMEMSIZE=$C0000
-	ELSE
 CHIPMEMSIZE=$80000	
-	ENDC
+
+HD_FAST_START=$30000
+HD_STAR_TABLE_SIZE=103424
+HD_TITLE_SIZE=$3233e
+HD_TITLE_COPY_SIZE=(HD_TITLE_SIZE+3)&$fffffffc
+HD_CHIP_RESERVE=$4000
 	
 	IFD	CHIP_ONLY
 FAKEFASTMEMSIZE=EXPMEMSIZE
@@ -71,37 +81,23 @@ _expmem		dc.l	FASTMEMSIZE			;ws_ExpMem
 		dc.w	0                       ;ws_kickcrc
 		dc.w	_config-_base		;ws_config
 _config
-	IFND	ONEMEG_CHIP
+	IFND	HD_SLAVE
     dc.b    "C1:B:select mission disk;"
 	ENDC
+    dc.b    "C2:B:Original game timing;"
     dc.b	0
 _data
 	dc.b	"data",0
 	
 ;============================================================================
 
-	IFD BARFLY
-	IFND	.passchk
-	DOSCMD	"WDate  >T:date"
-.passchk
-	ENDC
-	ENDC
-
 DECL_VERSION:MACRO
-	dc.b	"2.0"
-	IFD BARFLY
-		dc.b	" "
-		INCBIN	"T:date"
-	ENDC
-	IFD	DATETIME
-		dc.b	" "
-		incbin	datetime
-	ENDC
+	dc.b	"2.1b (19.12.2026)"
 	ENDM
 	
 _name		
-	IFD	ONEMEG_CHIP
-	dc.b	'Epic (1MB chip)'	
+	IFD	HD_SLAVE
+	dc.b	'Epic (HD)'
 	ELSE
 	dc.b	'Epic & Mission Disk'
 	ENDC
@@ -118,10 +114,14 @@ _info		dc.b	'adapted by Graham/Wepl/JOTD',$A
 		dc.b	'Entrycodes:',10
 		dc.b	'2-AURIGA  3-CEPHEUS  4-APUS  5-MUSCA',10
 		dc.b	'6-PYXIS  7-CETUS  8-FORNAX  9-CAELUM  10-CORVUS',10
-		IFND	ONEMEG_CHIP
-		dc.b	'Warning: CEPHEUS will crash Epic!'
+		IFND	HD_SLAVE
+		dc.b	'Disk v1: see ReadMe for CEPHEUS.'
 		ENDC
 		dc.b	0
+_version
+	dc.b	"$VER: Epic "
+	DECL_VERSION
+	dc.b	0
 mission.MSG	dc.b	'mission',0
 CODE.MSG	dc.b	'CODE',0
 _num		dc.b	1
@@ -138,6 +138,9 @@ _start	;	A0 = resident loader
 	lea	(_resload,pc),a1
 	move.l	a0,(a1)
 	move.l	a0,a2			;A2 = _resload
+	lea	(_tags,pc),a0
+	jsr	(resload_Control,a2)
+	bsr.w	_epic_choose_presentation
 
 	IFD		CHIP_ONLY
 	lea		_expmem(pc),a0
@@ -196,16 +199,17 @@ WCPU_VAL = WCPUF_Exp_CB|WCPUF_Slave_CB|WCPUF_IC|WCPUF_DC|WCPUF_BC|WCPUF_SS|WCPUF
 	pea fake_availmem(pc)
 	move.l  (a7)+,(a0)
 
-	; configure fake memory
-	; chip already configured
-	; set fastmem. Note: in chip_only mode
-	; the fastmem size will be 0
+	; Reserve the CPU-only star lookup table ahead of the fake Exec Fast pool.
 	move.l  _expmem(pc),a3
-	add.l	#$30000,a3	; program size is $2fxxx
+	add.l	#HD_FAST_START,a3
+	lea	_hd_star_table(pc),a0
+	move.l	a3,(a0)
+	add.l	#HD_STAR_TABLE_SIZE,a3
 	lea free_fastmem(pc),a0
 	move.l  a3,(a0)+    ; start
 
-	add.l   #EXPMEMSIZE,a3   ; minus stack
+	move.l  _expmem(pc),a3
+	add.l   #EXPMEMSIZE,a3   ; exclusive end of the granted block
 	move.l  a3,(a0) ; top
 	
 	lea		main_file_name(pc),a0
@@ -278,8 +282,6 @@ WCPU_VAL = WCPUF_Exp_CB|WCPUF_Slave_CB|WCPUF_IC|WCPUF_DC|WCPUF_BC|WCPUF_SS|WCPUF
 
 	
 	
-	lea	(_tags,pc),a0
-	jsr	(resload_Control,a2)
 	move.l	(_c1,pc),d0
 	beq.w	_normalgame
 
@@ -353,13 +355,97 @@ _plm2	PL_START
 	
 	; "remove trap" 68000 vector replaced by a flush
 	PL_P	$5cf2,_flushcache_trap
-	
+
+	; Apply flight hooks after the program's own relocation pass.
+	PL_PS	$9aaa,_epic_md_after_reloc
+	PL_S	$9ab0,$9ac8-$9ab0
 	
 	PL_END
 
 _load_sound_buffer
 	move.l	sound_buffer(pc),a0
 	rts
+
+_hd_get_star_table
+	move.l	_hd_star_table(pc),d0
+	rts
+
+_hd_star_table
+	dc.l	0
+
+_hd_start_title_music
+	bsr.s	_hd_copy_title_music
+	bne.s	_hd_play_title_music
+	; Skip the active flag and interrupt hookup when the copy cannot be made.
+	addi.l	#$9600-$95f0,(sp)
+	rts
+
+_hd_reset_title_music
+	move.l	_hd_title_chip(pc),d0
+	bne.s	_hd_play_title_music
+	rts
+
+_hd_play_title_music
+	movea.l	d0,a0
+	movea.l	_expmem(pc),a1
+	adda.l	#$2d27e,a1
+	jmp	(a1)
+
+_hd_copy_title_music
+	movem.l	d1-d2/a1-a5,-(sp)
+	move.l	_hd_title_chip(pc),d0
+	bne.s	.done
+	move.l	a0,d0
+	beq.s	.done
+	movea.l	a0,a3
+	move.l	_expmem(pc),a5
+	movea.l	a5,a1
+	adda.l	#$2a52c,a1	; first native allocation record, the title module
+	moveq	#0,d0
+	cmpa.l	(a1),a3
+	bne.s	.done
+	cmpi.l	#HD_TITLE_SIZE,4(a1)
+	bne.s	.done
+	movea.l	a5,a4
+	adda.l	#$20cc2,a4
+	movea.l	a5,a1
+	adda.l	#$19dc0,a1	; native heap allocation with a zero result on failure
+	move.l	#HD_TITLE_COPY_SIZE+4,d0	; the tracker clears a long after the samples
+	jsr	(a1)
+	tst.l	d0
+	beq.s	.done
+	movea.l	a3,a0
+	movea.l	d0,a1
+	move.w	#HD_TITLE_COPY_SIZE/4-1,d1
+.copy	move.l	(a0)+,(a1)+
+	dbf	d1,.copy
+	lea	_hd_title_chip(pc),a1
+	move.l	d0,(a1)
+.done	movem.l	(sp)+,d1-d2/a1-a5
+	tst.l	d0
+	rts
+
+_hd_stop_title_music
+	; The native fade removes the tracker interrupt and disables all four DMA channels.
+	movea.l	_expmem(pc),a0
+	adda.l	#$2de06,a0
+	jsr	(a0)
+	move.l	_hd_title_chip(pc),d0
+	beq.s	.done
+	lea	_hd_title_chip(pc),a0
+	clr.l	(a0)
+	move.l	a4,-(sp)
+	movea.l	_expmem(pc),a4
+	movea.l	a4,a1
+	adda.l	#$20cc2,a4
+	adda.l	#$19e2c,a1
+	movea.l	d0,a0
+	jsr	(a1)
+	movea.l	(sp)+,a4
+.done	rts
+
+_hd_title_chip
+	dc.l	0
 	
 _copypatch_m2	move.b	(a0)+,(a1)+
 	dbra	d0,_copypatch_m2
@@ -629,9 +715,20 @@ _normalgame_v2	jsr	($61BE).w
 	move.l	(_long,pc),-(a7)
 	rts
 	
+	include	"timing.i"
 
 pl_prog_v3
 	PL_START
+	; Keep the decoded module in expansion memory. Give Paula a Chip copy while it plays.
+	PL_L	$2d200,MEMF_FAST|MEMF_LARGEST
+	PL_L	$2d20e,HD_TITLE_SIZE-1
+	PL_L	$2d232,MEMF_FAST|MEMF_CLEAR
+	PL_L	$2a47c,HD_CHIP_RESERVE
+	PL_PS	$2a1f0,_hd_get_star_table
+	PL_S	$2a24a,6
+	PL_PS	$95ea,_hd_start_title_music
+	PL_PS	$26d72,_hd_reset_title_music
+	PL_PS	$95be,_hd_stop_title_music
 	; enable dma at the right time (not too soon else display is trashed)
 	PL_P	$27d68,enable_dma
 	; return "active" dmacon value even if real dmacon value is "down"
@@ -654,13 +751,9 @@ pl_prog_v3
     PL_L	$27f5e+2,$1800
     PL_L	$27d9a+2,$1800
  		
-	; fix access fault
-	;;PL_PS	$13bf8,_avoid_af
-	; uncomment => no intro music
-	;PL_R	$2d1fe
-	
 	; skip manual protection
 	PL_B	$09bbe,$60
+	PL_PS	$15ddc,_cepheus_waypoint
 
 	; skip exec.disable & enable
 	PL_S	$90,8
@@ -670,7 +763,6 @@ pl_prog_v3
 	; quit to os
 	PL_P	$2e510,_abort_ok
 	
-	; PL_R	$2d1fe ; to skip intro
 	; disk I/O
 	PL_P	$2e8f0,open_file_read
 	PL_P	$2e924,open_file_write
@@ -691,14 +783,14 @@ pl_prog_v3
 	PL_PS	$06f8e,_keyboard
 	
 	; patches reloc at startup
-	PL_PS	$0cc30,_reloc_loop
+	PL_PS	$0cc30,_epic_hd_after_reloc
 	PL_S	$0cc30+6,$ac-$94
 	
 	; jotd: added fixes for SMC
 	; (else as cpu detection has been fixed as 68000,
 	; game crashes)
 	PL_P	$2ebbe,_flushcache_trap
-	; flush cache after reading THREEDEE.BIN code file
+	; flush caches after the native decruncher
 	PL_S	$2ef2a,$48-$2a
 	PL_P	$2ef4a,_flushcache
 	
@@ -787,6 +879,7 @@ pl_prog_v2
 	PL_W	$91A2,$602E
 	PL_PS	$91E2,_patch_num
 	PL_W	$91E8,$60A6
+	PL_PS	$14c86,_cepheus_waypoint
 	
 	; jotd: added fixes for SMC
 	; (else as cpu detection has been fixed as 68000,
@@ -794,7 +887,7 @@ pl_prog_v2
 	PL_P	$5cf2,_flushcache_trap
 	
 	; patches reloc at startup (not really necessary)
-	PL_PS	$bada,_reloc_loop
+	PL_PS	$bada,_epic_v2_after_reloc
 	PL_S	$bada+6,$ac-$94
 
 	; flush smc to avoid alien-like text
@@ -808,6 +901,26 @@ pl_prog_v2
 	PL_PSS	$29922,_sound_wait,2
 
 	PL_END
+
+_cepheus_waypoint
+	; STATILCA waypoint 91 has a successor outside its 100 records.
+	; Return to waypoint 77, the start of the same patrol loop, before relocation.
+	move.l	14(a5),d0
+	cmpi.l	#28352,d0
+	bne.s	.done
+	cmpi.w	#100,$2f52(a4)
+	bne.s	.done
+	cmpi.w	#91,d7
+	bne.s	.done
+	cmpi.l	#30448,2(a5)
+	bne.s	.done
+	cmpi.l	#-50,6(a5)
+	bne.s	.done
+	cmpi.l	#-31640,10(a5)
+	bne.s	.done
+	moveq	#77,d0
+.done	moveq	#18,d1
+	rts
 	
 _avoid_af
 	cmp.l	#CHIPMEMSIZE,a0
@@ -1406,7 +1519,6 @@ fake_allocmem
     lea free_chipmem(pc),a0
     bra.b .alloc
 .fast
-	; not reached here, program only allocates chipmem
     lea free_fastmem(pc),a0
 .alloc
     ; round size on 4 bytes
@@ -2509,6 +2621,12 @@ _data_v2	dc.l	$78C
 
 _tags	dc.l	WHDLTAG_CUSTOM1_GET
 _c1	dc.l	0
+	dc.l	WHDLTAG_CUSTOM2_GET
+_c2	dc.l	0
+	dc.l	WHDLTAG_CUSTOM3_GET
+_c3	dc.l	0
+	dc.l	WHDLTAG_MONITOR_GET
+_monitor	dc.l	0
 	dc.l	WHDLTAG_ATTNFLAGS_GET
 _attnflags
 	dc.l	0
@@ -2525,4 +2643,6 @@ sound_buffer
 	dc.l	0
 main_file_name
 	dc.b	"EPIC",0
+	even
+	include	"workspace.i"
 	end
