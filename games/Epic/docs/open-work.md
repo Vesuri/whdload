@@ -295,6 +295,59 @@ fields, with 20 ticks on PAL and 17 on NTSC, again without lateness or
 rebases. Register samples at swap retirement confirmed 36 consecutive
 publication fields on the 040 and on both 060 monitor modes.
 
+### S4 results
+
+**S4 complete.** After the final blit, independent flight and movie swaps
+can start at lines 8–303 on PAL and 8–253 on NTSC. The shortest fields are
+312 and 262 lines respectively. The guard waits with interrupts enabled,
+then masks them for the final beam check and the handoff through the
+publication stamp. The old buffer and copper list still retire at VBlank.
+
+Disk v2's copper builder at `$262e2` took 14.5–15.8 µs on the cycle-exact
+50 MHz 68030 and 38–62 µs when it refreshed the sprite pointers in both lists.
+On the cycle-exact 14 MHz 68020 it took 27–31 µs and 89–103 µs respectively.
+The guard reserves eight complete lines, about 0.51 ms, for the caller,
+the builder and the stamp. With the sprite refresh forced on the 030,
+publication starting late on line 303 or 253 reached the stamp on line 304
+or 254, in the same field. Starts offered on line 304 or 254 and on the
+last line deferred to line 8 of the following field. The 68020 reached
+the stamp on line 305 after starting on line 303 with the refresh forced.
+
+Each APROF sample ran for 240 fields on the same 50 MHz 68030. Separate
+30-field scanout samples recorded at most one scheduled swap per field.
+
+| Route | S3 → S4 swaps | S3 → S4 swaps/s | S3 → S4 late ticks |
+|---|---:|---:|---:|
+| Mission disk PAL, front cockpit | 229 → 240 | 47.63 → 49.92 | 0 → 0 |
+| Mission disk PAL, F6 | 240 → 240 | 49.92 → 49.92 | 0 → 0 |
+| Mission disk NTSC, front cockpit | 233 → 237 | 58.08 → 59.08 | 0 → 0 |
+| Mission disk NTSC, F6 | 239 → 240 | 59.58 → 59.83 | 0 → 0 |
+| Disk v2 PAL, terrain cockpit | 120 → 200 | 24.96 → 41.60 | 0 → 0 |
+| HD AURIGA PAL, external target camera | 100 → 118 | 20.80 → 24.54 | 20 → 1 |
+
+None of these flight windows rebased the clock. The detached tick counts
+matched across builds. In the disk v2 terrain cockpit the publication
+wait fell from 301 ms to 2 ms over the window, and the later scanout
+sample went from 15 to 25 scheduled swaps in 30 fields. Both disk v2
+`A_1.ANI` samples ran at about 19 scheduled swaps/s with 24 actor updates.
+The opening captures began four fields apart.
+
+On the 030/MMU the mission-disk route matched S3 at all six world-state
+checkpoints through field 324 with 0, 52 and 307 independent swaps in S4.
+The VBlank mouse sample at field 559 still changed the viewport at 565.
+The alpha-zero, one-picture-per-tick comparison showed the same five pixel
+states across 16 fields, with three of those pictures appearing one field
+earlier. A 12-field F6 sample showed the craft turning without visible
+buffer corruption.
+
+The 512 KB Chip A500 and stock A1200 completed mission-disk flight and
+exited through WHDLoad. With DCACHE and 32 MB Zorro III, the 68040/MMU
+mission-disk cockpit published 120 swaps in 120 PAL fields with 20 ticks.
+The 68060/MMU HD AURIGA front cockpit published 120 swaps in 120 fields
+in both monitor modes, with 20 PAL or 17 NTSC ticks. All three windows
+recorded zero late ticks and rebases. CPU register samples confirmed 36
+consecutive swap retirements on the 040 and on both 060 modes.
+
 ### Steps
 
 Work in the order listed. Judge each step on the cycle-exact 030 with the M1 tool. FS-UAE's
@@ -303,11 +356,6 @@ and instruction counts, never for cache effects.
 
 **Schedule**
 
-- **S4. Publish without the beam window.** `_epic_wait_publish` holds every swap to lines
-  8–239, an NTSC-safe bound also applied to PAL. A picture finished after line 239 waits for
-  the next field and loses a whole field. Measure the copper build in `$262e2` and let a
-  swap start up to the real field end (312 PAL, 262 NTSC) minus that time. It rarely
-  triggers while frames start at a field boundary; after S2 and S3 they will not.
 - **S5. A third buffer for pictures longer than a field.** With two buffers, a 21 ms picture
   shows at 25 fps; with three it shows at about 47, alpha keeping the motion correct. That
   needs 32,000 bytes of Chip RAM. HD APUS had 84,124 bytes free in the native heap in
@@ -387,9 +435,10 @@ and instruction counts, never for cache effects.
 
 **Cinematics**
 
-- **O1. Same pipeline for the opening and launch.** `_epic_opening_present` has its own swap
-  and pacing (20 fps in `A_1.ANI` on the 030). Profile it with M1, then apply S1–S4 between
-  script passes, and S5 or R5 where they apply. Bitmap clips keep their authored pacing.
+- **O1. Same pipeline for the opening and launch.** `_epic_opening_present` shares the S4
+  publication guard and has its own swap and pacing (about 19 swaps/s in `A_1.ANI` on
+  the 030). Profile it with M1, then apply S1–S3 between script passes, and S5 or R5
+  where they apply. Bitmap clips keep their authored pacing.
 
 **Validate and release**
 

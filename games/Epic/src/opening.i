@@ -169,10 +169,12 @@ _epic_opening_present
 	move.l	_epic_movie_clock(pc),d5
 .publish
 	bsr.w	_epic_wait_publish
+	move.w	d0,-(sp)
 	EPIC_OPENING_ADDRESS EPIC_OPENING_SWAP
 	jsr	(a0)
 	lea	_epic_opening_swaps(pc),a0
 	addq.l	#1,(a0)
+	move.w	(sp)+,sr
 	EPIC_OPENING_ADDRESS EPIC_OPENING_WAIT
 	jsr	(a0)
 	move.l	(a6),d0

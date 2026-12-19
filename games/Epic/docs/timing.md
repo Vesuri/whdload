@@ -276,7 +276,10 @@ Each frame projects effect copies at the selected snapshot's native drawing ages
 including the final frame of a retired entry. The projection hook restores the native
 records' transformed coordinates after each independent frame because target tracking
 reads them on the next tick. It saves up to 512 projections and records overflow in the
-verification build. The swap records its publication field and returns to the scheduler.
+verification build. After the final blit, the swap can start at lines 8–303 on PAL and
+8–253 on NTSC. This leaves eight complete lines for the copper request before the field
+ends. The handoff masks interrupts from the final beam check through the publication
+field stamp, then restores them and returns to the scheduler.
 Camera setup and instrument texture painting can begin while the old front buffer is
 still visible. The next backdrop waits for VBlank before clearing that buffer. The
 scheduler can start the next tick in the field preceding its deadline when the pending

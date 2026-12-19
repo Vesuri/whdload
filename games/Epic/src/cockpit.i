@@ -677,6 +677,7 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	jsr	(a0)
 
 	bsr.w	_epic_wait_publish
+	move.w	d0,-(sp)
 	movea.l	a5,a0
 	adda.l	#$17afe,a0
 	jsr	(a0)
@@ -685,6 +686,7 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	st	_epic_cockpit_swap_pending-_epic_cockpit_swap_field(a0)
 	lea	_epic_cockpit_frames(pc),a0
 	addq.l	#1,(a0)
+	move.w	(sp)+,sr
 	movem.l	(sp)+,d6-d7/a5-a6
 	rts
 
@@ -713,7 +715,7 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	movem.l	(sp)+,d0/a0
 	rts
 
-; The beam window keeps the native copper request ahead of VBlank. Its
+; The publication guard keeps the native copper request ahead of VBlank. Its
 ; old scanout buffer and copper list can be reused as soon as VBlank runs.
 \1_wait_buffer
 	lea	_epic_cockpit_swap_field(pc),a0
@@ -779,18 +781,46 @@ _epic_mix_view_pose
 	dbra	d5,.angle
 	rts
 
-; Wait for any final blit, then leave time for the copper request before
-; the next field. Both PAL and NTSC have the same safe beam window here.
+EPIC_PUBLISH_FIRST = 8
+EPIC_PUBLISH_MARGIN = 8          ; complete lines for the native swap and field stamp
+
+; Finish blitting and wait with interrupts enabled. Recheck with interrupts
+; masked so the copper request and its field stamp both precede the reload.
+; D0 returns the saved SR for the caller to restore after publication.
 _epic_wait_publish
 	BLITWAIT
+	move.l	d1,-(sp)
+	move.w	sr,-(sp)
+	move.w	#312-EPIC_PUBLISH_MARGIN-EPIC_PUBLISH_FIRST,d1
+	move.l	_monitor(pc),d0
+	cmpi.l	#NTSC_MONITOR_ID,d0
+	bne.s	.beam
+	move.w	#262-EPIC_PUBLISH_MARGIN-EPIC_PUBLISH_FIRST,d1
 .beam
+	bsr.s	.in_window
+	bhs.s	.beam
+	ori.w	#$0700,sr
+	bsr.s	.in_window
+	bhs.s	.retry
+	move.w	(sp)+,d0
+	move.l	(sp)+,d1
+	rts
+.retry
+	move.w	(sp),sr
+	bra.s	.beam
+.in_window
 	move.l	$dff004,d0
 	lsr.l	#8,d0
 	andi.w	#$01ff,d0
-	cmpi.w	#8,d0
-	blo.s	.beam
-	cmpi.w	#240,d0
-	bhs.s	.beam
+	; Reject a long read split by the field wrap (old V8, new low byte).
+	btst	#8,d0
+	beq.s	.range
+	btst	#0,$dff005
+	bne.s	.range
+	moveq	#0,d0
+.range
+	subq.w	#EPIC_PUBLISH_FIRST,d0
+	cmp.w	d1,d0
 	rts
 
 _epic_cockpit_mode
