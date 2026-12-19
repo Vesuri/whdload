@@ -380,9 +380,39 @@ speed used to scale movement are sampled at the update boundary. Input,
 cannon fire and the duel's round countdown still use the native interrupts.
 The paced comparison routes use native keyboard steering and pitch in
 place of host mouse deltas, which can span different field polls.
-The first update of a paced epoch uses zero elapsed fields. A late pass
-currently starts a new interval from the field where it ran. The replay
-comparison treats a late world update as a failure.
+The first update of a paced epoch uses zero elapsed fields. Overdue
+updates consume their scheduled intervals from the same deadline sequence.
+Normally the field handler seals the input record for the outgoing field
+before advancing the clock. The foreground uses the live record on time
+and the saved record when late. The 32-field history contains speed,
+held keyboard controls, duel aim, and the flight or duel foreground cannon
+flag. Flight text and blink state follow the same field. The native
+interrupt continues to handle timers, audio and the live controls that
+feed it. Raw analog inputs and native foreground reads outside these
+hooks still need an audit.
+
+The replay injects a hold of one world period plus three fields with
+`--late-updates`. The PAL 68040 driving, flight and duel runs consumed
+three, four and two historical records respectively. All returned to
+their original cadence and passed Escape and re-entry. The 700-field
+NTSC 68060 traffic replay consumed two historical records and showed
+267 previews before re-entry. It finished on its original 12-field
+cadence. The NTSC 68060 duel consumed two historical records and resumed
+interpolating on the 13-field cadence. A 35-field hold uses
+`--input-overrun` to test the separate cadence restart after the
+historical record expires. NTSC flight rebased once and re-entered
+flight. PAL flight rebased once and entered the duel with a fresh
+11-field cadence and zero input overruns. Ordinary paired replays
+still reject late world updates.
+
+```sh
+python3 tools/arcade_route.py drive tmp/drive-late.json --pace decoupled \
+  --drive-traffic --fields 700 --late-updates --reenter
+python3 tools/arcade_route.py flight tmp/flight-overrun.json --pace shown \
+  --input-overrun --reenter
+python3 tools/arcade_route.py flight tmp/flight-to-duel.json --pace shown \
+  --input-overrun --reenter-mode duel
+```
 
 `--pace shown` executes all polygon calls. `--pace skipped` omits the
 polygon submissions on alternate foreground passes while leaving the

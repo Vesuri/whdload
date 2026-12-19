@@ -18,9 +18,10 @@ Hardware gameplay and the remaining long arcade routes are pending.
      - **O1c1. PAL preview cost** (in progress). Reduce the cost of previews in
        longer driving and cockpit flight on the 68040. Verify that a late
        PAL preview can abort and resume interpolation under load.
-     - **O1c2. Overdue world updates** (in progress). Extend field-indexed
-       input to driving, flight and the duel. Verify consecutive misses and
-       stage transitions under sustained render load.
+     - **O1c2. Overdue world updates** (in progress). Audit the remaining raw
+       analog and native foreground reads in driving, flight and the duel.
+       Compare gameplay after consecutive misses against a matched input
+       reference, including stage transitions under sustained render load.
      - **O1c3. Accelerator validation** (pending). Verify pacing, rendering,
        audio and memory behavior on physical accelerators before release
        integration.

@@ -28,8 +28,11 @@ PACE_COUNTERS = ('field', 'deadline', 'steps', 'late', 'drawn', 'skipped', 'peri
                  'replayed', 'fallback', 'previews', 'preview_late', 'spans_reduced', 'spans_culled',
                  'preview_ready', 'preview_deferred', 'snapshot_reject', 'pen_queries', 'pen_fallback',
                  'arena_reuses', 'preview_cancelled', 'impact_starts', 'impact_ends',
-                 'impact_late', 'formation_moved')
+                 'impact_late', 'formation_moved', 'actual_start', 'historical_inputs',
+                 'input_overruns', 'step_aim')
 STEP_SITES = {'drive': 0x17218, 'flight': 0x171cc, 'duel': 0x172f8}
+CLOCK_SITES = {'drive': (0x29464, 0x29408), 'flight': (0x24a1c, 0x24a10),
+               'duel': (0x4f0b2, 0x4f0b2)}
 PLANE_BYTES = 8000
 VIEWPORT_BYTES = 4 * PLANE_BYTES
 DRIVE_CLIP_BOTTOM = 0x7905a
@@ -88,7 +91,8 @@ def hash_viewport(bitmap, sample):
 
 def compare_updates(result, reference):
     for key in ('variant', 'mode', 'inputs', 'machine', 'input_by_field', 'flight_crash',
-                'drive_collision', 'flight_finish', 'mission_finish', 'flight_formation'):
+                'drive_collision', 'flight_finish', 'mission_finish', 'flight_formation',
+                'reentry_mode'):
         if result.get(key) != reference.get(key):
             raise RuntimeError(f'update comparison requires matching {key}')
     if not all(replay.get('exit_verified', True) for replay in (result, reference)):
@@ -119,6 +123,7 @@ def compare_updates(result, reference):
         if 'elapsed_and_cannon' in state:
             state['elapsed_and_cannon'] = state['elapsed_and_cannon'][4:]
         pace = sample['pace']
+        period = pace['period']
         for name in ('step_elapsed', 'step_speed', 'road_color'):
             state[name] = pace[name]
         steps, deadline = pace['steps'], pace['deadline']
@@ -184,6 +189,33 @@ def flight_crash_phases(samples):
 def collision_updates(samples):
     return [sample['pace']['steps'] for previous, sample in pairwise(samples)
             if previous['collision_sound_flag'] != '01' and sample['collision_sound_flag'] == '01']
+
+
+def check_overdue_updates(samples, overrun):
+    updates = {sample['pace']['steps']: sample['pace'] for sample in samples}
+    period = updates[4]['period']
+    late_steps = [step for step, pace in updates.items()
+                  if pace['actual_start'] > pace['last_step']]
+    final = samples[-1]['pace']
+    if overrun:
+        if final['input_overruns'] != 1 or final['historical_inputs'] or final['late'] != 1:
+            raise RuntimeError('expected one expired input and a single cadence reset')
+        if updates[5]['last_step'] != updates[4]['deadline'] + 35:
+            raise RuntimeError('overrun did not restart at the actual field')
+    else:
+        if late_steps[:2] != [5, 6] or final['historical_inputs'] != len(late_steps):
+            raise RuntimeError(f'expected consecutive historical input reads, got {late_steps}')
+        if final['input_overruns'] or updates[5]['actual_start'] != updates[4]['deadline'] + period + 3:
+            raise RuntimeError('late fixture did not preserve the next due input')
+        if updates[5]['last_step'] != updates[4]['deadline']:
+            raise RuntimeError('a late step reset its scheduled field')
+    for step in range(5, max(updates)):
+        current, following = updates.get(step), updates.get(step + 1)
+        if current and following:
+            if following['last_step'] != current['deadline'] or following['step_elapsed'] != period:
+                raise RuntimeError(f'update {step + 1} changed its integration interval')
+    if final['actual_start'] != final['last_step']:
+        raise RuntimeError('foreground did not recover to its original cadence')
 
 
 def compare_flight_crash(samples, baseline):
@@ -399,6 +431,8 @@ def main():
     parser.add_argument('mode', choices=INPUTS)
     parser.add_argument('output', type=Path, help='new JSON file under tmp/')
     parser.add_argument('--reenter', action='store_true', help='return to headlines and re-enter')
+    parser.add_argument('--reenter-mode', choices=INPUTS,
+                        help='return to headlines and enter another arcade mode with shown pacing')
     parser.add_argument('--fields', type=int, help='number of fields to replay')
     parser.add_argument('--pace', choices=PACE_OPTIONS, help='run with fixed foreground pacing')
     parser.add_argument('--same-world-as', type=Path, help='compare with another paced replay')
@@ -406,6 +440,11 @@ def main():
                         help='hash the four viewport planes at each driving or flight exchange')
     parser.add_argument('--exact-preview', action='store_true',
                         help='draw the latest completed driving pose to check replayed viewport pixels')
+    delay = parser.add_mutually_exclusive_group()
+    delay.add_argument('--late-updates', action='store_true',
+                       help='hold one update until its successor is also overdue')
+    delay.add_argument('--input-overrun', action='store_true',
+                       help='hold one update past the input history')
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument('--road-contact', action='store_true',
                           help='hold a turn until the driving road probe reads an off-road pen')
@@ -436,6 +475,10 @@ def main():
     scenario.add_argument('--flight-crash', action='store_true',
                           help='fly straight to exercise the crash spin and aftermath timer')
     args = parser.parse_args()
+    if args.reenter_mode and args.pace != 'shown':
+        parser.error('--reenter-mode requires --pace shown so both modes are paced')
+    if (args.late_updates or args.input_overrun) and (not args.pace or args.same_world_as):
+        parser.error('overdue fixtures require pacing and their own cadence check')
     if args.same_world_as and not args.pace:
         parser.error('--same-world-as requires --pace')
     if args.pace in ('held', 'held-control', 'road-scanline') and args.mode != 'drive':
@@ -537,6 +580,10 @@ def main():
             options = f'{options} CUSTOM3=6'
         if args.drive_collision:
             options = f'{options} CUSTOM3=4'
+        if args.late_updates or args.input_overrun:
+            if 'CUSTOM3=' in options:
+                parser.error('overdue fixtures require their own CUSTOM3 value')
+            options = f'{options} CUSTOM3={9 if args.input_overrun else 8}'
         os.environ['WHD_ARGS'] = f'{options} CUSTOM4={selection}'.strip()
     server = game_server('arcade', profile_window=False)
     try:
@@ -572,9 +619,9 @@ def main():
         samples = []
         viewport_hashes = {}
         stalled = None
-        # While the guest polls a pacing deadline, the debugger can return
-        # the same field counter until the next update becomes observable.
-        stall_window = 24
+        # A copyback cache can keep the field counter dirty until the next
+        # renderer cache flush. Include the injected wait when checking stalls.
+        stall_window = 64 if args.late_updates or args.input_overrun else 24
         for field in range(duration + 1):
             samples.append(sample_stage(gdb, ranges, pacing))
             if pacing is not None and field >= stall_window:
@@ -582,8 +629,10 @@ def main():
                 if samples[-1 - stall_window]['pace']['field'] == guest_field:
                     gdb.cmd('maintenance flush register-cache')
                     stalled = dict(field=field, guest_field=guest_field,
-                                   registers=gdb.cmd('info registers pc sp'),
-                                   vector=read_state(gdb, [('address_error', 0xc, 4)]))
+                                   registers=gdb.cmd('info registers pc sp sr'),
+                                   interrupt=read_state(gdb, (
+                                       ('address_error', 0xc, 4), ('level3', 0x6c, 4),
+                                       ('field_hook', CLOCK_SITES[args.mode][ntsc], 6))))
                     break
             current = samples[-1]['viewport']
             if args.viewport_hashes and field and current != samples[-2]['viewport']:
@@ -613,6 +662,8 @@ def main():
             result['viewport_hashes'] = viewport_hashes
         if args.exact_preview:
             result['exact_preview'] = True
+        if args.late_updates or args.input_overrun:
+            result['delay_fixture'] = 'overrun' if args.input_overrun else 'overdue'
         if args.flight_crash:
             result['flight_crash'] = True
         if args.flight_finish:
@@ -635,6 +686,8 @@ def main():
                 raise RuntimeError(f'guest field counter stopped at {stalled}')
             if len(exchanges) < 2:
                 raise RuntimeError('no complete viewport exchange interval')
+            if args.late_updates or args.input_overrun:
+                check_overdue_updates(samples, args.input_overrun)
             if args.flight_late_preview:
                 first_cancel = next((s['pace'] for s in samples if s['pace']['preview_cancelled']), None)
                 final_pace = samples[-1]['pace']
@@ -675,10 +728,19 @@ def main():
                 breakpoint(gdb, exit_pc)
                 monitor(gdb, 'key 45 0')
             result['exit_verified'] = True
-            if args.reenter:
+            if args.reenter or args.reenter_mode:
                 return_to_arcade(gdb, dismiss=True)
-                pacing = enter_stage(gdb, args.mode, ntsc, args.pace, reentry=True)
-                result['reentry'] = sample_stage(gdb, ranges, pacing)
+                target_mode = args.reenter_mode or args.mode
+                pacing = enter_stage(gdb, target_mode, ntsc, args.pace, reentry=True)
+                reentry_ranges = ranges
+                if target_mode != args.mode:
+                    result['reentry_mode'] = target_mode
+                    reentry_ranges = stage_ranges(target_mode, ntsc) + (('score', 0x806, 4),)
+                result['reentry'] = sample_stage(gdb, reentry_ranges, pacing)
+                if (args.late_updates or args.input_overrun) and (
+                        result['reentry']['pace']['late'] or result['reentry']['pace']['historical_inputs']
+                        or result['reentry']['pace']['input_overruns']):
+                    raise RuntimeError('re-entry retained the previous stage input history')
         finally:
             output.parent.mkdir(parents=True, exist_ok=True)
             with output.open('x') as file:

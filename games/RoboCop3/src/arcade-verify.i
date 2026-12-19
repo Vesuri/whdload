@@ -17,6 +17,8 @@ VerifyDriveCollision = 4
 VerifyFlightFinish = 5
 VerifyLatePreview = 6
 VerifyFlightFormation = 7
+VerifyArcadeLateSteps = 8
+VerifyArcadeInputOverrun = 9
 FlightPositionFromSpeed = $5fec-$5e8a
 FlightTargetGroup1 = $a15c-$5e8a
 FlightTargetGroup2 = $a476-$5e8a
@@ -82,7 +84,21 @@ ArcadeImpactStarts = 104
 ArcadeImpactEnds = 108
 ArcadeImpactLate = 112
 ArcadeFormationMoved = 116
-ArcadeSize	= 120
+ArcadeActualStart = 120
+ArcadeHistorical = 124
+ArcadeInputOverrun = 128
+ArcadeAim = 132
+ArcadeSize	= 136
+
+ArcadeInputSlots = 32
+ArcadeInputSpeed = 0
+ArcadeInputAim = 4
+ArcadeInputMessage = 8
+ArcadeInputText = 12
+ArcadeInputFire = 16
+ArcadeInputKeys = 20
+ArcadeKeyBytes = 100
+ArcadeInputBytes = 128
 
 _InstallArcadePacing
 		move.l	(_verify_pacing,pc),d0
@@ -214,6 +230,7 @@ _InstallArcadePacing
 .spans
 		bsr.w	_PatchDriveSpans
 .flush		bsr.w	_PatchDuelAim
+		bsr.w	_PatchArcadeControls
 		bsr.w	_PatchFlightMessage
 		bsr.w	_PatchFlightSpin
 		bsr.w	_PatchFlightImpact
@@ -396,13 +413,18 @@ _InstallArcadePacing
 		dc.l	GAME_OVERLAY+$129fa,GAME_OVERLAY+$12c08
 		dc.l	GAME_OVERLAY+$8cc4
 
+_arcade_inputs	dcb.b	ArcadeInputSlots*ArcadeInputBytes,0
+_arcade_control_keys dc.l 0
+_arcade_control_fire dc.l 0
+_arcade_step_fire dc.w 0
+_arcade_step_keys dcb.b ArcadeKeyBytes,0
 _arcade_config	dc.l	0
 		dc.b	"RAP1"
 _arcade_state	dcb.b	ArcadeSize,0
 
 _ArcadeStep
 		clr.l	-(sp)
-		movem.l	d0-d1/a0-a2,-(sp)
+		movem.l	d0-d2/a0-a2,-(sp)
 		lea	(_arcade_state,pc),a0
 		move.l	(_arcade_config,pc),a1
 		clr.l	(ArcadeSuppress,a0)
@@ -415,53 +437,80 @@ _ArcadeStep
 		move.l	#-1,(ArcadeElapsed,a0)
 		bsr.w	_ClearArcadeHistory
 		bra.w	.native
-.playing	move.l	(_verify_pacing,pc),d0
+.playing	move.l	(ArcadeNext,a0),d0
+		beq.b	.deadline
+		sub.l	(ArcadeField,a0),d0
+		ble.b	.deadline		; due work takes precedence over presentation
+		move.l	(_verify_pacing,pc),d0
 		cmpi.l	#8,d0
 		beq.b	.present
 		cmpi.l	#10,d0
 		blo.b	.deadline
 .present	bsr.w	_PresentArcadeSnapshot
 .deadline	move.l	(ArcadeNext,a0),d1
-		beq.b	.first
+		beq.w	.first
 .wait		move.l	(ArcadeField,a0),d0
 		sub.l	d1,d0
 		bmi.b	.wait
-		beq.b	.elapsed
+		cmpi.l	#4,(ArcadeSteps,a0)
+		bne.b	.sample
+		move.l	(_verify_cursor_tape,pc),d2
+		cmpi.l	#VerifyArcadeLateSteps,d2
+		bne.b	.check_overrun
+		move.l	(ArcadePeriod,a0),d2
+		addq.l	#3,d2
+		bra.b	.delay
+.check_overrun	cmpi.l	#VerifyArcadeInputOverrun,d2
+		bne.b	.sample
+		moveq	#ArcadeInputSlots+3,d2
+.delay		cmp.l	d2,d0
+		blo.b	.wait
+.sample		move.w	sr,-(sp)
+		ori.w	#$0700,sr
+		move.l	(ArcadeField,a0),d2
+		move.l	d2,(ArcadeActualStart,a0)
+		sub.l	d1,d2
+		beq.b	.live
 		addq.l	#1,(ArcadeLate,a0)
-.elapsed	move.l	(ArcadeField,a0),d0
-		sub.l	(ArcadeLast,a0),d0
-		cmpi.l	#127,d0
-		bls.b	.save_elapsed
+		bsr.w	_ClearArcadeHistory
+		cmpi.l	#ArcadeInputSlots,d2
+		bhi.b	.overrun
+		addq.l	#1,(ArcadeHistorical,a0)
+		move.l	d1,d0
+		bsr.w	_ArcadeInputSlot
+		bra.b	.latch
+.overrun	addq.l	#1,(ArcadeInputOverrun,a0)
+		move.l	(ArcadeActualStart,a0),d1
+.live		move.l	d1,d0
+		bsr.w	_ArcadeInputSlot
+		bsr.w	_RecordArcadeInput
+.latch		bsr.w	_UseArcadeInput
+		move.w	(sp)+,sr
 		move.l	(ArcadePeriod,a0),d0
-.save_elapsed	move.l	d0,(ArcadeElapsed,a0)
 		bra.b	.start
 .first		bsr.w	_ArcadeEntryFixture
+		move.w	sr,-(sp)
+		ori.w	#$0700,sr
+		move.l	(ArcadeField,a0),d1
+		move.l	d1,(ArcadeActualStart,a0)
+		move.l	d1,d0
+		bsr.w	_ArcadeInputSlot
+		bsr.w	_RecordArcadeInput
+		bsr.w	_UseArcadeInput
+		move.w	(sp)+,sr
 		moveq	#0,d0			; no prior paced interval at a stage entry
-		bra.b	.save_elapsed
-.start		move.l	(ArcadeField,a0),d0
-		move.l	d0,(ArcadeLast,a0)
-		add.l	(ArcadePeriod,a0),d0
-		move.l	d0,(ArcadeNext,a0)
+.start		move.l	d0,(ArcadeElapsed,a0)
+		move.l	d1,(ArcadeLast,a0)
+		add.l	(ArcadePeriod,a0),d1
+		move.l	d1,(ArcadeNext,a0)
 		addq.l	#1,(ArcadeSteps,a0)
 		move.l	(_arcade_config,pc),a1
-		cmpi.l	#DuelSwap,(SceneOriginal,a1)
-		bne.b	.flight_message
-		lea	(_duel_aim,pc),a2
-		move.l	(DuelAimX).l,(a2)
-.flight_message
 		tst.l	(SceneGate,a1)
-		beq.b	.speed
+		beq.b	.check_skip
 		move.l	(_verify_cursor_tape,pc),d0
 		cmpi.l	#VerifyFlightFormation,d0
-		bne.b	.message
+		bne.b	.check_skip
 		bsr.w	_ArcadeFormationFixture
-.message
-		bsr.w	_LatchFlightMessage
-.speed
-		move.l	(SceneSpeed,a1),d0
-		beq.b	.check_skip
-		move.l	d0,a1
-		move.w	(a1),(ArcadeSpeed+2,a0)
 .check_skip
 		move.l	(_verify_pacing,pc),d0
 		cmpi.l	#2,d0
@@ -470,7 +519,7 @@ _ArcadeStep
 		bne.b	.native
 		move.l	#1,(ArcadeSuppress,a0)
 .native	move.l	(_arcade_config,pc),a1
-		move.l	(SceneOriginal,a1),(20,sp)
+		move.l	(SceneOriginal,a1),(24,sp)
 ; The flight foreground can leave a cockpit blit pending at the swap.
 		tst.l	(SceneGate,a1)
 		beq.b	.check_held
@@ -482,10 +531,131 @@ _ArcadeStep
 ; The held duel picture still needs the native crosshair row snapshot.
 		clr.w	(a2)
 		addq.l	#1,(ArcadeHeld,a0)
-		move.l	#DuelSwapAim,(20,sp)
+		move.l	#DuelSwapAim,(24,sp)
 .return
-		movem.l	(sp)+,d0-d1/a0-a2
+		movem.l	(sp)+,d0-d2/a0-a2
 		rts
+
+_ArcadeInputSlot
+		andi.w	#ArcadeInputSlots-1,d0
+		lsl.w	#7,d0
+		lea	(_arcade_inputs,pc),a1
+		adda.w	d0,a1
+		rts
+
+; The clock seals the record for the field just ending. At an on-time
+; update read live data for the new field. The IRQ owns the live inputs.
+_RecordArcadeInput
+		move.l	(_arcade_config,pc),a2
+		clr.l	(ArcadeInputAim,a1)
+		clr.l	(ArcadeInputSpeed,a1)
+		move.l	(SceneSpeed,a2),d0
+		beq.b	.duel
+		move.l	d0,a2
+		move.w	(a2),(ArcadeInputSpeed+2,a1)
+		move.l	(_flight_message_count,pc),d0
+		beq.b	.controls
+		move.l	d0,a2
+		move.l	(FlightMessage).l,(ArcadeInputMessage,a1)
+		move.w	(a2),(ArcadeInputText,a1)
+		move.b	(FlightMessageBlinkFlag,a2),(ArcadeInputText+2,a1)
+.controls	bra.b	_RecordArcadeControls
+.duel		move.l	(DuelAimX).l,(ArcadeInputAim,a1)
+_RecordArcadeControls
+		move.l	(_arcade_control_fire,pc),d0
+		beq.b	.keys
+		move.l	d0,a2
+		move.b	(a2),(ArcadeInputFire,a1)
+.keys		move.l	(_arcade_control_keys,pc),d0
+		beq.b	.done
+		move.l	d0,a2
+		move.l	a1,-(sp)
+		lea	(ArcadeInputKeys,a1),a1
+		bsr.b	_CopyArcadeKeys
+		move.l	(sp)+,a1
+.done		rts
+
+_UseArcadeInput
+		move.w	(ArcadeInputSpeed+2,a1),(ArcadeSpeed+2,a0)
+		lea	(_duel_aim,pc),a2
+		move.l	(ArcadeInputAim,a1),(ArcadeAim,a0)
+		move.l	(ArcadeInputAim,a1),(a2)
+		lea	(_flight_message_pointer,pc),a2
+		move.l	(ArcadeInputMessage,a1),(a2)+
+		move.l	(ArcadeInputText,a1),(a2)
+		lea	(_arcade_step_fire,pc),a2
+		move.b	(ArcadeInputFire,a1),(a2)
+		addq.l	#2,a2
+		lea	(ArcadeInputKeys,a1),a1
+		exg	a1,a2
+_CopyArcadeKeys
+		moveq	#ArcadeKeyBytes/4-1,d0
+.copy		move.l	(a2)+,(a1)+
+		dbf	d0,.copy
+		rts
+
+; Only foreground consumers use the sampled held keys and cannon flag.
+; The field handlers and the stage command paths retain the live inputs.
+_PatchArcadeControls
+		lea	(_arcade_control_keys,pc),a0
+		clr.l	(a0)
+		clr.l	(4,a0)
+		lea	(.duel,pc),a1
+		cmpi.l	#DuelSwap,(SceneOriginal,a3)
+		beq.b	.check
+		move.l	(_monitor,pc),d0
+		tst.l	(SceneGate,a3)
+		beq.b	.drive
+		lea	(.pal_flight,pc),a1
+		cmpi.l	#PAL_MONITOR_ID,d0
+		beq.b	.check
+		lea	(.ntsc_flight,pc),a1
+		bra.b	.check
+.drive		lea	(.pal_drive,pc),a1
+		cmpi.l	#PAL_MONITOR_ID,d0
+		beq.b	.check
+		lea	(.ntsc_drive,pc),a1
+.check		move.l	(a1)+,a2
+		move.w	(a1)+,d0
+		cmp.w	(a2)+,d0
+		bne.b	.done
+		move.l	(a1)+,d0
+		cmp.l	(a2),d0
+		bne.b	.done
+		move.l	(a1)+,d1
+		beq.b	.keys
+		move.l	d1,a1
+		cmpi.w	#$4a39,(a1)+
+		bne.b	.done
+		move.l	(a1),d1
+		cmpi.l	#GAME_OVERLAY+$381f8,d1
+		beq.b	.fire
+		cmpi.l	#GAME_OVERLAY+$dae6,d1
+		beq.b	.fire
+		cmpi.l	#GAME_OVERLAY+$dada,d1
+		bne.b	.done
+.fire		move.l	d1,(4,a0)
+		pea	(_arcade_step_fire,pc)
+		move.l	(sp)+,(a1)
+.keys		move.l	d0,(a0)
+		pea	(_arcade_step_keys,pc)
+		move.l	(sp)+,(a2)
+.done		rts
+.pal_drive	dc.l	GAME_OVERLAY+$97ba
+		dc.w	$4bf9
+		dc.l	GAME_OVERLAY+$1263a,0
+.ntsc_drive	dc.l	GAME_OVERLAY+$975c
+		dc.w	$4bf9
+		dc.l	GAME_OVERLAY+$125ce,0
+.pal_flight	dc.l	GAME_OVERLAY+$6180
+		dc.w	$41f9
+		dc.l	GAME_OVERLAY+$dbe8,GAME_OVERLAY+$4e20
+.ntsc_flight	dc.l	GAME_OVERLAY+$6174
+		dc.w	$41f9
+		dc.l	GAME_OVERLAY+$dbdc,GAME_OVERLAY+$4e14
+.duel		dc.l	GAME_OVERLAY+$3843a
+		dc.w	$41f9
+		dc.l	GAME_OVERLAY+$3832a,GAME_OVERLAY+$89a0
 
 ; CUSTOM3 selects an encounter close to the starting camera. All collision,
 ; cannon and scoring decisions still run through the native game.
@@ -565,10 +735,10 @@ _ArcadeFormationFixture
 ; The message length advances in VBL. The same world update can reach
 ; the text painter in different fields when polygon work is omitted.
 _PatchFlightMessage
-		tst.l	(SceneGate,a3)
-		beq.b	.done
 		lea	(_flight_message_count,pc),a2
 		clr.l	(a2)
+		tst.l	(SceneGate,a3)
+		beq.b	.done
 		lea	(FlightMessageReadPAL).l,a0
 		move.l	#FlightMessageCountPAL,d0
 		move.l	(_monitor,pc),d1
@@ -608,20 +778,6 @@ _flight_message_count	dc.l	0
 _flight_message_pointer	dc.l	0
 _flight_message_length	dc.w	0
 _flight_message_blink	dc.w	0
-
-_LatchFlightMessage
-		move.l	(_flight_message_count,pc),d0
-		beq.b	.done
-		move.l	d0,a2
-		lea	(_flight_message_pointer,pc),a0
-		move.w	sr,-(sp)
-		ori.w	#$0700,sr
-		move.l	(FlightMessage).l,(a0)+
-		move.w	(a2),(a0)+
-		move.b	(FlightMessageBlinkFlag,a2),(a0)
-		move.w	(sp)+,sr
-		lea	(_arcade_state,pc),a0
-.done		rts
 
 _ReadFlightMessage
 		move.l	a0,-(sp)
@@ -804,8 +960,11 @@ _flight_impact_pending	dc.w	0
 _flight_impact_due	dc.l	0
 _flight_impact_sound	dc.l	0
 
-_ArcadeClock	move.l	a0,-(sp)
+_ArcadeClock	movem.l	d0/a0-a2,-(sp)
 		lea	(_arcade_state,pc),a0
+		move.l	(ArcadeField,a0),d0
+		bsr.w	_ArcadeInputSlot
+		bsr.w	_RecordArcadeInput
 		addq.l	#1,(ArcadeField,a0)
 		lea	(_flight_impact_pending,pc),a0
 		tst.w	(a0)
@@ -818,7 +977,7 @@ _ArcadeClock	move.l	a0,-(sp)
 		move.l	(_arcade_config,pc),a0
 		move.l	(SceneElapsed,a0),a0
 		addq.b	#1,(a0)
-		move.l	(sp)+,a0
+		movem.l	(sp)+,d0/a0-a2
 		rts
 
 ; The foreground resets its diagnostic byte after rendering. Integration
