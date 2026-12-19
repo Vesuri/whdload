@@ -119,6 +119,41 @@ stopped. Keep each capture inside one view or movie shot.
 | HD AURIGA | Enter `AURIGA`, then select the external camera following the live target with F10. Boot with `QUITKEY=93` so the game receives F10. The capture should report external view 7 and a selected target. |
 | Disk v2 opening and launch | Stop early in the named clip and use `--scene A_1.ANI` or `--scene PLAU_IN.ANI`. Use a shorter window for the launch tunnel so the capture ends before the next clip. |
 
+### World tick profiles
+
+Use the same cycle-exact 030 setup and stop in a settled flight view. Use a
+current vasm listing, which includes the phase symbols. The two added symbols
+assemble to the same release slave bytes.
+
+```sh
+INSTANCE=framecost python3 tools/ticks.py --version mission --samples 12 --writes \
+  --out tmp/analysis/world-tick.json
+```
+
+The observer starts at the recurring native flight-loop entry and stops at
+the entry to independent presentation. Temporary breakpoints put each phase
+in a separate APROF interval. The native VBlank clock and APROF vsync count
+record field crossings. The tool requires one detached tick and zero screen
+swaps inside each measured interval. This scope excludes the deadline wait
+and the input and actor preparation between that wait and the next loop entry.
+Use `--listing` when profiling a different build.
+
+`--writes` also replays one tick that stayed within a field from its live
+registers and Chip and Fast RAM. Unicorn records CPU stores and later phase
+reads on the same path. The replay checks every written non-stack RAM byte
+against live RAM at the end of the tick and reports any other changed bytes
+separately. It also records blitter launch instructions and their programmed
+destinations. The custom chips are idle in replay, and Epic’s cache-flush trap
+flushes the Unicorn translations. Timing comes from the live profile. Compare
+the live Chip RAM changes to study DMA writes.
+
+For the guided-weapon scan on CEPHEUS, stay in the front cockpit. Press keypad
+Enter to replenish weapons, then press Return until the native weapon index at
+A4 + `$1058` is 9. For the active-effect sample, a temporary HD diagnostic
+invoked the native constructor at hunk offset `$131b4` once on field 210, with
+the player position in D0–D2 and 1,500 added to Z. The seven measured ticks
+began at field 216 and included the effect’s retirement.
+
 ## Release checks
 
 The 2.1b play-test boots used the slaves extracted from

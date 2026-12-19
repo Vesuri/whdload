@@ -381,6 +381,7 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	bsr.w	_epic_effect_begin
 	movea.l	_epic_effect_walker(pc),a0
 	jsr	(a0)
+\1_effects_done = *
 	movea.l	_epic_view_base(pc),a2
 	move.w	$2f1c+\2(a4),d0
 	cmpi.w	#4,d0

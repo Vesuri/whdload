@@ -85,6 +85,61 @@ target window took one scheduled picture per detached tick and spent about
 count every difference in the captured scanout. They include native display work
 outside the scheduled swap counter and vary with the part of the scene sampled.
 
+### World tick cost and writes
+
+**M2 complete.** The [tick profiler and write census](development.md#world-tick-profiles)
+measured settled, detached ticks on the same 50 MHz 68030. Each release row
+has 12 ticks from the native loop entry to the presentation entry. The last
+row has seven ticks after a diagnostic invoked the native effect constructor
+once. “World logic” covers the loop before the instrument pass. Drawing and
+the waits between ticks fall outside this window.
+
+| Route | Whole tick median / max (ms) | World logic median (ms) | Radar median (ms) | Target scan median (ms) | Effect walker and snapshot median (ms) |
+|---|---:|---:|---:|---:|---:|
+| Mission disk, front cockpit | 6.472 / 8.101 | 5.144 | 0.691 | — | 0.006 |
+| Mission disk, F6 | 6.658 / 8.076 | 5.191 | 0.692 | — | 0.006 |
+| Disk v2, terrain cockpit | 4.609 / 4.631 | 0.355 | 2.686 | — | 0.006 |
+| HD CEPHEUS, front cockpit | 2.431 / 2.458 | 1.293 | 0.954 | — | 0.004 |
+| HD CEPHEUS, guided weapon selected | 2.827 / 2.904 | 1.303 | 0.956 | 0.403 | 0.004 |
+| HD AURIGA, external target camera | 2.401 / 2.417 | 0.816 | 1.287 | — | 0.004 |
+| HD CEPHEUS, one active effect | 2.426 / 2.469 | 1.294 | 0.955 | — | 0.015 |
+
+- **Gauge output.** The tick spent about 0.030 ms writing 36 bytes to each
+  copper list. In disk v2 and the mission disk these are the lists at Chip
+  offsets `$3864` and `$3c64`. In HD they are at `$1010` and `$1800`. The
+  replay matched the stores to both lists, including stores whose values
+  stayed the same. An early tick can therefore touch a list whose publication
+  is pending. S3 must account for these writes before overlapping the tick
+  with a swap. Other instrument updates also wrote Chip RAM in the cockpit
+  samples, and a mission-disk F6 tick launched instrument blits that changed
+  Chip RAM outside both screen buffers. Neither screen buffer was written
+  in the verified settled v2 tick.
+- **Target and effects.** The conditional scan at disk v2 `$17892` writes the
+  selected candidate at A4 + `$1008`. The targeting code at `$14502` and
+  `$14808` reads it. The scan also writes projected coordinates to object
+  records. Keep candidate selection and any coordinates used by targeting on
+  the tick until those dependencies are removed. The effect walker ages the
+  native ring and releases expired entries. The separate presentation copy
+  uses that lifetime. A single live entry raised the walker and snapshot from
+  0.004 to 0.015 ms on CEPHEUS, including its final retirement tick in the sample.
+- **Presentation work.** Score text conversion cost about 0.005 ms. The timer
+  phase cost about 0.010 ms, including reading the deadline, computing and
+  formatting the time, and setting the pending text flag. Both glyph draws
+  already wait for presentation. Gauge output can be prepared separately
+  from the native instrument values. The radar’s contact-to-display work is
+  the largest measured candidate for R6, at 0.69–2.69 ms. It reads committed
+  objects and writes the contact display lists, range and pending flags.
+  Keep the committed object inputs and preserve the once-per-tick radar state
+  when moving the coordinate or paint work. Native message and gear updates
+  still advance state on the tick.
+
+The RAM comparison matched the native addresses written by the replay in
+these samples. Whole-RAM checks recorded additional Fast RAM changes above
+the game and slave and Chip changes from the mission-disk instrument blits.
+The observed tick maximum was 8.101 ms. S3 still needs to measure the budget
+left after a real publication, including the preparation before the loop
+entry and the cost of the following picture.
+
 **F-29 Retaliator**, also by DID, hit the same wall. Its enhanced loop drew a frame and then
 waited for the field, so cost decided whole fields, and it stopped at 25 fps on a 68040
 (`games/F29Retaliator/docs/internals.md`, "Enhanced frames on a 68040"). Three things carry
@@ -106,13 +161,6 @@ globals from expansion memory; only its heap is in Chip (R3).
 Work in the order listed. Judge each step on the cycle-exact 030 with the M1 tool. FS-UAE's
 68040/060 timing counts only Chip accesses and instructions, so use it there for Chip time
 and instruction counts, never for cache effects.
-
-**Measure**
-
-- **M2. The tick's cost and contents.** Measure the tick alone: from the flight-loop hook to
-  `_epic_cockpit_present`, with a VBL-counted phase marker. Census its writes, as F-29 did:
-  which parts of the stage path (target scan `$17892`, effect walker, HUD formatting) are
-  pure presentation, and what each costs. This sizes S3 and R6.
 
 **Schedule**
 
@@ -139,10 +187,11 @@ and instruction counts, never for cache effects.
   coming field, run the tick at once, up to one field early. Sample its pointer axes at the
   last complete field rather than the deadline field, and accept key releases up to that
   field. The schedule still advances one period a tick, and the mission clock is the native
-  VBL counter, so world rate and deadlines do not change. On the 030 a tick (10 ms) and the
-  picture after it (14.4 ms) no longer share one field. Audit the tick's writes to the
-  copper lists (gauge writer `$13f6e`) and textures against a pending publication. Measure
-  input-to-picture latency before and after (7 fields in [timing](timing.md)).
+  VBL counter, so world rate and deadlines do not change. M2 measured ticks up to 8.1 ms
+  on the 030 and found that the gauge writer (`$13f6e`) touches both copper lists. Account
+  for its writes and the other instrument Chip writes before overlapping the tick with a
+  pending publication. Measure input-to-picture latency before and after (7 fields in
+  [timing](timing.md)).
 - **S4. Publish without the beam window.** `_epic_wait_publish` holds every swap to lines
   8–239, an NTSC-safe bound also applied to PAL. A picture finished after line 239 waits for
   the next field and loses a whole field. Measure the copper build in `$262e2` and let a
@@ -204,8 +253,9 @@ and instruction counts, never for cache effects.
   is nearly the whole picture, and the buffer can serve as S5's third buffer. The native
   fills are planar span writers, so a planar buffer reuses them; chunky-to-planar would add
   a pass on top of the same copy.
-- **R6. Shrink the tick.** From M2, move pure presentation work out of the tick so that a
-  tick and one picture fit in two fields on the 030 whatever the scene.
+- **R6. Shrink the tick.** Start with the radar contact display work measured in M2.
+  Keep its committed inputs and update state intact. Measure whether the remaining tick and
+  a picture fit in two fields on the 030 on the heavy M1 routes.
 
 **Interpolation quality**
 

@@ -288,6 +288,7 @@ _epic_hud_format_score
 	lea	$054a(a4),a0
 	movea.l	_epic_hud_format(pc),a1
 	jsr	(a1)
+_epic_hud_score_formatted
 	movea.l	_epic_hud_gauges(pc),a0
 	jmp	(a0)
 
