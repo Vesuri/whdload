@@ -76,6 +76,49 @@ example, `make verify DEFINES_verify='-DVERIFY=1 -DEPIC_FLIGHT_FIELDS=5'`.
 Use `flight --scanout` with a short field window to capture successive displayed
 pictures. Pair it with `--presentation-stats` to compare pixel changes and swaps.
 
+### Frame-cost profiles
+
+Use a dedicated instance of the cycle-exact 50 MHz 68030 profiler. The
+indirect UAE board lets it use the data cache with the directory drives.
+Use `VARIANT=Epic1MB` for HD and omit `CUSTOM1=1` for the main game.
+
+```sh
+. ../../common/env.sh
+make serve INSTANCE=framecost BUILD=release SETUP=a1200-fast FSUAE="$FSUAE_APROF" \
+  EXTRA_ARGS='--cpu=68EC030 --uae_cpu_frequency=50000000 --uae_cpu_data_cache=true --uae_uaeboard=full+indirect' \
+  WHD_ARGS='DCACHE CUSTOM1=1' DETERMINISTIC=1 WARP=1 JOY0=none WINDOW=none &
+# Advance through the briefing with Backspace and stop in the front cockpit.
+INSTANCE=framecost python3 tools/timing.py frames --version mission --fields 250 \
+  --scanout 24 --out tmp/analysis/framecost.json --profile tmp/analysis/framecost.aprof
+make server INSTANCE=framecost CMD=quit
+```
+
+`frames` locates the loaded slave through the installed patch and checks its
+`WHDLOADS` header and hook against the vasm listing. Pass `--listing` for a
+different build. It prints flat PC costs for an exact field window and can
+save JSON and raw APROF data under `tmp/`. Milliseconds come from the emulated
+colour clock. The table accounts for the whole window, including profiler
+gaps, per scheduled swap. The two indirect Chip-access rows estimate the
+kind of access from the instruction at each native PC. The separately reported
+Chip-bus total comes directly from APROF. APROF requires a cycle-exact core
+without an MMU. Its 040/060 instruction and Chip-bus measurements do not model
+those CPUs' cache costs.
+
+`--scanout [N]` follows the APROF capture with a separate window because the
+instruction tracer used to capture pixels can affect cycle-exact execution.
+That window reports both its own swaps and the number of changes between
+consecutive scanouts. The opening counter covers the hooked presentation path
+and excludes fallback swaps on cast changes. Both windows leave the CPU
+stopped. Keep each capture inside one view or movie shot.
+
+| Route | Capture point |
+|---|---|
+| Mission disk | First flight, front cockpit, then F6. Wait for the view to settle after selecting it. |
+| Disk v2 | Mission 1 over terrain, front cockpit, then F6. Use `--version v2`. |
+| HD CEPHEUS | Enter `CEPHEUS` as the access code and stop in the front cockpit with seven live contacts. Use `--version hd`. |
+| HD AURIGA | Enter `AURIGA`, then select the external camera following the live target with F10. Boot with `QUITKEY=93` so the game receives F10. The capture should report external view 7 and a selected target. |
+| Disk v2 opening and launch | Stop early in the named clip and use `--scene A_1.ANI` or `--scene PLAU_IN.ANI`. Use a shorter window for the launch tunnel so the capture ends before the next clip. |
+
 ## Release checks
 
 The 2.1b play-test boots used the slaves extracted from

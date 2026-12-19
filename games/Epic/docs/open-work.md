@@ -60,6 +60,31 @@ partial clear at `$27786` (loop `$27826`), the vertex transform at `$db58`, inde
 The polygon filler is CPU code. It read-modify-writes each plane a long at a time (`or.l`
 at `$39b0`), straight into Chip.
 
+**M1 complete.** The [frame-cost observer and routes](development.md#frame-cost-profiles)
+record the raw APROF window, flat PC cost table and optional pixel comparisons. These
+2.1b samples used the cycle-exact 50 MHz 68030 without an MMU, with the indirect UAE
+board and DCACHE. Swap rates come from the APROF window. Each pixel sample ran in a
+separate 24-field window shortly after that capture.
+
+| Route | Scheduled swaps / APROF fields | Swaps/s | Pixel changes / scheduled swaps in scanout |
+|---|---:|---:|---:|
+| Mission disk, front cockpit | 167 / 250 | 33.35 | 3 / 16 |
+| Mission disk, F6 | 166 / 250 | 33.15 | 17 / 16 |
+| Disk v2 terrain, front cockpit | 84 / 250 | 16.77 | 16 / 8 |
+| Disk v2 terrain, F6 | 83 / 250 | 16.57 | 18 / 8 |
+| HD CEPHEUS, front cockpit with seven live contacts | 167 / 250 | 33.35 | 3 / 16 |
+| HD AURIGA, external camera following a live target | 42 / 250 | 8.39 | 4 / 4 |
+| Disk v2 `A_1.ANI` | 48 / 120 | 19.97 | 9 / 10 |
+| Disk v2 `PLAU_IN.ANI` | 15 / 60 | 12.48 | 6 / 6 |
+
+The opening used 12 actor updates in 120 fields. The launch used 15 in 60,
+with one swap per script update. The native field-wait routine used about
+42% of the sampled opening window and 54% of the launch window. The AURIGA
+target window took one scheduled picture per detached tick and spent about
+66% of its time in the swap-retirement and tick waits combined. Pixel changes
+count every difference in the captured scanout. They include native display work
+outside the scheduled swap counter and vary with the part of the scene sampled.
+
 **F-29 Retaliator**, also by DID, hit the same wall. Its enhanced loop drew a frame and then
 waited for the field, so cost decided whole fields, and it stopped at 25 fps on a 68040
 (`games/F29Retaliator/docs/internals.md`, "Enhanced frames on a 68040"). Three things carry
@@ -84,23 +109,6 @@ and instruction counts, never for cache effects.
 
 **Measure**
 
-- **M1. Frame-cost tool and routes.** Add a `frames` mode to `tools/timing.py` that does what
-  produced the table above:
-  - find the slave header (`WHDLOADS`) and the program base (`_long`, `_expmem` or
-    `_epic_md_base`);
-  - park the CPU at a vsync and read `_epic_cockpit_frames`/`_detached`/`_omitted` and the
-    world clock;
-  - run `monitor aprof start`, `monitor fields N`, `monitor aprof stop`;
-  - print the table's rows from flat PC costs.
-
-  Routes:
-  - the mission disk's first flight, front cockpit and F6 (the baseline);
-  - disk v2 mission 1 over terrain, front cockpit and F6;
-  - HD CEPHEUS with its live contacts, and the external camera on a live target (AURIGA),
-    which published 2 pictures a tick on the 68060;
-  - the opening `A_1.ANI` (48 swaps in 120 fields, 20 fps, on the 030) and `PLAU_IN.ANI`.
-
-  Count displayed pictures with `--scanout` as well as swaps.
 - **M2. The tick's cost and contents.** Measure the tick alone: from the flight-loop hook to
   `_epic_cockpit_present`, with a VBL-counted phase marker. Census its writes, as F-29 did:
   which parts of the stage path (target scan `$17892`, effect walker, HUD formatting) are
