@@ -4,8 +4,7 @@
 ; Author:	Mr.Larmer/Wanted Team
 ; History:	14.07.99 - v1.3 (Mr.Larmer)
 ;		Reconstructed from the shipped v1.3 slave (no source was
-;		published); vasm -no-opt rebuilds it byte for byte. Labels and
-;		comments are the reconstruction's.
+;		published). Labels and comments are the reconstruction's.
 ; Requires:	WHDLoad 10+
 ;---------------------------------------------------------------------------*
 
@@ -14,6 +13,12 @@
 		INCLUDE	hardware/dmabits.i
 
 _custom		= $dff000
+GAME_OVERLAY	= $17000
+MEDIA_RESUME	= $2280		; skip the current script line and dispatch the next
+MEDIA_FADE_OUT	= $19ea		; shared tail of the fade down
+MEDIA_FADE_IN	= $1a38		; shared tail of the fade up
+RENDERER	= $79000
+RENDER_ENTRIES	= 17
 
 ;======================================================================
 
@@ -35,8 +40,8 @@ _expmem		dc.l	0			;ws_ExpMem
 _name		dc.b	"RoboCop 3",0
 _copy		dc.b	"1992 Ocean",0
 _info		dc.b	"installed & fixed by Mr.Larmer",10
-		dc.b	"Version 1.3 (14.07.1999)",0
-		dc.b	0
+		dc.b	"Version 1.4b (17.12.2026)",0
+		dc.b	"$VER: RoboCop3 1.4b (17.12.2026)",0
 		EVEN
 
 ;======================================================================
@@ -264,12 +269,122 @@ _LoadFile	movem.l	d0-a6,-(sp)
 		cmpi.l	#$4e7b0002,(8,a0)
 		bne.b	.3
 		move.w	#$4ef9,d0		;at movec d0,cacr code: the handlers
-		bsr.b	_PatchTraps
+		bsr.w	_PatchTraps
 .3		addq.l	#2,a0
 		cmp.l	a0,a1
 		bhi.b	.next
+
+		move.l	(8,sp),d2		; original d2, the load destination
+		cmpi.l	#RENDERER,d2
+		bne.b	.media
+		bsr.w	_PatchRenderer
+		bra.b	.done
+.media		cmpi.l	#GAME_OVERLAY,d2
+		bne.b	.done
+		bsr.w	_PatchMediaBreak
+		bsr.w	_PatchDrivingProbe
+.done
 		movem.l	(sp)+,d0-a6
 		rts
+
+; The renderer's public entries originally jumped to stubs that added a
+; displacement to the caller's JSR operand. On a cached CPU, entering the
+; stub again through the stale instruction adds the displacement twice.
+; Install direct branches after loading the library, before any calls to it.
+_PatchRenderer	lea	(RENDERER).l,a2
+		cmpi.l	#$312e3135,(a2)		; library version 1.15
+		bne.b	.done
+		cmpi.l	#$48e78080,($109a,a2)	; shared linker saves d0/a0
+		bne.b	.done
+		lea	(8,a2),a0
+		lea	($10b2,a2),a1
+		move.l	#$4efa10a8,d0		; first entry's jmp d16(pc)
+		moveq	#RENDER_ENTRIES-1,d7
+.check		cmp.l	(a0)+,d0
+		bne.b	.done
+		cmpi.w	#$4878,(a1)		; pea d16.w, the entry-relative displacement
+		bne.b	.done
+		addq.l	#2,d0
+		addq.l	#6,a1
+		dbf	d7,.check
+
+		lea	(8,a2),a0
+		lea	($10b2,a2),a1
+		moveq	#RENDER_ENTRIES-1,d7
+.patch		move.w	(2,a1),d0
+		subq.w	#2,d0			; bra.w is relative to its extension word
+		move.w	#$6000,(a0)+
+		move.w	d0,(a0)+
+		addq.l	#6,a1
+		dbf	d7,.patch
+		move.l	(_resload,pc),a0
+		jmp	(resload_FlushCache,a0)
+.done		rts
+
+; The early-abort path directly calls two fades whose normal script entries
+; tail-call the interpreter. With a non-script A0, that interprets data as
+; text and can overwrite the beam-wait code while trying to wrap a line.
+; Patch only the matching MEDIABRK layout after a load to its overlay slot.
+_PatchMediaBreak
+		lea	(GAME_OVERLAY).l,a2
+		cmpi.l	#$33c60001,(a2)		; move.w d6,MEDIABRK+$22e
+		bne.b	.done
+		cmpi.l	#$4eb90001,($212,a2)	; abort path calls fade up
+		bne.b	.done
+		cmpi.l	#$89f03e3c,($216,a2)
+		bne.b	.done
+		cmpi.l	#$4eb90001,($222,a2)	; abort path calls fade down
+		bne.b	.done
+		cmpi.l	#$898a4ef9,($226,a2)
+		bne.b	.done
+		cmpi.l	#$4ef90001,(MEDIA_FADE_OUT,a2)
+		bne.b	.done
+		cmpi.w	#$9280,(MEDIA_FADE_OUT+4,a2)
+		bne.b	.done
+		cmpi.l	#$4ef90001,(MEDIA_FADE_IN,a2)
+		bne.b	.done
+		cmpi.w	#$9280,(MEDIA_FADE_IN+4,a2)
+		bne.b	.done
+		lea	(_MediaFadeDone,pc),a0
+		move.l	a0,(MEDIA_FADE_OUT+2,a2)
+		move.l	a0,(MEDIA_FADE_IN+2,a2)
+		move.l	(_resload,pc),a0
+		jmp	(resload_FlushCache,a0)
+.done		rts
+
+_MediaFadeDone	cmpi.l	#GAME_OVERLAY+$218,(sp)	; return from standalone fade up
+		beq.b	.done
+		cmpi.l	#GAME_OVERLAY+$228,(sp)	; return from standalone fade down
+		beq.b	.done
+		jmp	(GAME_OVERLAY+MEDIA_RESUME).l
+.done		rts
+
+; The driving overlay still runs a hardware probe whose result is discarded
+; by the unconditional branch at +$4a. Its encrypted I/O operands are
+; rewritten immediately before execution, which faults with an I-cache/MMU.
+_PatchDrivingProbe
+		lea	(GAME_OVERLAY+$b930).l,a2	; PAL DRIVING.3D probe
+		move.l	(_monitor,pc),d0
+		cmpi.l	#PAL_MONITOR_ID,d0
+		beq.b	.check
+		lea	(GAME_OVERLAY+$b8d2).l,a2	; NTSC DRIVING.3D probe
+.check		cmpi.l	#$48e7c080,(a2)
+		bne.b	.done
+		cmpi.l	#$203c0007,(10,a2)
+		bne.b	.done
+		cmpi.l	#$45d291a8,(14,a2)
+		bne.b	.done
+		cmpi.l	#$303900e7,($1a,a2)
+		bne.b	.done
+		cmpi.l	#$60000010,($4a,a2)	; confirm the probe result is already ignored
+		bne.b	.done
+		cmpi.l	#$4cdf0103,($5c,a2)
+		bne.b	.done
+		move.w	#$4e75,(a2)
+		move.l	(_resload,pc),a0
+		jmp	(resload_FlushCache,a0)
+.done		rts
+
 
 ; a0 = the game's three cache handlers, at +0, +$10 and +$1c: jump to ours
 _PatchTraps	move.w	d0,(a0)

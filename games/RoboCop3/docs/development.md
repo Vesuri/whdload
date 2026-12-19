@@ -14,7 +14,7 @@ two Retroplay archives are user-supplied (the root `try/`), not downloaded.
 | `RoboCop3_v1.3_NTSC_0978.lha` | `tmp/game/RoboCop3NTSC` | the NTSC release: `Disk.1` to `Disk.3` |
 
 All three carry the same slave (1068 bytes) and ReadMe. The high scores are written into
-`Disk.3` (registered WHDLoad users only), so a run changes `tmp/game/`.
+`Disk.3` (registered WHDLoad users only). The launcher gives each run its own copy of the disks.
 
 ## Variants
 
@@ -25,20 +25,19 @@ mode does not match the release it finds.
 ## The reconstruction
 
 No source was published: not in JOTD's or StingRay's repository, not in the install package.
-`src/RoboCop3.s` is reconstructed from the shipped slave and rebuilds it byte for byte with
-`-no-opt` (`VASM_FLAGS`). What keeps it identical: absolute addresses written `.w` or `.l`
-as shipped, `cmpi`/`andi`/`subi`/`addi` where Devpac encoded the immediate forms, and a
-final `dc.w 0` where vasm would pad the hunk with a `nop`. The labels and comments are the
-reconstruction's, not Mr.Larmer's. `make check` compares the build with
-`release/slaves.sha256`, which is the shipped slave's SHA-256.
+`src/RoboCop3.s` began as a byte-identical reconstruction of the shipped slave. Its
+absolute operand sizes, immediate encodings and final padding are preserved where
+the original code is unchanged. `make check` compares the current builds with
+`release/slaves.sha256`.
 
 ## The machine
 
 `ws_BaseMemSize` is 1 MB of chip memory, and WHDLoad needs memory besides it. The `a500+`
 preset (1 MB chip, nothing else) stops with "not enough memory available" loading the slave,
 and so does 512 KB of fast memory (the ReadMe's "0.5 MB OtherMem"); 1 MB of fast memory
-boots. `SETUP=custom` is therefore an A500+ (68000, ECS) with 1 MB chip and 1 MB fast;
-`a1200` is the other tested machine (`SETUPS`).
+boots. `SETUP=custom` is therefore an A500+ (68000, ECS) with 1 MB chip and 1 MB fast.
+The arcade investigation also used the A500+ with 2 MB Fast RAM, `a500+-020`
+and `a1200-040 WHD_ARGS=MMU`.
 
 ## Running
 

@@ -2,7 +2,7 @@
 
 ## The slave
 
-Mr.Larmer's 1.3 (`src/RoboCop3.s`): a direct disk slave (`WHDLF_Disk`, `WHDLF_EmulTrap`,
+The reconstruction of Mr.Larmer's 1.3 (`src/RoboCop3.s`) is a direct disk slave (`WHDLF_Disk`, `WHDLF_EmulTrap`,
 `WHDLF_NoDivZero`, `ws_Version` 10) with 1 MB of chip memory and no expansion memory, no
 Kickstart. Quit key F10. It turns the instruction cache on and reads two tags:
 `WHDLTAG_Private3` (non-zero for registered WHDLoad users) and `WHDLTAG_MONITOR_GET`.
@@ -59,6 +59,27 @@ directory at `$3078`, reads the file's first sector and calls the loader's decru
   `lea $7f00000,a0` (another memory probe) are branched over, the latter storing `$bfe001`
   where its code would have stored an address; at cache code (`move.l d0,-(sp); move.l
   #$1919,d0; movec d0,cacr`) the three cache handlers are redirected.
+
+### Fast-CPU fixes
+
+- The renderer 1.15 entry table at `DISK.INFO +$8` used to rewrite each
+  caller's absolute JSR operand by adding a displacement. On the 68040 the
+  cached old operand could enter the linker twice. In the flight initializer at
+  `FLYING.3D +$4a12`, the second addition jumped into a branch extension word.
+  The slave verifies the renderer entry table after load and branches directly
+  from each entry to its original implementation. It flushes after publishing
+  the table.
+- The Mediabreak early-abort path calls the palette fades outside the script
+  interpreter. Their shared tails at `MEDIABRK +$19ea` and `+$1a38` used to
+  resume the interpreter with an unrelated pointer. The text wrapper could
+  overwrite the raster wait at `+$1c06`, which then faulted on the 68040 MMU.
+  The slave returns directly for the two early-abort calls. Normal script
+  fades still resume at `+$2280`.
+- Police Strike's hardware probe at `DRIVING.3D +$b930` (PAL) or
+  `+$b8d2` (NTSC) decrypts two I/O operands immediately before executing
+  them. Its original unconditional branch discards the result and the
+  successful probe restores the operands and port state. The slave returns
+  at entry to avoid executing stale instruction bytes with the cache and MMU on.
 
 ### Cache handlers
 

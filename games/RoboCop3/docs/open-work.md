@@ -1,13 +1,7 @@
 # Open work
 
-No slave changes yet. `src/RoboCop3.s` is a byte-identical reconstruction of Mr.Larmer's 1.3;
-the game directory only sets it up on the repository layout: it unpacks, builds the shipped
-slave, and boots both variants to the title on the custom A500+ and the PAL release on the
-a1200.
-
-Nothing is released from here. A release needs a new slave version with a
-`$VER: <name> <version> (dd.mm.yyyy)` string (the packager reads the version and date from
-it; 1.3 has none) and a ReadMe entry above Mr.Larmer's text.
+The 1.4b slave fixes fast-CPU failures in Gyropack Trials, Mediabreak and
+Police Strike. Hardware gameplay remains pending.
 
 ## Candidates
 

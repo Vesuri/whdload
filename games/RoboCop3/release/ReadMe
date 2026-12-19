@@ -1,3 +1,9 @@
+Version 1.4b (17.12.2026)
+- Fixed the renderer linkage fault in Gyropack Trials on cached CPUs.
+- Fixed a Mediabreak exit crash after aborting an arcade mission.
+- Removed a stale hardware probe that faulted when starting Police Strike.
+
+Original install by Mr.Larmer/Wanted Team.
 
 
 	THIS PACKAGE COMES WITH ABSOLUTELY NO WARRANTY OF ANY KIND, EITHER
