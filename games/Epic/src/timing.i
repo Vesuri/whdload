@@ -219,6 +219,7 @@ EPIC_FLIGHT_START:MACRO
 	clr.w	(a0)
 	clr.l	_epic_cockpit_frames-_epic_cockpit_mode(a0)
 	clr.l	_epic_cockpit_detached-_epic_cockpit_mode(a0)
+	clr.b	_epic_cockpit_swap_pending-_epic_cockpit_mode(a0)
 	lea	_epic_actor_blends(pc),a0
 	clr.l	(a0)
 	bsr.w	_epic_actor_reset

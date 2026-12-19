@@ -298,7 +298,12 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	movea.l	_epic_view_base(pc),a2
 	lea	_epic_cockpit_mode(pc),a1
 	tst.b	(a1)
-	bmi.w	.raster
+	bpl.s	.tick
+	; Camera setup and texture painting are done. The backdrop can now
+	; clear the old front buffer once the copper has switched away from it.
+	bsr.w	\1_wait_buffer
+	bra.w	.raster
+.tick
 	bsr.w	\1_eligible
 	bne.w	.invalidate
 	cmpi.w	#4,$2f1c+\2(a4)
@@ -495,9 +500,8 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	rts
 
 ; A0/A1 and D1 are the scheduled tick field, live field clock and period.
-; Draw retires the previous publication before returning, so the next
-; available scanout is live + 1. Include the deadline field at alpha 1
-; with the finished pose pair. Hand off to the world once that field starts.
+; A publication made in the live field already owns the next scanout.
+; Include the deadline field at alpha 1 with the finished pose pair.
 \1_present
 	move.b	_epic_cockpit_mode(pc),d0
 	beq.w	.out
@@ -510,9 +514,16 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	move.l	d1,d7
 .next
 	move.l	(a6),d0
+	lea	_epic_cockpit_swap_field(pc),a0
+	tst.b	_epic_cockpit_swap_pending-_epic_cockpit_swap_field(a0)
+	beq.s	.target
+	cmp.l	(a0),d0
+	bne.s	.target
+	addq.l	#1,d0                     ; the next scanout is already queued
+.target
 	sub.l	(a5),d0
 	cmp.l	d7,d0
-	bhs.s	.finished              ; tick due, or native clock reset
+	bhs.s	.finished              ; tick due, deadline picture queued, or clock reset
 	addq.w	#1,d0
 	move.w	d7,d1
 	bsr	\1_draw
@@ -521,6 +532,9 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	beq.s	.finished
 	bra.s	.next
 .finished
+	; Native ticks can write the copper lists and may draw a fallback
+	; frame. Keep those writes behind the same buffer fence.
+	bsr.w	\1_wait_buffer
 	lea	_epic_cockpit_mode(pc),a0
 	clr.b	(a0)
 	movem.l	(sp)+,d0-d7/a0-a6
@@ -617,14 +631,29 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	movea.l	a5,a0
 	adda.l	#$17afe,a0
 	jsr	(a0)
-	move.l	EPIC_WORLD_CLOCK+\2(a4),d6
-.retire
-	cmp.l	EPIC_WORLD_CLOCK+\2(a4),d6
-	beq.s	.retire
-	move.l	EPIC_WORLD_CLOCK+\2(a4),$0a14+\5(a4)
+	lea	_epic_cockpit_swap_field(pc),a0
+	move.l	EPIC_WORLD_CLOCK+\2(a4),(a0)
+	st	_epic_cockpit_swap_pending-_epic_cockpit_swap_field(a0)
 	lea	_epic_cockpit_frames(pc),a0
 	addq.l	#1,(a0)
 	movem.l	(sp)+,d6-d7/a5-a6
+	rts
+
+; The beam window keeps the native copper request ahead of VBlank. Its
+; old scanout buffer and copper list can be reused as soon as VBlank runs.
+\1_wait_buffer
+	lea	_epic_cockpit_swap_field(pc),a0
+	tst.b	_epic_cockpit_swap_pending-_epic_cockpit_swap_field(a0)
+	beq.s	.ready
+	move.l	(a0),d0
+\1_retire_poll = *
+	cmp.l	EPIC_WORLD_CLOCK+\2(a4),d0
+	beq.s	\1_retire_poll
+\1_retire_polled = *
+	addq.l	#1,d0
+	move.l	d0,$0a14+\5(a4)          ; native frame field at retirement
+	clr.b	_epic_cockpit_swap_pending-_epic_cockpit_swap_field(a0)
+.ready
 	rts
 
 	ENDM
@@ -695,6 +724,10 @@ _epic_cockpit_frames
 	dc.l	0
 _epic_cockpit_detached
 	dc.l	0
+_epic_cockpit_swap_field
+	dc.l	0
+_epic_cockpit_swap_pending
+	dc.b	0,0
 _epic_camera_current
 	dcb.b	20,0
 _epic_camera_previous

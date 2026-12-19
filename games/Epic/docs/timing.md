@@ -276,8 +276,14 @@ Each frame projects effect copies at the selected snapshot's native drawing ages
 including the final frame of a retired entry. The projection hook restores the native
 records' transformed coordinates after each independent frame because target tracking
 reads them on the next tick. It saves up to 512 projections and records overflow in the
-verification build. Retiring a swap leaves the next field available for drawing. The
-scheduler uses `(next field − scheduled tick field) / period` as the blend fraction.
+verification build. The swap records its publication field and returns to the scheduler.
+Camera setup and instrument texture painting can begin while the old front buffer is
+still visible. The next backdrop waits for VBlank before clearing that buffer. The
+scheduler also retires any pending swap before handing off to a tick, which can write
+both copper lists or draw a native frame. This permits at most one swap per field.
+The scheduler uses `(target field − scheduled tick field) / period` as the blend fraction.
+The target is the next live field, or the one after it if a swap has already queued the
+next scanout.
 The deadline field gets alpha 1 from the finished pose pair. Once that field starts,
 the next tick takes precedence and its first possible picture is for the following
 field. A draw that outlasts its intended field keeps the blend sampled when it started.

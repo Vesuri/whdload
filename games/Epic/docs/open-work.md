@@ -198,6 +198,50 @@ without lateness. The S1 build also published 120 swaps in 120 NTSC fields with
 17 detached ticks and zero late ticks. The PAL and NTSC S1 field-by-field samples
 each contained exactly one swap in each of 30 consecutive fields.
 
+### S2 results
+
+**S2 complete.** The native swap at disk v2 `$17afe` records its publication
+field and returns immediately. The next picture can prepare camera and texture
+state in that field. Its backdrop waits before clearing the old front buffer.
+The tick also waits if it would reach the native copper or display writes while
+a swap is pending. The builder at `$262e2` alternates the lists at `$3864` and
+`$3c64` and writes `COP1LC`. The VBlank wait protects reuse of both the old
+buffer and its copper list. Alpha includes the queued field when choosing the
+first available scanout, including the deadline field at alpha 1.
+
+Matched S1 (`95cd93a2`) and S2 APROF windows on the cycle-exact 50 MHz 68030
+each covered 240 PAL fields and 40 player updates. The delayed wait overlapped
+too little work to gain a field on these routes.
+
+| Route | Swaps / 240 fields, both builds | Swaps/s | S1 → S2 late ticks |
+|---|---:|---:|---:|
+| Mission disk, front cockpit | 200 | 41.60 | 0 → 0 |
+| Mission disk, F6 | 200 | 41.60 | 0 → 0 |
+| Disk v2, terrain cockpit | 120 | 24.96 | 0 → 0 |
+| HD AURIGA, external target camera | 100 | 20.80 | 20 → 20 |
+
+No route rebased the clock. The retirement poll still accounts for about
+11.46 ms per swap in the mission-disk cockpit (11.47 ms in S1). S3 can use
+more of that gap once the tick's copper and instrument writes are handled.
+The separate 30-field scanout windows contained at most one scheduled swap
+per field. The HD AURIGA front cockpit on the emulated 68060/MMU with DCACHE
+and 32 MB Zorro III published 120 swaps in 120 fields in both PAL and NTSC.
+Each had one swap per field in its 30-field sample, with 20 PAL or 17 NTSC
+ticks per 120 fields and zero late ticks or rebases.
+
+The six mission-disk flight checkpoints on the 030/MMU matched with 0, 51
+and 255 independent swaps. The route used throttle, mouse turns and fire.
+All 16 scanouts matched S1 pixel for pixel in temporary alpha-0 builds with
+one picture per tick. The mouse sample changed at field 559, yaw at 564 and
+the viewport at 566 in both builds, a seven-field input-to-picture delay.
+On the cycle-exact 030, 36 of 45 instrumented draws began while a swap was
+pending. The previous swap had retired at every backdrop, next swap and tick
+entry sampled. A 12-field F6 scanout sequence showed the external view turning
+without visible buffer corruption. The mission disk also completed flight and
+exited through WHDLoad on the 512 KB Chip A500, stock A1200 and 68040/MMU with
+32 MB Zorro III. The 040 published 100 swaps in 120 fields with 20 ticks and
+no late ticks or rebases.
+
 ### Steps
 
 Work in the order listed. Judge each step on the cycle-exact 030 with the M1 tool. FS-UAE's
@@ -206,12 +250,6 @@ and instruction counts, never for cache effects.
 
 **Schedule**
 
-- **S2. Retire the back buffer lazily.** Drop the `.retire` loop after the native swap
-  (`$17afe`), which costs 9.1 ms a picture. Record the publication field instead, return to
-  the scheduler, and wait for that field to pass only before the next write into the back
-  buffer (the clear call). Keep at most one publication a field: the swap rebuilds the
-  inactive one of two copper lists (`$262e2`, lists at `$3864`/`$3c64`) and writes
-  `COP1LC`, so a second swap in the same field would rewrite the list being displayed.
 - **S3. Run the tick in the swap gap.** When a swap is pending and the next deadline is the
   coming field, run the tick at once, up to one field early. Sample its pointer axes at the
   last complete field rather than the deadline field, and accept key releases up to that

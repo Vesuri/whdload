@@ -320,16 +320,18 @@ class FrameReader(Reader):
             buckets.append(('swap_wait', wait, wait + 0x0e))
             routine('tick_wait', '_epic_wait_deadline', '_epic_opening_periods')
         else:
-            # Recognize the 2.1b polling loop within each draw routine. If a
-            # newer scheduler removes the loop the row goes to zero.
-            if self.args.version == 'mission':
-                start, end = self.symbol('_epic_md_cockpit_draw'), self.symbol('_epic_view_cut')
+            cockpit = '_epic_md_cockpit' if self.args.version == 'mission' else '_epic_cockpit'
+            if cockpit + '_retire_poll' in self.symbols:
+                routine('swap_wait', cockpit + '_retire_poll', cockpit + '_retire_polled')
             else:
-                start, end = self.symbol('_epic_cockpit_draw'), self.symbol('_epic_md_cockpit_origin')
-            code = self.read(start, end - start)
-            hit = re.search(rb'\xbc\xac(?:\x2e\xf0|\x30\xec)\x67\xfa', code)
-            if hit:
-                buckets.append(('swap_wait', start + hit.start(), start + hit.end()))
+                # The 2.1b and S1 builds polled immediately after swapping.
+                start = self.symbol(cockpit + '_draw')
+                end = self.symbol('_epic_view_cut' if self.args.version == 'mission'
+                                  else '_epic_md_cockpit_origin')
+                code = self.read(start, end - start)
+                hit = re.search(rb'\xbc\xac(?:\x2e\xf0|\x30\xec)\x67\xfa', code)
+                if hit:
+                    buckets.append(('swap_wait', start + hit.start(), start + hit.end()))
             routine('tick_wait', '_epic_wait_flight', '_epic_input_enabled')
         return buckets
 

@@ -104,6 +104,11 @@ Chip-bus total comes directly from APROF. APROF requires a cycle-exact core
 without an MMU. Its 040/060 instruction and Chip-bus measurements do not model
 those CPUs' cache costs.
 
+The swap-wait row measures the VBlank poll before reusing the old front buffer
+or returning to the world tick. With a 2.1b or S1 listing it measures the poll
+immediately after the swap. The swap counter records publication in the field
+where the copper request is made. The visible picture begins on the next field.
+
 `--scanout [N]` follows the APROF capture with a separate window because the
 instruction tracer used to capture pixels can affect cycle-exact execution.
 That window reports its swaps, the distribution of swap counts per field and
