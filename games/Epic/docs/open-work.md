@@ -348,22 +348,67 @@ in both monitor modes, with 20 PAL or 17 NTSC ticks. All three windows
 recorded zero late ticks and rebases. CPU register samples confirmed 36
 consecutive swap retirements on the 040 and on both 060 modes.
 
+### S5 results
+
+**S5 complete.** Keep two Chip bitmaps for the current renderer. A third bitmap
+would let rasterization begin before the previous swap retires. Reprice that
+overlap alongside the Fast viewport in R5, after the render-cost reductions
+in R1–R4.
+
+The native heap's largest contiguous payload covered a 32,000-byte flight
+bitmap in every sample. The free-list head is at A4 + `$0a8c` in disk v2 and HD
+and A4 + `$0ac0` on the mission disk. Walking the lists and subtracting each
+eight-byte allocation header gave the same largest payload as the native
+allocator's value at A4 + 4. All sampled blocks were in the first 512 KB of
+Chip RAM. These are settled-flight samples. A future allocation needs the
+native allocator's zero-on-failure entry and the existing two-buffer fallback.
+
+Matched 240-field PAL windows used the [M1 profiler](development.md#frame-cost-profiles)
+on the cycle-exact 50 MHz 68030 with DCACHE. The comparison used S4
+(`0d659deb`) and a diagnostic build that
+duplicated the retirement poll only for the backdrop stage, so flat PC
+counts could price that wait separately. Both builds recorded the same
+swap and detached-tick counts. Each window had 40 detached ticks and
+zero rebases. Disk v2 F6 and AURIGA each recorded one late tick. The
+following 30-field scanouts recorded at most one scheduled swap per field.
+The heap column is the lowest observed largest-block payload across ten reads per run,
+from before the profile through a further 960 fields after scanout.
+
+| Route | Largest free Chip payload (bytes) | Swaps/s | Backdrop wait (ms/swap) | Full window minus backdrop wait (ms/swap) |
+|---|---:|---:|---:|---:|
+| Mission disk, front cockpit | 360,148 | 49.92 | 7.14 | 12.89 |
+| Mission disk, F6 | 360,148 | 49.92 | 7.33 | 12.71 |
+| Disk v2, terrain cockpit | 360,110 | 41.60 | 4.81 | 19.23 |
+| Disk v2, terrain F6 | 360,110 | 41.39 | 4.19 | 19.97 |
+| HD AURIGA, external target camera | 355,472 | 24.54 | 2.91 | 37.84 |
+
+Subtracting the entire backdrop wait prices the available overlap in
+that window. The remaining time still includes the tick and publication
+fences, and the subtraction leaves out any added buffer management or
+waits introduced by moving the work. The mission disk already publishes
+once per field. The terrain views have the clearest potential, with
+about one PAL field per swap left even when all the backdrop wait is
+subtracted. AURIGA still takes nearly two fields per swap by the same
+accounting. The release slave bytes match S4.
+
+During the swap gap, one bitmap is displayed, another is queued for the
+next field, and a third would be the render destination. Two copper
+lists can serve them if the previous swap retires
+before the next call to the builder (disk v2 `$262e2`). The builder accepts
+the bitmap in D0 and alternates lists independently of the bitmap address.
+Its sprite refresh and the tick's gauges write both lists and keep their
+retirement fences. Native swap code at `$17afe` exchanges the pointers at
+`$26160` and `$26164` and sets the draw alias at `$261dc`. A third bitmap
+needs an explicit rotation, retirement of any in-flight scanout of that
+bitmap, and restoration of the native pair before it is freed. The
+four-plane flight path uses 32,000 bytes. The builder's fifth-plane mode
+uses another 8,000 bytes, so the 32,000-byte bitmap is for flight only.
+
 ### Steps
 
 Work in the order listed. Judge each step on the cycle-exact 030 with the M1 tool. FS-UAE's
 68040/060 timing counts only Chip accesses and instructions, so use it there for Chip time
 and instruction counts, never for cache effects.
-
-**Schedule**
-
-- **S5. A third buffer for pictures longer than a field.** With two buffers, a 21 ms picture
-  shows at 25 fps; with three it shows at about 47, alpha keeping the motion correct. That
-  needs 32,000 bytes of Chip RAM. HD APUS had 84,124 bytes free in the native heap in
-  flight; disk v2 and the mission disk are unmeasured. Allocate the buffer at flight start
-  and keep two buffers when that fails. The native code reaches the buffers through
-  `$26160`/`$26164`, and the copper builder takes the buffer in d0. A third buffer also
-  needs a third copper list, or a switch timed to the VBL. Decide after R1–R4 from M1's
-  heavy routes; R5's Fast buffer can serve instead.
 
 **Render cost**
 
@@ -387,9 +432,9 @@ and instruction counts, never for cache effects.
   accesses to Chip outside the screen and blitter registers. Object records (the projector's
   `movem.l $18(a0)` and `_epic_projection_write`), model vertices (`$db58`), index lists
   (`$f14e`), object lists (`$12a8a`) and projectile records sit in the native heap. It is
-  in Chip on the mission disk (measured), and HD allocates it as Chip with the startup
-  `AllocMem` at hunk 0 `+$2a412`, `+$2a446` and `+$2a496`. Disk v2 is still to be
-  confirmed. Census which loaded files and blocks Paula, the copper or the blitter read,
+  in Chip on both disk builds, and HD allocates it as Chip with the startup
+  `AllocMem` at hunk 0 `+$2a412`, `+$2a446` and `+$2a496`. Census which
+  loaded files and blocks Paula, the copper or the blitter read,
   using aprof's Chip-access PCs and a watch on the allocator. Give the CPU-only ones Fast
   RAM: the HD fake Fast pool (ExpMem + `$49400` to `+$80000`), and whatever ExpMem disk v2
   and the mission disk leave free.
@@ -409,9 +454,11 @@ and instruction counts, never for cache effects.
   copies, and adds one copy of about 4.5 ms of Chip time. Every blitter job on the back
   buffer needs a CPU version: the masked blit around `$6174`, the blitter planes of both
   clears and any other jobs the M1 census finds. It pays most on 68040/060, where Chip time
-  is nearly the whole picture, and the buffer can serve as S5's third buffer. The native
-  fills are planar span writers, so a planar buffer reuses them; chunky-to-planar would add
-  a pass on top of the same copy.
+  is nearly the whole picture. Reprofile the heavy M1 routes after R1–R4. If waiting for
+  the old front bitmap still costs fields, compare drawing ahead in the Fast viewport
+  with the Chip rotation priced in [S5](#s5-results). The Fast viewport can start early and
+  defer the Chip copy until retirement. The native fills are planar span writers, so a
+  planar buffer reuses them. Chunky-to-planar would add a pass on top of the same copy.
 - **R6. Shrink the tick.** Start with the radar contact display work measured in M2.
   Keep its committed inputs and update state intact. Measure whether the remaining tick and
   a picture fit in two fields on the 030 on the heavy M1 routes.
