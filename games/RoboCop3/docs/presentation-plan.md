@@ -1,287 +1,290 @@
-# Arcade simulation and rendering plan
+# Arcade frame-rate plan
 
-Start with OCP Tower and carry the same hooks into Crazed Punks. They share
-`CORRIDOR.3D`, so the opening room gives a controlled baseline and the alley
-tests the same code with a heavier scene. Bring up Police Strike, Gyropack Trials
-and the duel separately as their update paths are understood. Use the three
-1.4b compatibility fixes in every implementation arm. Use Mr.Larmer/Wanted
-Team's 1.3 on the stock-speed machine as the historical reference.
-[Baseline measurements and overlay offsets](arcade-performance.md)
+The goal: on a CPU that can draw them, pictures reach the display rate, 50 a
+second on PAL and 60 on NTSC. The world keeps its original A500 pace. Each picture
+is drawn for the field that shows it, interpolated between the last two completed
+world steps. Frames are drawn as fast as they go, in one mode. The 68000 keeps the
+native loop. Mr.Larmer/Wanted Team's 1.3 on the stock A500 is the reference for
+world pace. [Measurements and offsets](arcade-performance.md)
 
-## 1. Record an arcade baseline we can replay
+Work through the steps in order. The corridor (OCP Tower and Crazed Punks) is
+carried to a release first, then Police Strike, Gyropack Trials and Android
+versus Cyborg reuse its scheduler. Epic, another DID game of the same period,
+reached 50 fps on a 50 MHz 68030 with steps S1–S4 of its
+[open work](../../Epic/docs/open-work.md). Its scheduler changes are the model
+for T1–T4 here.
 
-- The corridor and other arcade engines have
-  [field-indexed opening replays](arcade-performance.md#arcade-opening-replays).
-  Extend them to capture heavier scenes and transitions. Keep dumps and
-  traces under `tmp/`.
-- Record field-indexed input for quiet and busy scenes. Start with a forward hold,
-  mouse turn, wall contact, gunfire and Escape in OCP Tower. Add an encounter in
-  the alley, steering, acceleration and a collision in Police Strike, pitch and
-  roll plus a shot in Gyropack Trials, and a move, attack and hit in the duel.
-  Include a stage exit and a second entry for each engine.
-- In `VERIFY`, record the field number, input sampled and applied, completed
-  updates, authoritative position and orientation, actors, collision results,
-  weapon and stage timers, RNG, score and sound events. Record render begin,
-  render end and actual display exchange separately. For Police Strike, track
-  the rendered viewport independently of the dashboard bitplanes.
-- Capture PAL and NTSC on the stock-speed reference, an instrumentable
-  68020/030, and 68040/060 with MMU and Zorro III Fast RAM. Use the 68020/030
-  instruction trace for attribution and calibrated field or beam counters on
-  the MMU runs. Use repeated, field-bounded routes without debugger stops in
-  the measurement window. Price hardware performance on real accelerators.
+## Where the work stands
 
-**Check.** The quiet PAL Tower route already reproduces the field samples
-and logical buffer cadence on the 68040. Repeat the comparison on contact
-and combat routes, logging the order of input consumption, gameplay events
-and display DMA exchanges. When comparing speeds, align the initial state
-and the input actually consumed, including heading and time spent moving.
+The `VERIFY` build already has:
 
-## 2. Identify what advances the world
+- field-indexed replays for all four engines (`tools/corridor_route.py`,
+  `tools/arcade_route.py`) comparing world state, collisions, score and
+  pixels against a control arm;
+- fixed world cadences, a 32-field input history, overdue steps that consume
+  their own inputs, and a cadence restart when the history has been overwritten;
+- the corridor gameplay raster in Fast RAM, read by both combat pen queries;
+- interpolated previews from copied render inputs in all four engines, the
+  driving road-pen row, the duel aim-pen query, paced flight crash spin and
+  falling aircraft, and Fast RAM driving previews.
 
-Seed a writer map from the observed loops. List each candidate routine's
-inputs, writes, clock, side effects and what reads its outputs. Confirm the
-PAL and NTSC sites against their own loaded code before patching.
+What keeps it far from the display rate:
 
-| Engine | First places to trace |
+1. **The corridor scheduler caps itself.** `_CorridorPresent`
+   (`src/corridor-present.i`) starts only with four or more fields left before
+   the next step. It targets a field at least two ahead and keeps two fields for
+   the exact image. That allows about three previews per ten-field step. The
+   measured rates were 15 exchanges/s on the PAL 68040 and 24.6/s on the NTSC
+   68060. Epic 2.1b had the same kind of cap at 41.7 fps.
+2. **The native loops show a two-field floor.** Stock 1.4b on the NTSC 68060
+   exchanged every two fields in all three of driving, flight and the duel
+   (79 × 2). This points to a field wait after each swap, as in Epic and F-29.
+   No step has removed it.
+3. **On the PAL 68040 most previews are deferred.** The 040 drew no or almost no
+   extra pictures: driving 36 → 37, flight 51 vs 51, and the collision route
+   deferred all 17 previews.
+4. **No picture has a cost breakdown.** The results are exchange counts on the
+   FS-UAE 68040/060, whose timing counts only Chip accesses and instructions.
+5. **Nothing is in the release.** Nine pace modes run across four engines, the
+   slave is still `ws_Version` 10 without options, and the release lacks the
+   68060 Police Strike fixes that only `VERIFY` has.
+
+The old O1b1 (replacing the corridor's gameplay raster) is not a prerequisite.
+One gameplay raster per ten-field step is a small part of the drawing. T6d
+prices it.
+
+## Steps
+
+### S. Shared groundwork
+
+- **S1. Ship the Police Strike 68060 fixes.** Move `_PatchDriveContactCache`
+  and `_PatchDriveWaypointCache` (`src/drive-road.i`) out of `IFD VERIFY` so
+  the release applies them on every CPU. Ordinary 1.4b left gameplay at sample
+  356 of the NTSC 68060 traffic route. Then check whether the native raster's
+  68060 data-cache differences
+  ([snapshot presentation](arcade-performance.md#snapshot-presentation)) also
+  appear in the 1.4b release with `DCACHE`. If they do, fix them here too.
+  **Done when** the unpaced release completes `--drive-traffic --fields 700
+  --reenter` on the NTSC 68060 and the PAL 68040, the stock A500 replays match
+  1.4b, and `make check` passes for both variants.
+- **S2. Header and option.** Raise `ws_Version` to 17, the minimum for
+  `ws_config`. Offer `CUSTOM1=1` "Enhanced frame rate" (68020 and up). The
+  68000 always runs the native loop. Make `ws_ExpMem` optional (negative),
+  sized for snapshots, the input history and the Fast RAM rasters. With the
+  option off or the memory missing, run the 1.4b path. Leave cache settings
+  to the icon's tooltypes. Move the `VERIFY` knobs to CUSTOM2–5.
+  **Done when** `CUSTOM1=0` replays match 1.4b + S1 on the A500 and the 68040,
+  and a run without expansion memory falls back.
+- **S3. World cadence (decision).** Keep the stock A500 intervals, each
+  release scaled to its own field rate:
+
+  | Engine | PAL fields | NTSC fields | Rate |
+  |---|---:|---:|---:|
+  | Corridor | 10 | 12 | 5 Hz |
+  | Police Strike | 10 | 12 | 5 Hz |
+  | Gyropack Trials | 7 | 8 | 7.1 / 7.5 Hz |
+  | Android versus Cyborg | 11 | 13 | 4.5 / 4.6 Hz |
+
+  Pass-counted events (corridor enemies, flight text, duel animation) keep
+  their stock interval this way. Field-scaled movement is unchanged, so NTSC
+  keeps moving about 20% faster per second, as the stock NTSC release does.
+  A finer step with the pass-counted events moved onto their own clocks is
+  the alternative. Choose it only if the latency check in R1 shows the
+  controls need it.
+- **S4. Frame-cost profiler.** Profile each engine's opening route in the
+  current interpolated path, as Epic's M1 did. Use Epic's cycle-exact 50 MHz
+  68030 setup with `$FSUAE_APROF`. Split each picture into the world step,
+  gameplay raster, snapshot copy and mix, projection and sort, fills and
+  lines, clear, HUD and overlay composite, Chip copy, blitter waits, field
+  waits and idle. Use the FS-UAE 68040 and 68060 only for swap and Chip-access
+  counts. **Done when** cost tables exist for Tower wall, Alley encounter,
+  driving road contact, flight opening and the duel approach, and T6, P3 and
+  G2 can pick their largest costs from them.
+
+### T. Corridor: OCP Tower and Crazed Punks
+
+Judge these steps on the PAL 68040 and the S4 profile. Run the 68060 and NTSC
+once each step is finished.
+
+- **T1. Draw for the next free field.** Replace `_CorridorPresent`'s rules
+  with Epic's S1 rule. Target the field after the latest queued swap, or the
+  next live field. Compute alpha for that field, one step behind. At the field
+  where the next step is due, draw the newest step at alpha 1. Run due steps
+  before any draw. Budget a draw from its measured cost, not from reserved
+  fields. Keep the gameplay raster's latch four fields after the step (the
+  projectile query reads it), but stop it from gating presentation. Write the
+  scheduler as an engine-neutral include so P1, G1 and A1 reuse it.
+  **Done when** the Tower wall and Alley encounter replays match their
+  controls at every completed step with zero missed deadlines, swaps per
+  window rise, and a 30-field scanout shows at most one swap per field.
+- **T2. Return from the swap at once.** At the swap (`CORRIDOR.3D +$fad0`)
+  record the publication field and return. Fence reuse of the old buffer
+  until the display has retired it. Take out the surplus field wait at `+$61c`
+  (called twice a pass) once its interrupt duties are covered. The crosshair's
+  saved rows (`+$8d4`, `+$7f0`) belong to the buffer on display. **Done when**
+  the T1 checks still hold and S4 shows the field-wait share falling.
+- **T3. Overlap the step with a pending swap.** Start a due step while a swap
+  waits to retire. First record which display, Copper and HUD writes the step
+  makes, using a write census like F-29's `tools/census.py`. Fence only those
+  writes. **Done when** the T1 checks hold and steps start before retirement.
+- **T4. Mid-field publication.** Allow a swap partway through a field behind
+  a beam guard, as Epic's S4 does. Do this only if S4 still shows publication
+  waits after T3. **Done when** the T1 checks hold and no picture tears in a
+  scanout sequence.
+- **T5. One presentation path.** Fold `CUSTOM4` 1–4 and `--fast-raster` into
+  the path the release will use. The step builds the gameplay raster in Fast
+  RAM, and presentation draws every picture shown. Remove the superseded pace
+  modes and route options. Keep three knobs: alpha 0, n pictures per step, and
+  skipped draws. **Done when** the alpha-0 build repeats the exact pose pixel
+  for pixel, and the world matches with 0, 1 and n pictures per step on Tower
+  wall, Alley encounter, Alley interception, pause, `--late-step` and
+  `--input-overrun`.
+- **T6. Cut the picture cost, largest first.** Use S4 to pick the order.
+  Measure each candidate on its own, with the 030 profile and 040 swap counts.
+  - **T6a.** Draw the HUD and effects from state instead of compositing an
+    overlay mask into every picture. That also fixes writes the mask misses
+    when they match the background colour.
+  - **T6b.** Compare presenting into Fast RAM and copying the viewport to Chip
+    with drawing in Chip, for each CPU.
+  - **T6c.** Compare the CPU and the blitter for clears and short copies, for
+    each CPU. F-29 found the CPU faster only on the 68040 and 68060. Remove
+    blitter waits that have nothing left to wait for.
+  - **T6d.** Replace the gameplay raster with an equivalent visibility query
+    for the two pen reads (old O1b1), only if S4 ranks the raster among the
+    largest costs.
+  - **T6e.** Move the supervisor stack (4.8 ms of slack per picture on the
+    020) and CPU-only tables to Fast RAM. First inventory the DMA readers and
+    the paths that use A7 as a graphics pointer.
+  - **T6f.** Check whether the transform rewrites its multiply immediates and
+    flushes the caches for each object, as Epic's does (its R4). If it does,
+    give the 68040 and 68060 a matrix in memory instead.
+
+  **Done when** each kept candidate has a measured gain, alpha-0 pixels
+  identical and matching world state. Stop when Tower wall publishes one
+  picture per field on the 68040, or S4 shows no candidate left.
+- **T7. Find what still moves at 5 Hz.** Look at consecutive scanout pictures,
+  not counters (the Empire Strikes Back lesson). Check the crosshair, the enemy
+  projectile, muzzle flashes and impacts, actor animation frames, doors and
+  the HUD. The crosshair should follow the newest sampled aim at the display
+  rate, while shots keep using the aim their step consumes. Give a spawned
+  projectile its own presentation interval. **Done when** 30-field sequences
+  of a turn, fire and an encounter show nothing stepping at the world rate.
+- **T8. Crazed Punks and stage changes.** Run T5's checks and T7's review on
+  the Alley routes. Cover entry, death, Escape, re-entry, Tower to Alley, and
+  pause. **Done when** all of them match and play correctly on the minimal
+  matrix.
+- **T9. Release the corridor.** Move the corridor path out of `VERIFY` under
+  `CUSTOM1`. The other engines keep 1.4b behaviour. Package as in R4.
+
+### P. Police Strike
+
+- **P1. Adopt the scheduler.** Hook the exchange at `DRIVING.3D +$1f14` and
+  the viewport pointer write at `+$1ee6`. The dashboard keeps its own Copper
+  pointers. Remove the two-field floor. **Done when** the traffic, road
+  contact, collision, pause and camera replays match their controls with zero
+  missed deadlines and more swaps.
+- **P2. Road contact on undrawn steps.** Make `road-scanline` (only the row
+  holding the pen at (160, 110)) the release path. Remove `held`,
+  `held-control` and `skipped`. **Done when** the 360-field road contact
+  replays still match in both standards.
+- **P3. Picture cost on the 68040.** This takes over the driving part of the
+  old O1c1. Fix the budget that defers every PAL 68040 preview. Use the S4
+  profile to price the 24,000-byte clear at `+$6312`, the Fast RAM preview
+  against Chip, and the data-cache toggle around the native raster batch.
+  Replace the toggle with targeted flushes if that is cheaper. **Done when**
+  the PAL 68040 road contact route draws extra pictures with gameplay
+  matching.
+- **P4. Cameras and dashboard.** Interpolate the external view, which still
+  uses native drawing. Draw the speed and other gauges at the display rate if
+  they step. **Done when** the `--drive-cameras` replay matches and a scanout
+  review shows nothing stepping at 5 Hz.
+- **P5. Inputs under load.** This takes over the driving part of the old O1c2.
+  Move the remaining raw analog and native foreground reads into the input
+  history. Compare consecutive late steps under heavy drawing against a
+  matched input reference. **Done when** a long traffic route with repeated
+  late steps matches its reference.
+- **P6. Release** driving under `CUSTOM1`.
+
+### G. Gyropack Trials
+
+- **G1. Adopt the scheduler**, for the cockpit and the external camera. The
+  flight exchange waits for pending blits. **Done when** the opening,
+  `--flight-cameras`, `--flight-target`, `--flight-formation` and
+  `--flight-finish` replays match with more swaps.
+- **G2. Recover from a late preview on the 68040.** This takes over the
+  flight part of the old O1c1. A cancelled draw must not stop interpolation:
+  the PAL 68040 fixture cancels one draw and never resumes. Then cut the
+  costs S4 shows. **Done when** `--flight-late-preview` resumes on the PAL
+  68040 and the opening draws extra pictures there.
+- **G3. Paced sequences in the release path.** Bring the crash spin (every
+  9/11 fields), the falling-aircraft sound queue and the text and blink
+  sampling into the release path. **Done when** `--flight-crash` and
+  `--flight-finish` match their controls through re-entry.
+- **G4. Find what still moves at 7 Hz**: the horizon, text, cannon fire and
+  explosions, using scanout review as in T7.
+- **G5. Inputs and transitions.** Cover the flight part of the old O1c2,
+  sustained late steps, and the transition from flight to the duel.
+- **G6. Release** flight under `CUSTOM1`.
+
+### A. Android versus Cyborg
+
+- **A1. Adopt the scheduler.** The exchange at `+$162e` also snapshots the
+  crosshair row; keep that row with the published buffer. **Done when** the
+  approach, crosshair and sweep replays match with more swaps.
+- **A2. Aim pens.** Make the `duel-query` path the release path for the two
+  pen reads and remove the alternatives. **Done when** `--duel-sweep` and
+  `--duel-crosshair` score the same hits in both standards.
+- **A3. Animation and cameras.** The countdown at `+$833c` advances once per
+  pass, on the 11/13 cadence. Interpolate the external view and review the
+  scanout as in T7.
+- **A4. Inputs.** Audit keyboard and joystick modes and run sustained late
+  steps.
+- **A5. Release** the duel under `CUSTOM1`.
+
+### R. Validation and release
+
+- **R1. Checks for every step:**
+  - world equality with 0, 1 and n pictures per step;
+  - an alpha-0 build repeating the step's exact picture pixel for pixel;
+  - late-step, rebase and input-overrun counters;
+  - swaps per field in a 30-field scanout;
+  - delay from input to the first picture that shows it, against stock 1.3
+    on the A500;
+  - review of consecutive pictures.
+- **R2. Machines.** After each finished step, run the minimal matrix: a500
+  (1 MB Chip and 1 MB Fast), a1200, a1200-030 and a1200-040 with MMU and
+  Zorro III. Run NTSC and the 68060 once per engine. Before a release, also
+  run without expansion memory and with `CUSTOM1=0`.
+- **R3. Accelerator hardware** (old O1c3). Make no claim about hardware frame
+  rates until a physical 68040 or 68060 has run the release. This needs your
+  hardware.
+- **R4. Packaging.** Bump the version, write about five changelog lines in the
+  ReadMe, update `release/slaves.sha256` and the installer, and run
+  `make check` for both variants.
+
+## Reference: what the world reads from drawing
+
+Confirm PAL and NTSC sites against their own loaded code before patching.
+
+| Engine | Clocks, swaps and writers |
 |---|---|
-| OCP Tower and Crazed Punks | Follow `CORRIDOR.3D +$92c` for the VBL clock, `+$f19c` for elapsed-field movement, `+$662` for the counter reset and `+$fad0` for the swap. Trace both callers of the wait at `+$61c` and identify which needs a display or DMA boundary. |
-| Police Strike | `DRIVING.3D +$422` scales speed using the elapsed byte for the next foreground pass. It resets the byte at `+$468`. The PAL and NTSC field increments are at `+$12464` and `+$12408`. The exchange at `+$1f14` changes the main viewport pointer written at `+$1ee6`. The dashboard has its own Copper bitplane pointer. Separate the position writer at PAL `+$926e` and NTSC `+$9270`, keeping the road/contact queries it needs before any extra draw. |
-| Gyropack Trials | `FLYING.3D +$430` stages the speed scaled by elapsed fields. On PAL, `+$5d72` applies it and `+$5db2` advances an eight-entry movement history once per pass. At `+$da4c` VBL decrements the scripted timer. The cannon's fields and ammunition consumption are handled in the same interrupt. Keep those clocks and preserve the time horizon of the history if the step changes. Trace the camera transitions and crash before replacing the cockpit presentation. |
-| Android versus Cyborg | The PAL main overlay calls the animation routine at `+$336` and a scored hit path at `+$348`. The animation countdown at `+$833c` advances once per pass. The viewport exchange at `+$162e` also snapshots the crosshair row. The combat VBL increments an elapsed byte, decrements the gated round timer and processes attack input. In the crosshair view, the draw callback at `+$a040` samples the aim pen before and after painting the target and sets the hit flag. The external view uses the shape-only branch. Preserve the two reads and their order before skipping the crosshair view's native raster. |
+| OCP Tower and Crazed Punks | `CORRIDOR.3D +$92c` VBL field clock, `+$f19c` elapsed-field movement, `+$662` counter reset, `+$fad0` swap. The wait at `+$61c` is called twice a pass. |
+| Police Strike | `DRIVING.3D +$422` scales speed by the elapsed byte and `+$468` resets it. PAL and NTSC field increments are at `+$12464` and `+$12408`. The exchange at `+$1f14` changes the viewport pointer written at `+$1ee6`. Position writers are at PAL `+$926e` and NTSC `+$9270`. The road test reads the pen at (160, 110) in the previous viewport. |
+| Gyropack Trials | `FLYING.3D +$430` scales speed by elapsed fields. On PAL `+$5d72` applies it and `+$5db2` advances an eight-entry history once a pass. VBL at `+$da4c` decrements the scripted timer and handles cannon fire and ammunition. |
+| Android versus Cyborg | The PAL overlay calls animation at `+$336` and scored hits at `+$348`. The countdown at `+$833c` advances once a pass. The exchange at `+$162e` snapshots the crosshair row. The draw callback at `+$a040` samples the aim pen before and after painting the target. |
 
 ### Corridor update and draw dependencies
 
-These offsets are into the unpacked `CORRIDOR.3D`. The foreground can only
-omit a draw after both the prepared state and the combat inputs have an
-independent owner.
+Offsets are into the unpacked `CORRIDOR.3D`.
 
 | Call site or writer | State that must be preserved |
 |---|---|
-| `+$5ce`, `+$662` | Movement saves the previous X/Z, samples the forward flag and heading, and scales displacement by the elapsed-field word. The foreground clears that word before it prepares the new view. |
-| `+$6be`, `+$110e8`, `+$1111a` | Scene preparation also walks the tile's contact records. A wall can restore either coordinate from the pre-move position. Preserve this pass before substituting a presentation pose. |
-| `+$6ca`, `+$12146`, `+$12242` | Enemy actions advance a counter once per foreground pass. One attack path tests it against 25, and another can sample RNG, play sound and deduct energy during scene preparation. |
-| `+$6d0`, `+$12d90`, `+$12da0` | The foreground advances the enemy projectile and inserts it into the render list. A field handler can hit it between these advances. |
-| `+$6dc`, `+$6e6`, `+$6fe`, `+$724`, `+$12b02` | Two renderer submissions fill the back buffer. The next aim read decodes a four-plane color there, and the shot effect uses that color to select an impact record. The impact position comes from the aim sampled before rendering, while the color lookup uses the aim sampled after it. |
-| `+$124aa`, `+$12646` | The actor draw callback also marks the aim pixel and records a selected actor. The foreground checks the selected actor against the finished raster. A separate presentation pass can call the shape and muzzle drawing without running the selection callback. |
-| `+$12e48`, `+$12e54` | The field handler samples the aim coordinates in the displayed buffer. Color 12 lets it test the projectile and potentially add 50 points, clear the projectile and play its hit sound. |
+| `+$5ce`, `+$662` | Movement saves the previous X/Z, samples the forward flag and heading, and scales displacement by the elapsed-field word. The foreground clears that word before preparing the new view. |
+| `+$6be`, `+$110e8`, `+$1111a` | Scene preparation walks the tile's contact records. A wall can restore either coordinate from the pre-move position. |
+| `+$6ca`, `+$12146`, `+$12242` | Enemy actions advance a counter once a pass. One attack path tests it against 25. Another can sample the RNG, play a sound and deduct energy. |
+| `+$6d0`, `+$12d90`, `+$12da0` | The foreground advances the enemy projectile and inserts it in the render list. A field handler can hit it between these advances. |
+| `+$6dc`, `+$6e6`, `+$6fe`, `+$724`, `+$12b02` | Two renderer submissions fill the back buffer. The aim read decodes a four-plane colour there to select an impact record. The impact position comes from the aim sampled before rendering, the colour from the aim sampled after it. |
+| `+$124aa`, `+$12646` | The actor draw callback marks the aim pixel and records a selected actor, checked against the finished raster. A presentation pass can draw shape and muzzle without the selection callback. |
+| `+$12e48`, `+$12e54` | The field handler samples the aim in the last published image. Colour 12 lets it test the projectile, which can add 50 points, clear the projectile and play its hit sound. |
 | `+$77c`, `+$782` | The HUD calls include death handling and score clamping. Keep those writes when removing the text draw. |
-| `+$8d4`, `+$7f0` | One crosshair mode saves and restores rows directly in the displayed bitmap. The foreground exchange updates the draw pointer and resets that saved-row state. |
-
-Before interpolation, separate collision and actor advancement from command
-generation. Keep the native aim raster at the authoritative pose until both
-color consumers have a verified equivalent. The foreground query needs the
-current pass. The interrupt can sample a different aim point on the last
-published authoritative pass, so it needs a retained visibility buffer or
-an equivalent query over that pass. Give the interpolated viewport its own
-publication pointer and crosshair state.
-
-The corridor verification build now keeps the two most recent logical
-rasters in Fast RAM and points the VBL projectile query at the completed
-logical image. The foreground still builds and uses its native raster,
-waiting for the final blit before reading the aim color.
-Presentation can hold the current picture or rebuild it from copies of the
-render entries at an interpolated pose. The exchange and crosshair retain
-the native Chip buffers. [Running the corridor experiment](arcade-performance.md#corridor-pacing-experiment)
-
-Run ordinary drawing, delayed drawing, and rendering skipped on selected
-passes in the verification build. For each case, check whether the same
-applied inputs and elapsed fields produce the same motion and outcomes.
-If the interrupt already owns an update, keep its native cadence and
-snapshot its results. If a foreground update already uses an independent
-clock correctly, preserve that calculation as it moves out of the drawing
-path. Move frame-counted gameplay work onto an explicit clock.
-
-The other arcade engines now have a
-[fixed-cadence verification path](arcade-performance.md#driving-flight-and-duel-pacing-experiments).
-Its flight and duel probes can omit alternate polygon draws on the opening
-routes. Police Strike applies a speed penalty from the pen at (160, 110)
-in the previous viewport. Its held-picture probe caches that pen from the
-completed logical image before reusing the back buffer. Its scanline probe
-keeps the native clipping and span order and sends only the sampled row
-to the CPU span painters on held updates.
-
-The driving, flight and duel verification paths capture the world-space
-inputs to polygon submission. The preview renderer projects and sorts
-copies using a mixed camera and the positions of matching objects. It
-keeps the native world raster available for the regular exchange.
-Flight and driving exercise pairs of display-only buffers. Flight
-suppresses polygon output during successful preview intervals, and
-driving keeps the road scanline that feeds the next update. The
-duel replay checks scored hits in the crosshair camera, including a
-path that holds the display, retains the background aim rows and computes
-the target pen from the clipped spans.
-Broader camera and transition coverage remains in [open work](open-work.md).
-
-## 3. Extract drawing at the original cadence
-
-1. In `CORRIDOR.3D`, keep the original order and elapsed-field operands while
-   giving world advance, rendering and display exchange distinct entry points.
-   Keep interrupts, input and audio running through the usual paths.
-2. Find simulation hidden in drawing by comparing the world after a normal
-   pass and after a pass with pixel output suppressed. Keep needed visibility
-   lists, road or terrain contacts, RNG consumption, sound triggers, spawns
-   and damage in the update path. If physics consumes projection results,
-   extract the calculation it needs before making the remaining renderer optional.
-3. Feed the renderer a view of the completed state. Copy only the fields it
-   actually reads. If an interrupt can update that view during the copy, take
-   the smallest coherent snapshot under a short interrupt mask and restore
-   the saved interrupt state before projection. Keep draw scratch and
-   hardware-facing state outside the authoritative world.
-
-**Check.** Replay the same recorded inputs and elapsed-field operands with one
-draw, extra draws and skipped draws. Compare authoritative state and gameplay
-events at each completed update. Drawing the original pose reproduces the
-native picture. Include palette and sprite updates so the split also works
-on hit flashes and scene transitions.
-
-## 4. Fix the cadence where rendering still drives the world
-
-- Use a wide, monotonic field count. Keep input history indexed by field,
-  capturing signed mouse deltas with counter wrap, button edges and held
-  state at the native sampling point. Preserve keyboard and joystick
-  semantics in the duel. Each update consumes its own inputs once, including
-  during catch-up. Reset the active epoch and input history at native
-  boundaries such as loading, stage entry and pause/resume where applicable.
-- Keep the independent VBL writers at their measured rates. For a loop that
-  needs a new fixed step, measure the worst-case cost of world-only updates
-  and test one-, two-, three- and four-field quanta. Pick the finest sustainable
-  quantum that preserves movement, collisions, AI, cooldowns and stage time
-  on the supported accelerated target. Use per-field units or fractional
-  remainders where smaller steps would otherwise truncate motion. Keep PAL and
-  NTSC timing policies separate until matched routes establish which quantities
-  the original releases compensate between standards.
-- Preserve the stock intervals of pass-counted events while testing smaller
-  world quanta. Start with ten PAL or twelve NTSC fields for corridor enemy
-  passes and the driving opening, six to seven PAL or seven to eight NTSC
-  fields for cockpit motion, and ten to eleven PAL or twelve to thirteen
-  NTSC fields for the duel's foreground animation. Keep the duel round
-  countdown on its field clock.
-  Check the rest of each stage before adopting any opening value as a
-  stage-wide cadence.
-- Service updates due by the current field before offering a new draw. Bound
-  catch-up batches so interrupts, input and sound remain responsive. If busy,
-  repeat the last completed picture or skip starting a draw while the world
-  catches up. Count time still owed and expose input-history overflows. Treat
-  recurring debt or any lost time on the reference routes as a failed cadence
-  candidate. Inspect whether long render calls need safe yield points before
-  relying on the scheduler to bound input latency.
-
-**Check.** At equal completed steps, change render cost deliberately and get
-the same state and gameplay events. At equal elapsed fields, verify the
-expected step count and report pending time. Compare motion and events
-against the stock reference over equal applied input durations. Choose the
-quantum from those checks and world-only cost, independently of stock FPS.
-
-## 5. Move CPU-only memory to Fast RAM and price each move
-
-RoboCop 3 uses private WHDLoad memory rather than Exec public allocations.
-Use optional WHDLoad expansion memory after checking its size and verifying
-it landed in real Fast RAM, including 32-bit Zorro III addresses. Retain
-the existing 1 MB Chip layout as the fallback.
-
-1. Inventory CPU and DMA users by range in each engine. Pair instruction and
-   operand traces with copper, bitplane, sprite, Paula and blitter pointer
-   traces. Chip remains the home of DMA-visible data.
-2. Start with the demonstrated 32 KB stack experiment. Audit stack setup,
-   ISR and overlay handoffs, and paths that temporarily use A7 as a graphics
-   pointer. Re-run the Chip/Fast pair with identical scene state and measure
-   work per picture as well as swaps. The first 68020 test gained 4.8 ms of
-   VBL slack per picture inside the same six-field interval.
-3. Move the new input history, snapshots, CPU object records and hot
-   transform, clip and sort scratch as separate candidates. Move read-only
-   geometry and lookup tables once all CPU and DMA readers are known. Measure
-   which relocation removes the most Chip-bus traffic on the target.
-4. Relocate hot code in `DISK.INFO` or `CORRIDOR2` if the profiles still
-   justify it. Inventory entry points, embedded absolute and PC-relative
-   references, tables, overlay reloads, 24-bit address assumptions and
-   self-modifying sites. Keep the 1.4b cache-safe renderer dispatch and
-   publish any executable copy with a cache flush. Where page boundaries
-   permit, protect the old CPU-only copy in a developer build to catch
-   missed references with MMU enabled.
-
-**Check.** Match world state after normalizing relocated pointers and match
-pixels at the native pose. Exercise PAL and NTSC, stage reloads and exits,
-and configurations with Fast RAM absent or unavailable. Keep candidates
-that save repeatable work or reduce stalls on matched scenes.
-
-## 6. Improve the renderer and its display handoff
-
-1. Attribute whole-frame time to transform, clipping and sorting, line and
-   polygon work, clears, HUD or dashboard, Chip copies, blitter waits and
-   field waits. Measure blitter busy duration and CPU wait duration separately.
-   Start with the biggest measured cost. The identified OCP Tower blitter
-   polls account for about 4% of its short 68020 trace.
-2. Keep one verified display exchange per completed picture. Remove each
-   surplus field wait individually after proving its input, interrupt and DMA
-   duties are covered. Track buffers as being drawn, ready or on display.
-   Switch the allowed copper or bitplane pointers on a safe field boundary
-   after relevant blits finish. Reuse the old buffer when the display DMA
-   has retired it. Begin CPU-only geometry as soon as there is work to do
-   and before a buffer becomes writable when the native pipeline permits it.
-3. Compare native blits, CPU work overlapped with blits, and CPU replacements
-   on the same commands and pixels. Try small clears or copies and short
-   spans on the CPU first if the measured setup or polling cost is large.
-   Evaluate a Fast RAM work buffer with dirty-row copies or a full copy to
-   the off-screen Chip bitmap only if the whole frame gets cheaper after
-   including the transfer and any lost overlap. Preserve minterms, masks,
-   plane order, clipping and alignment in differential fixtures.
-4. Start drawing when there is a writable buffer and the scheduler has
-   serviced due work. Aim first for a new picture every two fields on agreed
-   reference scenes, about 25 fps PAL or 30 fps NTSC. That gives the due
-   updates, drawing and publication about 40 ms PAL or 33 ms NTSC between
-   exchanges. Pursue one picture per field where the measured CPU and
-   Chip-bus budgets permit it. The display still shows the latest completed
-   picture when a deadline is missed.
-
-**Check.** Compare on the same CPU and scene. Report time per picture
-excluding idle field waits, median and tail cost, fields between actual
-swaps and counts over the field budgets. Verify the viewport, HUD and audio
-on hardware before claiming an accelerator frame rate.
-
-## 7. Interpolate completed world states
-
-1. Store previous and current completed snapshots with their logical times
-   and the identity of each visible object. Start with the camera and player,
-   then visible actors and moving scenery. Use full fixed-point positions
-   through projection and shortest-arc interpolation for wrapped angles.
-   Recompute clipping, visibility and sort order from the mixed pose.
-2. Aim each draw at the field when it can be displayed. For a fixed world
-   interval `q`, sample presentation time one interval behind that field.
-   Compute `alpha = clamp((sample_time - previous_time) / (current_time - previous_time), 0, 1)`
-   and draw `previous + (current - previous) * alpha`. When there is only
-   one valid snapshot, draw its exact pose. If a draw finishes late,
-   count the missed field and recompute the target for the next draw.
-3. Use discrete state for weapon results, HUD counters, spawns, deaths and
-   cuts. Pair objects by stable ID and generation. Reset history on a
-   teleport, respawn, camera cut or stage change. Decide when a projectile
-   first appears from the native spawn and update order. Keep the visible
-   crosshair consistent with the sampled aim used for shooting.
-4. Measure the delay from an input arriving to the first displayed image
-   that contains it. One-step interpolation adds deliberate delay. Keep it
-   initially and consider a shorter stable quantum or a display-only camera
-   estimate if the measured controls need it. Verify prediction against
-   the next completed pose and guard contacts before using it.
-
-**Check.** Alpha endpoints match exact snapshot renders. Matched completed
-ticks agree with interpolation off, on and with extra renders. Intermediate
-frames advance in the intended direction through camera turns and angle
-wraps. Sweep near clip planes, corners and occlusion changes for flicker,
-invalid depth ordering and arithmetic overflow. Verify that aim, collisions
-and hit results agree with the authoritative state.
-
-## 8. Extend and release
-
-Use the proven corridor pipeline on Crazed Punks first. Then carry the
-scheduler and renderer interfaces into Police Strike, Gyropack Trials and
-Android versus Cyborg. Repeat the writer audit and cadence checks for each
-engine. Let each mode use its current path until its replacement passes
-those checks, including any cinematic or scripted sequence that shares its
-renderer.
-
-Keep the improvement behind a WHDLoad custom option whose off path matches
-the fixed 1.4b behavior. Use the lowest slave header version needed for the
-option and the chosen memory interface. Keep timing instruments in
-`VERIFY`. Validate both releases on the stock fallback, the 68020/030
-reference and a 68040/060 with MMU and real Fast RAM. Include entry, play,
-death or completion, Escape, return to headlines and a second mode. Run
-`make check` for both variants before publishing results.
+| `+$8d4`, `+$7f0` | One crosshair mode saves and restores rows in the displayed bitmap. The exchange updates the draw pointer and resets that saved-row state. |

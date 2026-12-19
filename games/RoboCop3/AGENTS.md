@@ -14,7 +14,7 @@ Read `docs/open-work.md` first.
 | `docs/development.md` | what differs from the shared workflow: inputs, variants, the machine, the reconstruction |
 | `docs/internals.md` | how it loads, memory, every slave patch |
 | `docs/arcade-performance.md` | arcade clocks, display cadence, blitter waits and Fast RAM |
-| `docs/presentation-plan.md` | implementation order and checks for independent game time and smoother rendering |
+| `docs/presentation-plan.md` | the frame-rate plan: steps S, T, P, G, A and R with their checks |
 
 The slave source is `src/RoboCop3.s`. Use `tools/corridor_route.py` for
 OCP Tower and Crazed Punks, and `tools/arcade_route.py` for the driving,
