@@ -404,6 +404,60 @@ bitmap, and restoration of the native pair before it is freed. The
 four-plane flight path uses 32,000 bytes. The builder's fifth-plane mode
 uses another 8,000 bytes, so the 32,000-byte bitmap is for flight only.
 
+### R1 results
+
+**R1 complete.** Copy the fixed dirty rectangles once per tick into each of
+the two Chip bitmaps in the front and side cockpits. The native panel pass
+rebuilds its list on every draw. The hook checks the list builder before
+reusing a bitmap. It lets the original full refresh run on cockpit changes
+and keeps the blitter fence before the overlay.
+
+The S5 and R1 [profiles](development.md#frame-cost-profiles) cover the same
+240 PAL fields from flight field 121 on the cycle-exact 50 MHz 68030 with
+DCACHE. Each sample ran 40 detached ticks, with zero late ticks or rebases.
+The separate scanout samples recorded at most one publication per field.
+
+| Front cockpit | Rectangle copies, S5 → R1 | Panel ms per swap, S5 → R1 | Swaps/s, both |
+|---|---:|---:|---:|
+| Mission disk | 1,200 → 400 | 4.15 → 1.39 | 49.92 |
+| Disk v2, terrain | 1,000 → 400 | 3.61 → 1.40 | 41.60 |
+| HD AURIGA | 1,200 → 400 | 3.95 → 1.27 | 49.92 |
+
+Two scratch builds priced alternative transfers on the mission disk. The CPU
+copy used separate loops for the native 3-, 4- and 6-word widths. It read
+Chip once per rectangle into Fast RAM while writing the first bitmap, then
+read Fast RAM to write the other bitmap. The asynchronous build queued the
+same blits on the blitter completion interrupt, ran the CPU overlay and
+camera restore while the queue drained, and fenced the queue before publishing.
+The retained native copy waits between launches and leaves the last blit running.
+
+| CPU | Retained blitter swaps | Fast source CPU swaps | Panel window ms, retained / CPU |
+|---|---:|---:|---:|
+| 68020, 14 MHz | 206 | 200 | 282 / 367 |
+| 68030, 50 MHz | 240 | 240 | 334 / 302 |
+| 68040 | 240 | 240 | 331 / 264 |
+| 68060 | 240 | 240 | 331 / 264 |
+
+The 040/060 panel totals reflect emulated Chip-bus time and exclude the
+profiler's gap charge for instructions that advance no cycles. The CPU copy
+cost more on the 020 and saved 0.13 ms per published picture on the 030 in
+this light cockpit. Keep the native blitter on all four CPUs. The Fast source
+requires staging space and a hardware measurement on the 040/060 before its
+cost is known there.
+
+The interrupt-driven copy published 200, 157, 155 and 140 pictures on the
+020, 030, 040 and 060 in its first comparison. It failed the 030 bitmap
+check, with nine of 21 pictures matching at common tick/fraction pairs.
+These captures record a failed experiment. The timings cannot price correct
+overlapped rendering.
+
+The 030 front cockpit and F6 each matched all 36 four-plane bitmaps sampled
+at the same tick and interpolation fraction. Tests on the 030/MMU disk v2,
+040/MMU mission disk, and 060/MMU HD checked all four planes of the reused
+rectangles through cockpit changes and steering, then exited through WHDLoad.
+The 060 test used NTSC. The 512 KB Chip A500 completed native mission-disk
+flight and exited through WHDLoad.
+
 ### Steps
 
 Work in the order listed. Judge each step on the cycle-exact 030 with the M1 tool. FS-UAE's
@@ -412,15 +466,6 @@ and instruction counts, never for cache effects.
 
 **Render cost**
 
-- **R1. Copy panel rectangles once per buffer.** The panel pass (`$179dc`) copies the
-  rectangles the instruments dirtied since the tick (count at A4 + `$2f24`, entries at
-  `$2f26`), about five a picture. Each is copied by four blits with a wait before each.
-  `_epic_cockpit_draw` and its mission-disk twin restore that list after every picture, so
-  every picture between ticks copies them again. Track which buffers already hold each
-  rectangle and copy it once per buffer. At six pictures a tick that would save about two
-  thirds of the 3.9 ms. Then compare, per CPU, a CPU copy from a Fast RAM copy of the
-  textures with blits the CPU does not wait on. Following F-29, expect the CPU copy to pay
-  on 68040/060 and the blitter to stay on the 020 and 030.
 - **R2. Clear less or in the shadow.** The front cockpit uses the native partial clear
   (2.6 ms). On the 030 the external view and terrain use `clear.i`'s CPU clear (4.5 ms).
   On the AGA bus the CPU writes Chip at about 7 MB/s, so a full clear costs about 4.5 ms

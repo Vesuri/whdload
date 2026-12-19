@@ -267,6 +267,15 @@ and uses the cockpit callback at A4 + `$0e48` for a transition. The existing vie
 rebuild at `$17b3c` also owns the texture and callback changes. These native operations
 run once on the tick. The independent draw consumes the resulting textures and
 committed view without repeating those routines.
+
+The panel pass at disk v2 `$179dc` clears and rebuilds the dirty rectangle list
+on every picture. The front and two side cockpit callbacks name fixed regions
+below the viewport. At `$17a60`, independent drawing can skip their rectangle
+blits when the current back bitmap has already received the current tick's
+texture. Both bitmap stamps reset at flight start and on the next world pass.
+The native full panel refresh still runs on cockpit changes. The overlay draws
+on every picture, with the preceding blitter work fenced even on a cache hit.
+
 The dispatch supports the `$177c2` terrain and `$17854` space backdrops. The measured
 mission-1 route used `$177c2`.
 

@@ -321,6 +321,7 @@ class FrameReader(Reader):
             routine('tick_wait', '_epic_wait_deadline', '_epic_opening_periods')
         else:
             cockpit = '_epic_md_cockpit' if self.args.version == 'mission' else '_epic_cockpit'
+            routine('panel_copy', cockpit + '_panel', cockpit + '_panel_end')
             if cockpit + '_retire_poll' in self.symbols:
                 routine('swap_wait', cockpit + '_retire_poll', cockpit + '_retire_polled')
             else:

@@ -227,6 +227,7 @@ EPIC_FLIGHT_START:MACRO
 	clr.l	(a0)
 	bsr.w	_epic_shot_sample
 	bsr.w	_epic_hud_reset
+	bsr.w	_epic_panel_reset
 	lea	_epic_effect_end(pc),a0
 	clr.l	(a0)
 .resume

@@ -92,6 +92,11 @@ EPIC_COCKPIT_LAYOUT:MACRO
 	bne.w	.disabled
 	cmpi.w	#$2ef4+\2,8(a0)
 	bne.w	.disabled
+	lea	$17a60-$17974(a0),a0
+	cmpi.l	#$4a6c2f24+\2,(a0)
+	bne.w	.disabled
+	cmpi.w	#$6770,4(a0)
+	bne.w	.disabled
 	movea.l	a1,a0
 	adda.l	#$1a044+\7,a0
 	cmpi.l	#$4e56fff4,(a0)
@@ -212,6 +217,7 @@ EPIC_COCKPIT_PATCHES:MACRO
 	PL_PS	$17bb4+\2,\3_origin
 	PL_PS	$17bdc+\2,\3_angles
 	PL_P	$17c02+\2,\3_stage
+	PL_P	$17a60+\2,\3_panel
 	PL_P	$120d6+\2+\4,_epic_effects_dispatch
 	PL_W	$120dc+\2+\4,$4e71
 	PL_PS	$120f2+\2+\4,_epic_effect_project
@@ -341,6 +347,7 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	bsr.w	\1_wait_buffer
 	bra.w	.raster
 .tick
+	bsr.w	_epic_panel_reset
 	bsr.w	\1_eligible
 	bne.w	.invalidate
 	cmpi.w	#4,$2f1c+\2(a4)
@@ -460,6 +467,52 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	movem.l	(sp)+,d0-d6/a0-a2
 	movea.l	$2440+\4(a4),a0
 	jmp	(a0)
+
+; The panel callback has just rebuilt the dirty list. These three native
+; callbacks list fixed rectangles below the viewport. The backdrop and
+; overlay leave those pixels intact between draws of the same view.
+; A native pass or the next world pass starts a new texture generation.
+\1_panel
+	pea	0.w
+	movem.l	d0/a0-a1,-(sp)
+	movea.l	_epic_view_base(pc),a0
+	adda.l	#$17ad6,a0
+	tst.w	$2f24+\2(a4)
+	beq.w	.resume
+	suba.w	#$17ad6-$17a66,a0
+	move.b	_epic_cockpit_mode(pc),d0
+	bpl.s	.resume
+	lea	$12dac+\7-$17a66(a0),a1
+	cmpa.l	56(a5),a1
+	beq.s	.buffer
+	lea	$12f50+\7-$17a66(a0),a1
+	cmpa.l	56(a5),a1
+	beq.s	.buffer
+	lea	$12f6c+\7-$17a66(a0),a1
+	cmpa.l	56(a5),a1
+	bne.s	.resume
+.buffer
+	movea.l	_epic_view_buffer(pc),a1
+	move.l	(a1),d0
+	lea	_epic_panel_buffers(pc),a1
+	cmp.l	(a1),d0
+	beq.s	.cached
+	cmp.l	4(a1),d0
+	beq.s	.cached
+	move.l	(a1),4(a1)
+	move.l	d0,(a1)
+	bra.s	.resume
+.cached
+	; The next overlay can write Chip from the CPU. Preserve the fence
+	; the first rectangle would have supplied for any preceding blit.
+	BLITWAIT
+	clr.w	$2f24+\2(a4)
+	adda.w	#$17ad6-$17a66,a0
+.resume
+	move.l	a0,12(sp)
+	movem.l	(sp)+,d0/a0-a1
+	rts
+\1_panel_end = *
 
 ; On the tick, run the original candidate collection and pick once, with
 ; the committed camera and the same candidate order as the native view.
@@ -736,6 +789,15 @@ EPIC_COCKPIT_ROUTINES:MACRO
 
 	EPIC_COCKPIT_ROUTINES _epic_cockpit,0,0,0,0,0,0
 	EPIC_COCKPIT_ROUTINES _epic_md_cockpit,EPIC_MD_WORLD_DELTA,EPIC_MD_CONTROLS_DELTA,EPIC_MD_CAMERA_DELTA,4,EPIC_MD_PICK_DELTA,EPIC_MD_INSTRUMENT_DELTA
+
+_epic_panel_reset
+	lea	_epic_panel_buffers(pc),a0
+	clr.l	(a0)+
+	clr.l	(a0)
+	rts
+
+_epic_panel_buffers
+	dc.l	0,0
 
 _epic_cockpit_flash_flag
 	dc.l	0
