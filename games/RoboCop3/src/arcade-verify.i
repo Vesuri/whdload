@@ -88,7 +88,8 @@ ArcadeActualStart = 120
 ArcadeHistorical = 124
 ArcadeInputOverrun = 128
 ArcadeAim = 132
-ArcadeSize	= 136
+ArcadeFastPreviews = 136
+ArcadeSize	= 140
 
 ArcadeInputSlots = 32
 ArcadeInputSpeed = 0

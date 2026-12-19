@@ -15,9 +15,11 @@ Hardware gameplay and the remaining long arcade routes are pending.
        combat raster with equivalent visibility for the foreground aim read
        and the interrupt query against the last completed world image.
    - **O1c. Implement independent pacing and interpolation** (in progress).
-     - **O1c1. PAL preview cost** (in progress). Reduce the cost of previews in
-       longer driving and cockpit flight on the 68040. Verify that a late
-       PAL preview can abort and resume interpolation under load.
+     - **O1c1. PAL preview cost** (in progress). The Fast RAM driving path
+       omits more native polygon submissions, with a small change in
+       viewport cadence. Reduce the cost enough for sustained extra
+       exchanges in driving and for cockpit flight to resume interpolation
+       after a late preview on the 68040.
      - **O1c2. Overdue world updates** (in progress). Audit the remaining raw
        analog and native foreground reads in driving, flight and the duel.
        Compare gameplay after consecutive misses against a matched input

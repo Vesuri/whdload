@@ -12,42 +12,54 @@ CorridorEffectMask = GAME_OVERLAY+$13c90
 _PatchCorridorCpuDrawing
 		lea	(_corridor_cpu_drawing_ready,pc),a0
 		clr.w	(a0)
-		cmpi.w	#40,(CorridorLineStride).l
-		bne.b	.done
-		cmpi.l	#8000,(CorridorLinePlane).l
-		bne.b	.done
 		cmpi.l	#$0839000e,(CorridorEffectBlit).l
 		bne.b	.done
 		cmpi.l	#_custom+dmaconr,(CorridorEffectBlit+4).l
+		bne.b	.done
+		bsr.b	_PatchCorridorCpuLine
+		bne.b	.done
+		move.w	#$4ef9,(CorridorEffectBlit).l
+		pea	(_CorridorCpuEffect,pc)
+		move.l	(sp)+,(CorridorEffectBlit+2).l
+		st	(a0)
+.done		rts
+
+_PatchCorridorCpuLine
+		cmpi.w	#40,(CorridorLineStride).l
+		bne.b	.done
+		cmpi.l	#8000,(CorridorLinePlane).l
 		bne.b	.done
 		lea	(_CorridorCpuLine,pc),a1
 		cmpi.w	#$4ef9,(CorridorLine).l
 		bne.b	.patch
 		cmpa.l	(CorridorLine+2).l,a1
-		bne.b	.done
-		bra.b	.ready
+		rts
 .patch		cmpi.l	#$e64833c0,(CorridorLine).l
 		bne.b	.done
 		cmpi.l	#CorridorLinePen,(CorridorLine+4).l
 		bne.b	.done
 		move.w	#$4ef9,(CorridorLine).l
 		move.l	a1,(CorridorLine+2).l
-.ready		move.w	#$4ef9,(CorridorEffectBlit).l
-		pea	(_CorridorCpuEffect,pc)
-		move.l	(sp)+,(CorridorEffectBlit+2).l
-		st	(a0)
+		cmpa.l	(CorridorLine+2).l,a1
 .done		rts
 
 _corridor_cpu_drawing_ready dc.w 0
 
 _CorridorCpuLine
 		move.l	a0,-(sp)
+		move.l	(_arcade_fast_canvas,pc),a0
+		cmpa.w	#0,a0
+		beq.b	.corridor
+		cmpa.l	($c0).w,a0
+		beq.b	.cpu
+.corridor
 		move.l	(_corridor_fast_image,pc),a0
 		cmpa.w	#0,a0
 		beq.w	.native
 		lea	(CorridorViewportOffset,a0),a0
 		cmpa.l	($c0).w,a0
 		bne.w	.native
+.cpu
 		movem.l	d0-d7/a1-a2,-(sp)
 		moveq	#0,d7
 		move.w	d0,d7

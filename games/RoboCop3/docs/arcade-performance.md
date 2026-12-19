@@ -496,8 +496,8 @@ python3 tools/arcade_route.py duel tmp/duel-aim-query.json --pace duel-query \
 can draw an intermediate picture from copied polygon inputs. The camera
 and the positions of matching objects are blended before native
 projection and sorting. Preview drawing retains the native HUD pixels.
-The verification build keeps the snapshots and image copies in a
-132 KiB Fast RAM workspace.
+The verification build reserves 164 KiB of Fast RAM for snapshots, image
+copies and the optional CPU preview canvas.
 
 On the NTSC 68060, Police Strike showed 59 viewport exchanges instead of
 30 over the 360-field cornering route. The road pens and sampled gameplay
@@ -522,6 +522,18 @@ gameplay matched through re-entry.
 The 192-field PAL 68040 pair matched gameplay and road pens with 19
 exchanges in each arm. Its decoupled arm used native drawing for all
 world updates.
+
+Driving's `--fast-preview` draws into Fast RAM using CPU fills and the
+CPU line painter. It then copies the cropped viewport to an off-screen
+Chip RAM bitmap for the Copper. The 360-field NTSC 68060 exact-pose
+comparison matched all 29 previews and the regular viewport hashes,
+and gameplay matched through re-entry. In the PAL 68040 road-contact
+comparison it showed 37 exchanges against 36 with the Chip preview
+path, with matching gameplay and no late updates. Scoping the
+instruction cache to the preview pass and publishing a late preview
+immediately each changed the sampled PAL driving pose. Both trials
+were reverted. The scoped-cache trial also failed the PAL 68040 flight
+preview recovery check.
 
 The 180-field NTSC `--drive-cameras` replay selected the external view at
 field 59 and the cockpit at field 107 in both arms. Decoupling showed 44

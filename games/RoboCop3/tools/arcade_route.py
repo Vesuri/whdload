@@ -29,7 +29,7 @@ PACE_COUNTERS = ('field', 'deadline', 'steps', 'late', 'drawn', 'skipped', 'peri
                  'preview_ready', 'preview_deferred', 'snapshot_reject', 'pen_queries', 'pen_fallback',
                  'arena_reuses', 'preview_cancelled', 'impact_starts', 'impact_ends',
                  'impact_late', 'formation_moved', 'actual_start', 'historical_inputs',
-                 'input_overruns', 'step_aim')
+                 'input_overruns', 'step_aim', 'fast_previews')
 STEP_SITES = {'drive': 0x17218, 'flight': 0x171cc, 'duel': 0x172f8}
 CLOCK_SITES = {'drive': (0x29464, 0x29408), 'flight': (0x24a1c, 0x24a10),
                'duel': (0x4f0b2, 0x4f0b2)}
@@ -440,6 +440,8 @@ def main():
                         help='hash the four viewport planes at each driving or flight exchange')
     parser.add_argument('--exact-preview', action='store_true',
                         help='draw the latest completed driving pose to check replayed viewport pixels')
+    parser.add_argument('--fast-preview', action='store_true',
+                        help='draw driving previews in Fast RAM using the CPU')
     delay = parser.add_mutually_exclusive_group()
     delay.add_argument('--late-updates', action='store_true',
                        help='hold one update until its successor is also overdue')
@@ -494,6 +496,8 @@ def main():
     if args.exact_preview and (args.mode != 'drive' or args.pace != 'interpolated'
                                or not args.viewport_hashes):
         parser.error('--exact-preview requires drive --pace interpolated --viewport-hashes')
+    if args.fast_preview and (args.mode != 'drive' or args.pace not in ('decoupled', 'interpolated')):
+        parser.error('--fast-preview requires drive with interpolated or decoupled pacing')
     if args.road_contact and args.mode != 'drive':
         parser.error('--road-contact requires drive')
     if args.drive_pause and (args.mode != 'drive'
@@ -584,6 +588,10 @@ def main():
             if 'CUSTOM3=' in options:
                 parser.error('overdue fixtures require their own CUSTOM3 value')
             options = f'{options} CUSTOM3={9 if args.input_overrun else 8}'
+        if args.fast_preview:
+            if 'CUSTOM3=' in options:
+                parser.error('the Fast RAM preview requires its own CUSTOM3 value')
+            options = f'{options} CUSTOM3=10'
         os.environ['WHD_ARGS'] = f'{options} CUSTOM4={selection}'.strip()
     server = game_server('arcade', profile_window=False)
     try:
@@ -662,6 +670,8 @@ def main():
             result['viewport_hashes'] = viewport_hashes
         if args.exact_preview:
             result['exact_preview'] = True
+        if args.fast_preview:
+            result['fast_preview'] = True
         if args.late_updates or args.input_overrun:
             result['delay_fixture'] = 'overrun' if args.input_overrun else 'overdue'
         if args.flight_crash:
@@ -676,6 +686,8 @@ def main():
             raise RuntimeError('no snapshot batches replayed')
         if args.pace == 'road-scanline' and samples[-1]['pace']['spans_culled'] == 0:
             raise RuntimeError('no road spans culled')
+        if args.fast_preview and not samples[-1]['pace']['fast_previews']:
+            raise RuntimeError('no driving previews drawn in Fast RAM')
         exit_pc, signature = EXITS[args.mode]
         if ntsc and args.mode == 'flight':
             exit_pc, signature = (0x25008, '4eb90001d23e')

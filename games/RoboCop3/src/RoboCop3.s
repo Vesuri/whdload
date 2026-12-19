@@ -33,7 +33,7 @@ _base		SLAVE_HEADER			;ws_Security + ws_ID
 _keydebug	dc.b	0			;ws_keydebug
 _keyexit	dc.b	$59			;ws_keyexit = F10
 		IFD	VERIFY
-VerifyExpSize	= $21000
+VerifyExpSize	= $29000
 _expmem		dc.l	-VerifyExpSize	; optional arcade verification workspace
 		ELSE
 _expmem		dc.l	0			;ws_ExpMem

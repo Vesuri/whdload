@@ -10,7 +10,8 @@ SnapshotEntries	= SnapshotMaxEntries*SnapshotEntrySize
 SnapshotPolygonImage = 2*SnapshotEntries
 SnapshotExactImage = SnapshotPolygonImage+CORRIDOR_IMAGE
 SnapshotBackdropImage = SnapshotExactImage+CORRIDOR_IMAGE
-		IFGT	SnapshotBackdropImage+CORRIDOR_IMAGE-VerifyExpSize
+SnapshotFastImage = SnapshotBackdropImage+CORRIDOR_IMAGE
+		IFGT	SnapshotFastImage+CORRIDOR_IMAGE-VerifyExpSize
 		FAIL	"Arcade snapshots exceed the verification workspace"
 		ENDC
 SnapshotBatchCall = 0
@@ -39,6 +40,7 @@ ArcadeInsertPoint = RENDERER+$1df8
 VerifyFlightDecoupled = 3
 VerifyExactPreview = 4
 VerifyDriveDecoupled = 5
+VerifyDriveFastPreview = 10
 DriveViewportRows = 122
 DriveViewportBytes = DriveViewportRows*40
 DriveViewportBottom = RENDERER+$5a
@@ -164,6 +166,20 @@ _CheckArcadeSnapshots
 
 _PatchArcadeSnapshots
 		bsr.w	_ArcadeSnapshotSites
+		lea	(_arcade_fast_canvas,pc),a2
+		clr.l	(a2)
+		clr.w	(4,a2)
+		move.l	(_verify_cursor_tape,pc),d0
+		cmpi.l	#VerifyDriveFastPreview,d0
+		bne.b	.config
+		cmpi.l	#10,(_verify_pacing-_arcade_fast_canvas,a2)
+		bne.b	.config
+		move.l	a1,-(sp)
+		bsr.w	_PatchCorridorCpuLine
+		bne.b	.restore
+		st	(4,a2)
+.restore	move.l	(sp)+,a1
+.config
 		lea	(_arcade_snap_config,pc),a2
 		move.l	a1,(a2)
 		move.l	(SnapshotBatchCall,a1),a0
@@ -440,6 +456,8 @@ SnapshotHealthy	= SnapshotOverlayReady+2
 SnapshotPreviousView = SnapshotHealthy+2
 SnapshotCancelled = SnapshotPreviousView+2
 _arcade_preview	dcb.b	SnapshotCancelled+2,0
+_arcade_fast_canvas	dc.l	0
+_arcade_fast_enabled	dc.w	0
 
 _ClearArcadeHistory
 		lea	(_arcade_preview,pc),a2
@@ -679,6 +697,9 @@ _PresentArcadeSnapshot
 		lea	(_verify_preview_control,pc),a1
 		cmpi.l	#VerifyDriveDecoupled,(a1)
 		bne.b	.separate_canvas
+		lea	(_arcade_fast_enabled,pc),a1
+		tst.w	(a1)
+		bne.b	.separate_canvas
 		lea	(_monitor,pc),a1
 		cmpi.l	#PAL_MONITOR_ID,(a1)
 		beq.b	.use_budget
@@ -719,10 +740,19 @@ _PresentArcadeSnapshot
 .save_hud
 		tst.w	(SnapshotOverlayReady,a4)
 		bne.b	.set_draw
+		tst.l	(SnapshotDrawChip,a4)
+		bne.b	.set_draw
 		bsr.w	_SaveArcadeHud
 .set_draw
 		move.l	(SnapshotDrawChip,a4),d0
 		beq.b	.save_lists
+		lea	(_arcade_fast_canvas,pc),a0
+		tst.w	(_arcade_fast_enabled-_arcade_fast_canvas,a0)
+		beq.b	.chip
+		move.l	(_expmem,pc),d0
+		addi.l	#SnapshotFastImage,d0
+		move.l	d0,(a0)
+.chip
 		move.l	d0,($c0).w
 .save_lists
 		movem.l	(CORRIDOR_LISTS).l,d0-d1
@@ -794,6 +824,13 @@ _PresentArcadeSnapshot
 		lea	(_arcade_preview,pc),a4	; the camera matrix builder uses A4
 		tst.w	(SnapshotCancelled,a4)
 		bne.w	.cancelled
+		tst.l	(SnapshotDrawChip,a4)
+		beq.b	.apply_hud
+		tst.w	(SnapshotOverlayReady,a4)
+		bne.b	.apply_hud
+		bsr.w	_ComposeArcadeHud
+		bra.b	.hud_done
+.apply_hud
 		move.l	(_expmem,pc),a0
 		adda.l	#SnapshotPolygonImage,a0
 		lea	(CORRIDOR_IMAGE,a0),a1
@@ -801,6 +838,19 @@ _PresentArcadeSnapshot
 		move.w	(_arcade_viewport_longs,pc),d7
 		subq.w	#1,d7
 		bsr.w	_ApplyViewportOverlayRows
+.hud_done
+		lea	(_arcade_fast_canvas,pc),a0
+		tst.l	(a0)
+		beq.b	.estimate_clock
+		move.l	(a0),a1
+		clr.l	(a0)
+		move.l	a1,a0
+		move.l	(SnapshotDrawChip,a4),a1
+		bsr.w	_CopyArcadeImage
+		trap	#6			; make the CPU's final writes visible to DMA
+		lea	(_arcade_state,pc),a0
+		addq.l	#1,(ArcadeFastPreviews,a0)
+.estimate_clock
 		lea	(_arcade_state,pc),a0
 		lea	(_arcade_preview,pc),a4
 		tst.l	(SnapshotDrawChip,a4)
@@ -853,7 +903,7 @@ _PresentArcadeSnapshot
 		addq.l	#1,(ArcadePreviews,a0)
 		st	(SnapshotHealthy,a4)
 		tst.w	(SnapshotLogicalOnly,a4)
-		beq.b	.remember
+		beq.w	.remember
 		move.l	(ArcadeField,a0),d0
 		moveq	#0,d1
 		move.w	(SnapshotBudget,a4),d1
@@ -867,19 +917,29 @@ _PresentArcadeSnapshot
 		st	(SnapshotOverlayReady,a4)
 		bra.w	.choose_chip
 .missed		addq.l	#1,(ArcadePreviewLate,a0)
-		tst.w	(SnapshotLogicalOnly,a4)
-		beq.b	.keep_exact
+		tst.l	(SnapshotDrawChip,a4)
+		beq.b	.restore
 		move.l	(ArcadeField,a0),d0
 		cmp.l	(ArcadeNext,a0),d0
-		blo.b	.publish_chip
-.keep_exact	tst.l	(SnapshotDrawChip,a4)
-		bne.b	.blocked
+		bhs.b	.blocked
+		tst.w	(SnapshotLogicalOnly,a4)
+		bne.b	.publish_chip
+; A dedicated picture can still be used on the next field if it
+; finishes before the update. Keep the already displayed native image
+; if there is no spare field.
+		move.l	d0,d1
+		addq.l	#1,d1
+		cmp.l	(ArcadeNext,a0),d1
+		blo.w	.wait_picture
+		bra.b	.blocked
 .restore	move.l	(_expmem,pc),a0
 		adda.l	#SnapshotExactImage,a0
 		move.l	($c0).w,a1
 		bsr.w	_CopyCorridorImage
 		bra.b	.remember
 .cancelled
+		lea	(_arcade_fast_canvas,pc),a0
+		clr.l	(a0)
 		move.l	(_arcade_snap_config,pc),a0
 		move.l	(SnapshotBack,a0),a1
 		move.l	(a1),($c0).w
@@ -1005,8 +1065,6 @@ _SaveArcadeHud
 		move.l	(SnapshotBack,a0),a0
 		move.l	(a0),a0
 		move.l	a0,($c0).w
-		tst.l	(SnapshotDrawChip,a4)
-		bne.b	.sparse
 		move.l	(_expmem,pc),a1
 		adda.l	#SnapshotExactImage,a1
 		bsr.w	_CopyCorridorImage
@@ -1014,12 +1072,18 @@ _SaveArcadeHud
 		adda.l	#SnapshotPolygonImage,a0
 		lea	(CORRIDOR_IMAGE,a0),a1
 		bra.w	_BuildViewportOverlay
-.sparse	move.l	a0,a1
+
+; The native viewport stays intact while a dedicated preview is drawn.
+; Compare and apply its HUD in one pass. Keep the mask and pens for any
+; subsequent preview during this interval.
+_ComposeArcadeHud
+		move.l	(_arcade_snap_config,pc),a0
+		move.l	(SnapshotBack,a0),a0
+		move.l	(a0),a1
+		move.l	($c0).w,a2
 		move.l	(_expmem,pc),a0
 		adda.l	#SnapshotPolygonImage,a0
 		lea	(CORRIDOR_IMAGE,a0),a3
-; A dedicated viewport leaves the native image intact. Retain only the
-; final pens needed by the overlay instead of copying the entire bitmap.
 		move.w	(_arcade_viewport_longs,pc),d7
 		subq.w	#1,d7
 .pixels		move.l	(a0),d0
@@ -1042,8 +1106,29 @@ _SaveArcadeHud
 		move.l	d3,(8000,a3)
 		move.l	d4,(16000,a3)
 		move.l	d5,(24000,a3)
+		move.l	(a2),d2
+		eor.l	d2,d1
+		and.l	d0,d1
+		eor.l	d2,d1
+		move.l	d1,(a2)
+		move.l	(8000,a2),d2
+		eor.l	d2,d3
+		and.l	d0,d3
+		eor.l	d2,d3
+		move.l	d3,(8000,a2)
+		move.l	(16000,a2),d2
+		eor.l	d2,d4
+		and.l	d0,d4
+		eor.l	d2,d4
+		move.l	d4,(16000,a2)
+		move.l	(24000,a2),d2
+		eor.l	d2,d5
+		and.l	d0,d5
+		eor.l	d2,d5
+		move.l	d5,(24000,a2)
 .next		move.l	d0,(a0)+
 		addq.l	#4,a1
+		addq.l	#4,a2
 		addq.l	#4,a3
 		dbf	d7,.pixels
 		rts
