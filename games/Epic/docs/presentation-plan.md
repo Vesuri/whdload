@@ -50,8 +50,9 @@ plane-two point plotting. The hybrid clear remains available on other
 paths. [HD title music](internals.md#hd-title-music) gives the allocation
 lifetimes and 512 KB playback checks.
 
-The release uses the existing planar renderer. A full Fast RAM staging
-renderer and chunky-to-planar conversion would be separate experiments.
+The release uses the existing planar renderer. A Fast RAM staging renderer
+is step R5 of the [open work](open-work.md); chunky-to-planar conversion
+would be a separate experiment.
 
 ## P6. Pace cinematics by scene — complete
 

@@ -1,5 +1,238 @@
 # Open work
 
-No open implementation or packaging items. The local Epic Enhanced 2.1b installer
-and its SHA-256 file are in `dist/`. See the [presentation phases](presentation-plan.md)
-and [release checks](development.md#release-checks) for coverage.
+Epic Enhanced 2.1b is packaged. The local installer and its SHA-256 file are in `dist/`.
+The [presentation phases](presentation-plan.md) and
+[release checks](development.md#release-checks) record its coverage. The open work is the
+frame rate on fast CPUs, planned below.
+
+## Frame rate on fast CPUs and Fast memory
+
+The world keeps its fixed six-field tick (8.3 Hz, the same rate on NTSC). Pictures rise to
+the display rate, 50 a second on PAL and 60 on NTSC, each interpolated for the field that
+shows it. The 68000 keeps the native loop. Every step stays inside the existing independent
+drawing mode (default from the 68030, `CUSTOM3=1` on a 68020). `CUSTOM2=1` and `CUSTOM3=4`
+keep their meanings, and no step adds a user option.
+
+### Where a picture's time goes
+
+MEASURED with the 2.1b release build, during the mission disk's first flight (in space,
+no input). Setup: `SETUP=a1200-fast FSUAE=$FSUAE_APROF EXTRA_ARGS='--cpu=68EC030
+--uae_cpu_frequency=50000000 --uae_cpu_data_cache=true' WHD_ARGS='DCACHE CUSTOM1=1'`. That
+is a cycle-exact 50 MHz 68030 with both caches and no MMU (aprof refuses an MMU). Each window
+ran 250 fields from a vsync stop and held 42 ticks. Costs are flat per PC, because the
+slave's `pea`/`rts` hooks leave the call tree with unpaired returns.
+
+| ms a picture | Front cockpit | External (F6) |
+|---|---:|---:|
+| Pictures in 250 fields | 155 (31.0 fps) | 164 (32.8 fps) |
+| Idle after each swap until the next field (`.retire` in `_epic_md_cockpit_draw`) | 9.1 | 8.6 |
+| Idle until the next tick's deadline (`_epic_wait_flight`) | 6.0 | 5.2 |
+| Panel rectangles blitted, CPU waiting on every plane | 3.9 | – |
+| Clear | 2.6 (native partial) | 4.5 (CPU, `clear.i`) |
+| Other Chip reads and writes: object records, model vertices, index lists | 2.9 | 3.1 |
+| Fill and point read-modify-writes, their Chip part | 1.5 | 2.2 |
+| Everything else: 3D engine, the tick, the slave's hooks | 6.3 | 6.9 |
+| Total | 32.3 | 30.5 |
+
+The CPU idles for 47% and 45% of the window. The call tree, approximate because of the
+unpaired returns, puts a picture's own work at about 14.4 ms and a tick at about 10 ms.
+Six pictures and a tick would need about 97 ms of the 120 ms period. These scenes should
+therefore reach 50 fps on the 030 from scheduling alone. That is a projection, not a
+measurement. Chip accesses take 12.1 and 10.8 ms a picture, 37% and 35% of all time.
+They are the cost that does not shrink on a faster CPU.
+
+Two structural limits cause the idle time:
+
+- **Five pictures in six fields at most.** `_epic_cockpit_present` draws only while the
+  fields since the tick plus the last picture's cost (at least one) stay under the period.
+  It never draws the picture for the next tick's own field. That caps PAL at 41.7 fps on
+  any CPU: the HD 68060's 100 swaps in 120 fields
+  ([timing](timing.md#flight-timing-and-presentation)) is this ceiling.
+- **Double buffering with a full wait.** After each swap the frame waits for the next field
+  before anything else runs. The shared playbook
+  `$AMIGA_SHARE/docs/playbooks/simulation-and-presentation.md` ("Pace frames from the last
+  swap") saw the same wait leave 28.8% of a 68040 idle.
+
+The routines were measured at mission-program offsets and mapped to disk v2 by byte
+signature. In disk v2 they are: the panel pass at `$179dc` and its copy at `$2711c`, the
+partial clear at `$27786` (loop `$27826`), the vertex transform at `$db58`, index lists at
+`$f14e`, object lists at `$12a8a`, fill spans at `$37fc`–`$3ace` and point plots at `$7b94`.
+The polygon filler is CPU code. It read-modify-writes each plane a long at a time (`or.l`
+at `$39b0`), straight into Chip.
+
+**F-29 Retaliator**, also by DID, hit the same wall. Its enhanced loop drew a frame and then
+waited for the field, so cost decided whole fields, and it stopped at 25 fps on a 68040
+(`games/F29Retaliator/docs/internals.md`, "Enhanced frames on a 68040"). Three things carry
+over:
+
+- The CPU took over the clear and text blits on 68040/060 only. On the A1200 the CPU
+  versions made frames slower, and the 030 kept the blitter. Epic's `clear.i` measured
+  its CPU clear faster on the 030, so decide per CPU and per job.
+- F-29's write census (its `tools/census.py`: one main-loop pass replayed in Unicorn, each
+  write attributed to the call that made it) suits M2 and R3.
+- Its fine-pitch lesson applies to I1.
+
+What does not carry over: F-29 fills polygons with blitter area fills and runs entirely from
+Chip RAM with no relocation table. Epic fills with CPU spans and already runs its code and
+globals from expansion memory; only its heap is in Chip (R3).
+
+### Steps
+
+Work in the order listed. Judge each step on the cycle-exact 030 with the M1 tool. FS-UAE's
+68040/060 timing counts only Chip accesses and instructions, so use it there for Chip time
+and instruction counts, never for cache effects.
+
+**Measure**
+
+- **M1. Frame-cost tool and routes.** Add a `frames` mode to `tools/timing.py` that does what
+  produced the table above:
+  - find the slave header (`WHDLOADS`) and the program base (`_long`, `_expmem` or
+    `_epic_md_base`);
+  - park the CPU at a vsync and read `_epic_cockpit_frames`/`_detached`/`_omitted` and the
+    world clock;
+  - run `monitor aprof start`, `monitor fields N`, `monitor aprof stop`;
+  - print the table's rows from flat PC costs.
+
+  Routes:
+  - the mission disk's first flight, front cockpit and F6 (the baseline);
+  - disk v2 mission 1 over terrain, front cockpit and F6;
+  - HD CEPHEUS with its live contacts, and the external camera on a live target (AURIGA),
+    which published 2 pictures a tick on the 68060;
+  - the opening `A_1.ANI` (48 swaps in 120 fields, 20 fps, on the 030) and `PLAU_IN.ANI`.
+
+  Count displayed pictures with `--scanout` as well as swaps.
+- **M2. The tick's cost and contents.** Measure the tick alone: from the flight-loop hook to
+  `_epic_cockpit_present`, with a VBL-counted phase marker. Census its writes, as F-29 did:
+  which parts of the stage path (target scan `$17892`, effect walker, HUD formatting) are
+  pure presentation, and what each costs. This sizes S3 and R6.
+
+**Schedule**
+
+- **S1. Draw for the next display field, without the five-in-six ceiling.** Replace the
+  `_epic_cockpit_present` policy, together with its omission and forced-picture counters,
+  with these rules:
+  - The next picture is for the field after the last published one. Its alpha is (that
+    field − tick field) / period, clamped to [0, 1].
+  - When that field reaches the next deadline, return so that the tick runs first, then
+    draw.
+  - The picture for the tick's own field (alpha 1 of the finished pair) is drawn before the
+    tick.
+
+  Draw as fast as frames go, in one mode. Check that matched tick states are unchanged
+  (VERIFY `CUSTOM3=2`/`3`, [timing](timing.md)). Expect light scenes on the 060 to go from
+  5 to 6 pictures a tick.
+- **S2. Retire the back buffer lazily.** Drop the `.retire` loop after the native swap
+  (`$17afe`), which costs 9.1 ms a picture. Record the publication field instead, return to
+  the scheduler, and wait for that field to pass only before the next write into the back
+  buffer (the clear call). Keep at most one publication a field: the swap rebuilds the
+  inactive one of two copper lists (`$262e2`, lists at `$3864`/`$3c64`) and writes
+  `COP1LC`, so a second swap in the same field would rewrite the list being displayed.
+- **S3. Run the tick in the swap gap.** When a swap is pending and the next deadline is the
+  coming field, run the tick at once, up to one field early. Sample its pointer axes at the
+  last complete field rather than the deadline field, and accept key releases up to that
+  field. The schedule still advances one period a tick, and the mission clock is the native
+  VBL counter, so world rate and deadlines do not change. On the 030 a tick (10 ms) and the
+  picture after it (14.4 ms) no longer share one field. Audit the tick's writes to the
+  copper lists (gauge writer `$13f6e`) and textures against a pending publication. Measure
+  input-to-picture latency before and after (7 fields in [timing](timing.md)).
+- **S4. Publish without the beam window.** `_epic_wait_publish` holds every swap to lines
+  8–239, an NTSC-safe bound also applied to PAL. A picture finished after line 239 waits for
+  the next field and loses a whole field. Measure the copper build in `$262e2` and let a
+  swap start up to the real field end (312 PAL, 262 NTSC) minus that time. It rarely
+  triggers while frames start at a field boundary; after S2 and S3 they will not.
+- **S5. A third buffer for pictures longer than a field.** With two buffers, a 21 ms picture
+  shows at 25 fps; with three it shows at about 47, alpha keeping the motion correct. That
+  needs 32,000 bytes of Chip RAM. HD APUS had 84,124 bytes free in the native heap in
+  flight; disk v2 and the mission disk are unmeasured. Allocate the buffer at flight start
+  and keep two buffers when that fails. The native code reaches the buffers through
+  `$26160`/`$26164`, and the copper builder takes the buffer in d0. A third buffer also
+  needs a third copper list, or a switch timed to the VBL. Decide after R1–R4 from M1's
+  heavy routes; R5's Fast buffer can serve instead.
+
+**Render cost**
+
+- **R1. Copy panel rectangles once per buffer.** The panel pass (`$179dc`) copies the
+  rectangles the instruments dirtied since the tick (count at A4 + `$2f24`, entries at
+  `$2f26`), about five a picture. Each is copied by four blits with a wait before each.
+  `_epic_cockpit_draw` and its mission-disk twin restore that list after every picture, so
+  every picture between ticks copies them again. Track which buffers already hold each
+  rectangle and copy it once per buffer. At six pictures a tick that would save about two
+  thirds of the 3.9 ms. Then compare, per CPU, a CPU copy from a Fast RAM copy of the
+  textures with blits the CPU does not wait on. Following F-29, expect the CPU copy to pay
+  on 68040/060 and the blitter to stay on the 020 and 030.
+- **R2. Clear less or in the shadow.** The front cockpit uses the native partial clear
+  (2.6 ms). On the 030 the external view and terrain use `clear.i`'s CPU clear (4.5 ms).
+  On the AGA bus the CPU writes Chip at about 7 MB/s, so a full clear costs about 4.5 ms
+  on any CPU. Start the plane
+  clears as unwaited blits before the terrain projection (`$11c04`), which does not touch
+  the screen, and wait at the first screen write, which the plane-two `BLITWAIT` in
+  `_epic_terrain_points` already marks. Measure against the CPU clear on each CPU.
+- **R3. Move CPU-only heap data to Fast RAM.** About 3 ms a picture on the 030 are CPU
+  accesses to Chip outside the screen and blitter registers. Object records (the projector's
+  `movem.l $18(a0)` and `_epic_projection_write`), model vertices (`$db58`), index lists
+  (`$f14e`), object lists (`$12a8a`) and projectile records sit in the native heap. It is
+  in Chip on the mission disk (measured), and HD allocates it as Chip with the startup
+  `AllocMem` at hunk 0 `+$2a412`, `+$2a446` and `+$2a496`. Disk v2 is still to be
+  confirmed. Census which loaded files and blocks Paula, the copper or the blitter read,
+  using aprof's Chip-access PCs and a watch on the allocator. Give the CPU-only ones Fast
+  RAM: the HD fake Fast pool (ExpMem + `$49400` to `+$80000`), and whatever ExpMem disk v2
+  and the mission disk leave free.
+- **R4. Stop flushing both caches about ten times a picture.** For each object the engine
+  rewrites the `muls.w #imm` operands of its vertex transform (just before `$db58`). The
+  terrain projection's setup (`$11b42`) does the same for its own loop. Each then executes
+  `trap #6`, which `_flushcache_trap` turns into a full `resload_FlushCache`: 1,667 in 250
+  fields. On the 030 that costs 0.03%. On a 68040/060 each call pushes and invalidates
+  both caches, which FS-UAE does not model. On those CPUs, give the transform its matrix
+  from memory (same multiplies and truncation) and drop the flush, or flush only the
+  written lines. Prove equality with alpha-0 pixels and matched state; price it on real
+  hardware.
+- **R5. Render the viewport into Fast RAM.** This is the experiment P5 left open. Draw into
+  a 32,000-byte planar buffer in Fast RAM, where the clear, fills and points run at cache
+  speed, then copy the rows above the panel to the Chip back buffer with long writes. That
+  removes the clear (2.6–4.5 ms), the fill read-modify-writes (1.5–2.2 ms) and most panel
+  copies, and adds one copy of about 4.5 ms of Chip time. Every blitter job on the back
+  buffer needs a CPU version: the masked blit around `$6174`, the blitter planes of both
+  clears and any other jobs the M1 census finds. It pays most on 68040/060, where Chip time
+  is nearly the whole picture, and the buffer can serve as S5's third buffer. The native
+  fills are planar span writers, so a planar buffer reuses them; chunky-to-planar would add
+  a pass on top of the same copy.
+- **R6. Shrink the tick.** From M2, move pure presentation work out of the tick so that a
+  tick and one picture fit in two fields on the 030 whatever the scene.
+
+**Interpolation quality**
+
+- **I1. Find what still steps at the tick rate.** At 50 fps anything updated once a tick
+  moves at 8.3 Hz. Look at consecutive scanout pictures rather than counters (the Empire
+  Strikes Back lesson) for:
+  - the target brackets and range box, and the sight rings;
+  - points such as stars and terrain dots (`$7b94`), and bitmaps from the masked blit
+    around `$6174`;
+  - lasers, explosions and the external flash;
+  - the centre attitude lines.
+
+  Interpolate or re-project what steps. As F-29's fine pitch did, check that no drawn angle
+  is coarser than the model's.
+- **I2. NTSC at 60.** The NTSC period is 7 or 8 fields (7.2 on average) through the
+  carried remainder. Check that alpha uses each tick's real interval and that 60 pictures a
+  second are reached.
+
+**Cinematics**
+
+- **O1. Same pipeline for the opening and launch.** `_epic_opening_present` has its own swap
+  and pacing (20 fps in `A_1.ANI` on the 030). Profile it with M1, then apply S1–S4 between
+  script passes, and S5 or R5 where they apply. Bitmap clips keep their authored pacing.
+
+**Validate and release**
+
+- **V1. Checks for every step:**
+  - matched world state with 0, 1 and n pictures a tick;
+  - an alpha-0 build repeating the tick's picture pixel for pixel;
+  - input-to-picture latency;
+  - late-tick, rebase and omission counters;
+  - consecutive-picture review on the 030.
+- **V2. Machines.** Run the minimal matrix (a500, a1200, a1200-030, a1200-040) after each
+  finished step. Once before release, also run the 68060, NTSC, a 28 MHz 68020 with Fast
+  RAM (`EXTRA_ARGS`) and both minimum-memory A500 setups. Decide from the 28 MHz 68020
+  results whether independent drawing becomes the 68020 default.
+- **V3. Release.** Version, ReadMe changelog, `release/slaves.sha256` and the installer, as
+  for 2.1b.
