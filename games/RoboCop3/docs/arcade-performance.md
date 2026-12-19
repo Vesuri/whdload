@@ -238,8 +238,8 @@ SETUP=a500+-020 python3 tools/corridor_route.py tower tmp/raster-skip.json --pro
 ### Corridor pacing experiment
 
 Build and run the verification slave to play the paced OCP Tower and
-Crazed Punks paths. The experiment uses a 116 KiB optional Fast RAM block
-for the two logical visibility maps, the HUD comparison and render entries.
+Crazed Punks paths. The two logical visibility maps, HUD comparison and
+render entries use about 116 KiB of the optional Fast RAM workspace.
 
 ```sh
 make run BUILD=verify SETUP=a1200-040 WHD_ARGS='MMU CUSTOM4=3'
@@ -341,6 +341,17 @@ The 620-field Alley encounter also matched all 52 logical images, the ten
 wall collisions, the energy drop from 198 to 184, and re-entry. The Fast RAM
 interpolated arm showed 254 exchanges against 52 in the native control,
 with no missed deadlines.
+
+The two combat reads use the same four-plane pen reader at
+`CORRIDOR.3D +$fffe`. The foreground read at `+$724` uses the current
+frame before the new effects and HUD. The projectile interrupt read at
+`+$12e48` uses live aim and the last published image, including those
+effects. Both sample at `(aim_x + 1, aim_y + 26)`. The foreground uses all
+16 pens to select an impact, while the interrupt requires pen 12 and then
+tests the projectile bounds at `+$13086`. A query for only the foreground
+aim cannot stand in for the published image. A reduced renderer must
+preserve which clipped primitive last painted the sample, including
+outlines and masked sprites.
 
 #### Overdue corridor updates
 

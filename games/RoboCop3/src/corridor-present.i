@@ -152,12 +152,13 @@ _BeginFastCorridor
 		move.l	d0,a1
 		move.l	d0,a2
 		move.l	d0,a3
-		move.w	#CORRIDOR_IMAGE/40-1,d7
-.row		movem.l	d0-d6/a1-a3,(a0)
-		lea	(40,a0),a0
-		dbf	d7,.row
-		move.l	(_corridor_fast_image,pc),a0
-		lea	(CorridorViewportOffset,a0),a0
+		moveq	#CorridorViewportOffset/40-1,d7
+		bsr.b	.fill_rows
+		move.l	a0,-(sp)
+		lea	(CorridorViewportBytes,a0),a0
+		move.w	#(CORRIDOR_IMAGE-CorridorViewportOffset-CorridorViewportBytes)/40-1,d7
+		bsr.b	.fill_rows
+		move.l	(sp)+,a0
 		moveq	#-1,d0
 		move.l	d0,d1
 		move.l	d0,d2
@@ -169,13 +170,15 @@ _BeginFastCorridor
 		move.l	d0,a2
 		move.l	d0,a3
 		move.w	#CorridorViewportBytes/40-1,d7
-.backdrop	movem.l	d0-d6/a1-a3,(a0)
-		lea	(40,a0),a0
-		dbf	d7,.backdrop
+		bsr.b	.fill_rows
 		lea	(_corridor_pace,pc),a0
 		addq.l	#1,(PaceFastRasters,a0)
 		moveq	#1,d0
 		movem.l	(sp)+,d0-d7/a0-a3
+		rts
+.fill_rows	movem.l	d0-d6/a1-a3,(a0)
+		lea	(40,a0),a0
+		dbf	d7,.fill_rows
 		rts
 
 _CopyFastCorridorPicture
