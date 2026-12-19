@@ -119,7 +119,7 @@ _epic_input_test_a1
 	tst.b	(a1)
 	rts
 
-; Consume releases only at or before this tick's scheduled field.
+; Consume releases only through the field selected by the scheduler.
 _epic_input_sample
 	bsr.w	_epic_pointer_sample
 	movem.l	d0-d1/a0-a1,-(sp)
@@ -134,7 +134,7 @@ _epic_input_sample
 	lea	_epic_input_queue(pc),a1
 	lsl.w	#3,d0
 	lea	(a1,d0.w),a1
-	move.l	_epic_flight_clock(pc),d1
+	move.l	_epic_input_field(pc),d1
 	sub.l	(a1),d1
 	bmi.s	.restore
 	move.b	4(a1),d1
@@ -203,6 +203,13 @@ _epic_wait_flight
 	move.l	(a1),d0
 	sub.l	d3,d0
 	bpl.s	.due
+	cmpi.l	#-1,d0
+	bne.s	.before
+	; Presentation leaves a pending swap only when it owns the deadline.
+	lea	_epic_cockpit_swap_pending(pc),a2
+	tst.b	(a2)
+	bne.s	.early
+.before
 	neg.l	d0
 	cmp.l	d1,d0
 	bls.s	.wait
@@ -220,6 +227,15 @@ _epic_wait_flight
 .count
 	addq.l	#1,(a2)
 .commit
+	move.l	d3,d0
+	bra.s	.sample
+_epic_flight_early = *
+.early
+	move.l	d3,d0
+	subq.l	#1,d0
+.sample
+	lea	_epic_input_field(pc),a2
+	move.l	d0,(a2)
 	move.l	d3,(a0)
 	movea.l	(sp)+,a2
 	rts
@@ -228,6 +244,8 @@ _epic_input_enabled
 	dc.b	0
 	dc.b	0
 _epic_input_source
+	dc.l	0
+_epic_input_field
 	dc.l	0
 _epic_input_produced
 	dc.b	0

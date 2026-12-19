@@ -136,9 +136,8 @@ the waits between ticks fall outside this window.
 The RAM comparison matched the native addresses written by the replay in
 these samples. Whole-RAM checks recorded additional Fast RAM changes above
 the game and slave and Chip changes from the mission-disk instrument blits.
-The observed tick maximum was 8.101 ms. S3 still needs to measure the budget
-left after a real publication, including the preparation before the loop
-entry and the cost of the following picture.
+The observed tick maximum was 8.101 ms. The [S3 measurements](#s3-results)
+include preparation before the loop entry and the cost of the following picture.
 
 **F-29 Retaliator**, also by DID, hit the same wall. Its enhanced loop drew a frame and then
 waited for the field, so cost decided whole fields, and it stopped at 25 fps on a 68040
@@ -242,6 +241,60 @@ exited through WHDLoad on the 512 KB Chip A500, stock A1200 and 68040/MMU with
 32 MB Zorro III. The 040 published 100 swaps in 120 fields with 20 ticks and
 no late ticks or rebases.
 
+### S3 results
+
+**S3 complete.** When the queued swap owns the next tick's deadline field,
+the tick starts one field ahead of its scheduled deadline. Pointer history
+and queued releases use the preceding field. The native VBlank counter and
+scheduled deadlines retain their cadence. The previous swap retires before
+the instrument pass (`$14642` in disk v2, `$15798` in HD and `$12636` on
+the mission disk), including the writes to both copper lists. Pause and
+the display flash request at disk v2 `$25d82` also wait for retirement.
+
+In matched 240-field PAL APROF windows on the cycle-exact 50 MHz 68030,
+each route advanced the player 40 times without dropping a release or
+rebasing the clock.
+
+| Route | S2 → S3 swaps | S2 → S3 swaps/s | S2 → S3 late ticks |
+|---|---:|---:|---:|
+| Mission disk, front cockpit | 200 → 229 | 41.60 → 47.63 | 0 → 0 |
+| Mission disk, F6 | 200 → 240 | 41.60 → 49.92 | 0 → 0 |
+| Disk v2, terrain cockpit | 120 → 120 | 24.96 → 24.96 | 0 → 0 |
+| HD AURIGA, external target camera | 100 → 100 | 20.80 → 20.80 | 20 → 20 |
+
+The separate 30-field scanout windows contained at most one swap per field.
+Both mission-disk views swapped in all 30. The cockpit had five pixel changes
+in both builds. F6 had 27 in S2 and 26 in S3. The swap poll fell from 11.46 to
+8.64 ms per scheduled cockpit picture. All 40 ticks started early in the
+mission-disk and terrain windows. The HD target camera started 20 early.
+
+Twelve timed cockpit ticks on the same 030 had 9.42–9.84 ms from early
+entry to retirement. Preparation before the native loop took 0.018 ms,
+and the CPU work up to the instrument fence took 4.71–5.68 ms. From
+retirement through the next publication and the following draw's entry
+took 14.67–20.48 ms. Two pictures published a field later than the others.
+On the 030/MMU, the same VBlank mouse sample at field 559 first changed
+the viewport at 565 in S3 and 566 in S2.
+
+Six mission-disk checkpoints through field 324 matched with 0, 51 and 305
+swaps. The route applied throttle, fire and mouse turns between tick boundaries
+so each mode received them on the same tick. The comparison included committed
+pose, controls, fuel and gauges, projectiles, score, and the schedule. Sixteen
+scanouts matched S2 pixel for pixel with alpha 0 and one picture per tick.
+A 12-field F6 sequence showed the ship turning without visible buffer
+corruption. Pause held drawing, discarded a view release made during the
+pause, and rebased once on resume.
+The write census replayed a one-picture verification tick and matched 1,627
+written RAM bytes, including the 72 bytes of copper gauge output.
+
+The 512 KB Chip A500 and stock A1200 completed mission-disk flight and exited
+through WHDLoad. The 68040/MMU and 68060/MMU used DCACHE and 32 MB Zorro III.
+The 040 cockpit completed 20 ticks in 120 PAL fields without lateness or
+rebases. HD AURIGA's front cockpit on the 060 published 120 swaps in 120
+fields, with 20 ticks on PAL and 17 on NTSC, again without lateness or
+rebases. Register samples at swap retirement confirmed 36 consecutive
+publication fields on the 040 and on both 060 monitor modes.
+
 ### Steps
 
 Work in the order listed. Judge each step on the cycle-exact 030 with the M1 tool. FS-UAE's
@@ -250,15 +303,6 @@ and instruction counts, never for cache effects.
 
 **Schedule**
 
-- **S3. Run the tick in the swap gap.** When a swap is pending and the next deadline is the
-  coming field, run the tick at once, up to one field early. Sample its pointer axes at the
-  last complete field rather than the deadline field, and accept key releases up to that
-  field. The schedule still advances one period a tick, and the mission clock is the native
-  VBL counter, so world rate and deadlines do not change. M2 measured ticks up to 8.1 ms
-  on the 030 and found that the gauge writer (`$13f6e`) touches both copper lists. Account
-  for its writes and the other instrument Chip writes before overlapping the tick with a
-  pending publication. Measure input-to-picture latency before and after (7 fields in
-  [timing](timing.md)).
 - **S4. Publish without the beam window.** `_epic_wait_publish` holds every swap to lines
   8–239, an NTSC-safe bound also applied to PAL. A picture finished after line 239 waits for
   the next field and loses a whole field. Measure the copper build in `$262e2` and let a

@@ -323,7 +323,10 @@ def measure(args):
             census = {'clock': before['clock'], **writes}
         samples.append({'before': before, 'after': after, 'phases': summarize(phases)})
     if args.writes and census is None:
-        raise ValueError('no tick fit within one field for a matching RAM replay')
+        message = 'no tick fit within one field for a matching RAM replay'
+        if r.mode == 1 and '_epic_flight_early' in r.symbols:
+            message += '. Use a VERIFY slave with CUSTOM3=3 to sample a tick outside the swap gap'
+        raise ValueError(message)
     return {'version': args.version, 'samples': samples, 'census': census}
 
 

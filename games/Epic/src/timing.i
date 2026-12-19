@@ -263,6 +263,12 @@ EPIC_FLIGHT_END:MACRO
 	bsr	\7
 	bsr.w	_epic_wait_flight
 	bsr.w	_epic_input_sample
+	move.b	_epic_input_key(pc),d0
+	cmpi.b	#$19,d0
+	bne.s	.next
+	; The native pause handler saves the VBlank clock before it waits
+	; for another release. Start it after the queued field begins.
+	bsr.w	\8
 	bra.s	.next
 .native_period
 	moveq	#EPIC_FLIGHT_FIELDS,d1
@@ -298,9 +304,9 @@ EPIC_FLIGHT_END:MACRO
 	rts
 	ENDM
 
-	EPIC_FLIGHT_END _epic_v2_flight_end,$192b8,$192f8,_long,EPIC_MISSION_DONE,EPIC_WORLD_CLOCK,_epic_cockpit_present
-	EPIC_FLIGHT_END _epic_hd_flight_end,$1a40e,$1a44e,_expmem,EPIC_MISSION_DONE,EPIC_WORLD_CLOCK,_epic_cockpit_present
-	EPIC_FLIGHT_END _epic_md_flight_end,$17336,$17376,_epic_md_base,EPIC_MD_MISSION_DONE,EPIC_MD_WORLD_CLOCK,_epic_md_cockpit_present
+	EPIC_FLIGHT_END _epic_v2_flight_end,$192b8,$192f8,_long,EPIC_MISSION_DONE,EPIC_WORLD_CLOCK,_epic_cockpit_present,_epic_cockpit_wait_buffer
+	EPIC_FLIGHT_END _epic_hd_flight_end,$1a40e,$1a44e,_expmem,EPIC_MISSION_DONE,EPIC_WORLD_CLOCK,_epic_cockpit_present,_epic_cockpit_wait_buffer
+	EPIC_FLIGHT_END _epic_md_flight_end,$17336,$17376,_epic_md_base,EPIC_MD_MISSION_DONE,EPIC_MD_WORLD_CLOCK,_epic_md_cockpit_present,_epic_md_cockpit_wait_buffer
 
 EPIC_MOVIE_RESET = 6
 EPIC_MOVIE_PERIOD = 8          ; upcoming display interval, in monitor fields

@@ -279,14 +279,19 @@ reads them on the next tick. It saves up to 512 projections and records overflow
 verification build. The swap records its publication field and returns to the scheduler.
 Camera setup and instrument texture painting can begin while the old front buffer is
 still visible. The next backdrop waits for VBlank before clearing that buffer. The
-scheduler also retires any pending swap before handing off to a tick, which can write
-both copper lists or draw a native frame. This permits at most one swap per field.
+scheduler can start the next tick in the field preceding its deadline when the pending
+swap already owns the deadline scanout. It waits before the native instrument pass,
+which writes both copper lists and can start blits, and before dispatching a pause
+or queuing a VBlank flash. Any subsequent viewport rebuild or fallback draw runs
+after that fence. This permits at most one swap per field.
 The scheduler uses `(target field − scheduled tick field) / period` as the blend fraction.
 The target is the next live field, or the one after it if a swap has already queued the
 next scanout.
-The deadline field gets alpha 1 from the finished pose pair. Once that field starts,
-the next tick takes precedence and its first possible picture is for the following
-field. A draw that outlasts its intended field keeps the blend sampled when it started.
+The deadline field gets alpha 1 from the finished pose pair. Once that picture has
+been queued, or the deadline field starts, the next tick takes precedence. Its
+first possible picture is for the following field. The scheduled deadline advances
+by the full period and the native VBlank mission clock remains live. A draw that
+outlasts its intended field keeps the blend sampled when it started.
 In `VERIFY`, `CUSTOM3=2` suppresses independent pictures and `CUSTOM3=3` permits at most one
 per detached tick for matched-state checks.
 
@@ -297,11 +302,13 @@ and held-key state keep serving modal input. Pause clears the buffered commands
 and resets the schedule on resume. In normal flight, late ticks keep their
 deadlines and skip independent drawing while behind. Verification counters
 record late ticks, rebases and dropped releases. The VBlank hook records the
-last 32 fields of native pointer axes and button levels. The flight poll
-uses the axes at the scheduled field and sees brief button presses recorded
-since the previous tick. Epic's VBlank routine still integrates the relative
+last 32 fields of native pointer axes and button levels. The flight poll uses the
+axes at the scheduled field, or the preceding field when the tick starts in the
+swap gap. It retains button presses since the previous sample. The same cutoff
+applies to queued key releases. A release arriving on the deadline of an early
+tick is eligible at the next tick. Epic's VBlank routine still integrates the relative
 mouse movement and handles the hardware counter wrap. The flight poll uses the
-live values when the scheduled field is outside the saved history. Keyboard
+live values when the selected field is outside the saved history. Keyboard
 modifiers and held keys still use the native table.
 
 In a mission-disk 030 flight test, two view releases received within a single
@@ -316,11 +323,10 @@ native accumulated position. A throttle, turn and fire route on the mission disk
 matched player pose, sampled controls, score, timer, view and active projectile counts
 at all six checkpoints through 324 fields, with 0, 50 and 200 independent swaps.
 
-In a separate 030 mission-disk cockpit run, the native VBlank mouse axis changed at
-field 559 and the committed yaw first changed at 564. The viewport crop matched
-four baseline fields and first changed in the scanout ending at field 566, seven
-PAL fields (about 140 ms) after the new input appeared in the VBlank sample. This
-measures one input phase and workload.
+In the 030/MMU mission-disk cockpit route, the native VBlank mouse axis changed at
+field 559. S2 first changed committed yaw at field 564 and the viewport at 566.
+S3 first changed yaw at 563 and the viewport at 565. The sampled input-to-picture
+delay fell from seven PAL fields to six (about 140 ms to 120 ms) on this route.
 
 For ordinary polygon models in the moving-object grid, the unlink hook records the pose
 before the native movement paths at `$16aaa`, `$16ac4`, `$16ae6` and `$1b5b4` on disk v2.

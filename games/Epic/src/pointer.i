@@ -1,6 +1,6 @@
 ; The VBlank handler integrates JOY0's wrapped counters into bounded axes.
 ; Save those outputs by field. Each tick gets the native axes at its
-; deadline and the buttons observed down since the preceding tick.
+; input cutoff and the buttons observed down since its preceding sample.
 EPIC_POINTER_FIELDS = 32
 
 EPIC_POINTER_INSTALL:MACRO
@@ -84,7 +84,7 @@ _epic_pointer_sample
 	lea	_epic_pointer_latest(pc),a0
 	clr.b	5(a0)
 .retry
-	move.l	_epic_flight_clock(pc),d0
+	move.l	_epic_input_field(pc),d0
 	move.l	d0,d2
 	sub.l	_epic_pointer_previous-_epic_pointer_latest(a0),d2
 	move.l	(a0),d5
@@ -118,7 +118,7 @@ _epic_pointer_sample
 	move.w	d4,_epic_pointer_buttons-_epic_pointer_latest(a0)
 	st	5(a0)
 .done
-	move.l	_epic_flight_clock(pc),_epic_pointer_previous-_epic_pointer_latest(a0)
+	move.l	_epic_input_field(pc),_epic_pointer_previous-_epic_pointer_latest(a0)
 	movem.l	(sp)+,d0-d5/a0-a1
 	rts
 

@@ -104,17 +104,18 @@ Chip-bus total comes directly from APROF. APROF requires a cycle-exact core
 without an MMU. Its 040/060 instruction and Chip-bus measurements do not model
 those CPUs' cache costs.
 
-The swap-wait row measures the VBlank poll before reusing the old front buffer
-or returning to the world tick. With a 2.1b or S1 listing it measures the poll
-immediately after the swap. The swap counter records publication in the field
-where the copper request is made. The visible picture begins on the next field.
+The swap-wait row measures the VBlank poll that protects the old front buffer
+and its copper list. With a 2.1b or S1 listing it measures the poll immediately
+after the swap. The swap counter records publication in the field where the
+copper request is made. The visible picture begins on the next field.
 
 `--scanout [N]` follows the APROF capture with a separate window because the
 instruction tracer used to capture pixels can affect cycle-exact execution.
 That window reports its swaps, the distribution of swap counts per field and
 the number of changes between consecutive scanouts. Flight profiles also report
-late ticks, clock rebases and dropped keyboard releases. The opening counter
-covers the hooked presentation path and excludes fallback swaps on cast changes.
+early starts in the swap gap (S3 onward), late ticks, clock rebases and dropped
+keyboard releases. The opening counter covers the hooked presentation path
+and excludes fallback swaps on cast changes.
 Both windows leave the CPU stopped. Keep each capture inside one view or movie shot.
 
 | Route | Capture point |
@@ -132,7 +133,7 @@ current vasm listing, which includes the phase symbols. The two added symbols
 assemble to the same release slave bytes.
 
 ```sh
-INSTANCE=framecost python3 tools/ticks.py --version mission --samples 12 --writes \
+INSTANCE=framecost python3 tools/ticks.py --version mission --samples 12 \
   --out tmp/analysis/world-tick.json
 ```
 
@@ -140,13 +141,14 @@ The observer starts at the recurring native flight-loop entry and stops at
 the entry to independent presentation. Temporary breakpoints put each phase
 in a separate APROF interval. The native VBlank clock and APROF vsync count
 record field crossings. The tool requires one detached tick and zero screen
-swaps inside each measured interval. This scope excludes the deadline wait
-and the input and actor preparation between that wait and the next loop entry.
-Use `--listing` when profiling a different build.
+swaps inside each measured interval. Tick costs include any wait for swap
+retirement. The deadline wait and the subsequent input and actor preparation
+fall before the loop entry. Use `--listing` when profiling a different build.
 
 `--writes` also replays one tick that stayed within a field from its live
-registers and Chip and Fast RAM. Unicorn records CPU stores and later phase
-reads on the same path. The replay checks every written non-stack RAM byte
+registers and Chip and Fast RAM. Use the verification build with `CUSTOM3=3`
+in a settled view so the tick can run outside the swap gap. Unicorn records
+CPU stores and later phase reads on the same path. The replay checks every written non-stack RAM byte
 against live RAM at the end of the tick and reports any other changed bytes
 separately. It also records blitter launch instructions and their programmed
 destinations. The custom chips are idle in replay, and Epic’s cache-flush trap

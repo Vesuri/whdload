@@ -13,6 +13,7 @@ EPIC_MD_PROJECT_DELTA = -4
 EPIC_MD_PICK_DELTA = $ac
 EPIC_MD_GRID_DELTA = $20
 EPIC_MD_MOVE_DELTA = $1c
+EPIC_MD_INSTRUMENT_DELTA = $20
 
 ; Check a normalized viewport layout and retain the relocated runtime
 ; operands. The mission disk changes several A4-relative groups.
@@ -121,9 +122,21 @@ EPIC_COCKPIT_LAYOUT:MACRO
 	bne.w	.disabled
 	lea	_epic_actor_grid_operand(pc),a2
 	move.l	a0,(a2)
+	; Fence the native instrument pass before any texture blits,
+	; gauge writes or viewport work.
+	movea.l	a1,a0
+	IFNE	\2
+	adda.l	#$14642+EPIC_MD_INSTRUMENT_DELTA,a0
+	ELSE
+	adda.l	#$14642,a0
+	ENDC
+	cmpi.l	#$6100fcb0,(a0)
+	bne.w	.disabled
+	cmpi.l	#$6100fd94,4(a0)
+	bne.w	.disabled
 	IFNE	\2
 	EPIC_SHOT_LAYOUT $10a96-EPIC_MD_VIEW_DELTA,$17eb2-EPIC_MD_VIEW_DELTA,$526a,\4,$20
-	EPIC_HUD_LAYOUT $20,\2,\3,\4
+	EPIC_HUD_LAYOUT EPIC_MD_INSTRUMENT_DELTA,\2,\3,\4
 	ELSE
 	EPIC_SHOT_LAYOUT $12aa2,$19e32,$506e,0,0
 	EPIC_HUD_LAYOUT 0,0,0,0
@@ -141,11 +154,17 @@ EPIC_COCKPIT_LAYOUT:MACRO
 _epic_install_v2_cockpit
 	movea.l	_long(pc),a1
 	moveq	#0,d1
+	movea.l	a1,a0
+	adda.l	#$25d82,a0
 	bra.s	_epic_install_cockpit
 _epic_install_hd_cockpit
 	movea.l	_expmem(pc),a1
 	move.l	#EPIC_HD_VIEW_DELTA,d1
+	movea.l	a1,a0
+	adda.l	#$27652,a0
 _epic_install_cockpit
+	bsr.s	_epic_check_cockpit_flash
+	bne.s	.disabled
 	adda.l	d1,a1
 	bsr.w	_epic_check_cockpit
 	tst.l	d0
@@ -161,6 +180,10 @@ _epic_install_cockpit
 
 _epic_install_md_cockpit
 	movea.l	_epic_md_base(pc),a1
+	movea.l	a1,a0
+	adda.l	#$24030,a0
+	bsr.s	_epic_check_cockpit_flash
+	bne.s	.disabled
 	adda.l	#EPIC_MD_VIEW_DELTA,a1
 	bsr.w	_epic_check_md_cockpit
 	tst.l	d0
@@ -169,6 +192,17 @@ _epic_install_md_cockpit
 	lea	_epic_md_cockpit_patches(pc),a0
 	bra.w	_epic_install_timing
 .disabled
+	rts
+
+_epic_check_cockpit_flash
+	cmpi.w	#$50f9,(a0)              ; st absolute.l
+	bne.s	.done
+	cmpi.w	#$4e75,6(a0)
+	bne.s	.done
+	lea	_epic_cockpit_flash_flag(pc),a2
+	move.l	2(a0),(a2)
+	moveq	#0,d0
+.done
 	rts
 
 EPIC_COCKPIT_PATCHES:MACRO
@@ -191,14 +225,17 @@ EPIC_COCKPIT_PATCHES:MACRO
 	PL_P	$1a044+\2+\6,_epic_actor_unlink
 	PL_W	$1a04a+\2+\6,$4e71
 	PL_PS	$12b8c+\2+\7,_epic_actor_project
+	PL_P	\8,\3_request_flash
 	EPIC_HUD_PATCHES \2
 	IFNE	\4
+	PL_PSS	$12636,\3_instruments,2
 	PL_PSS	$178e2+\2,_epic_md_shot_first_list,2
 	PL_PS	$10a96,_epic_shot_project
 	PL_P	$17eb2,_epic_shot_spawn
 	PL_W	$17eb8,$4e71
 	PL_P	$17f12,_epic_shot_retire
 	ELSE
+	PL_PSS	$14642+\2,\3_instruments,2
 	PL_PSS	$178e2+\2,_epic_shot_first_list,2
 	PL_PS	$12aa2+\2,_epic_shot_project
 	PL_P	$19e32+\2,_epic_shot_spawn
@@ -208,10 +245,10 @@ EPIC_COCKPIT_PATCHES:MACRO
 	PL_END
 	ENDM
 
-	EPIC_COCKPIT_PATCHES _epic_v2_cockpit_patches,0,_epic_cockpit,0,0,0,0
-	EPIC_COCKPIT_PATCHES _epic_hd_cockpit_patches,EPIC_HD_VIEW_DELTA,_epic_cockpit,0,0,0,0
+	EPIC_COCKPIT_PATCHES _epic_v2_cockpit_patches,0,_epic_cockpit,0,0,0,0,$25d82
+	EPIC_COCKPIT_PATCHES _epic_hd_cockpit_patches,EPIC_HD_VIEW_DELTA,_epic_cockpit,0,0,0,0,$27652
 
-	EPIC_COCKPIT_PATCHES _epic_md_cockpit_patches,EPIC_MD_VIEW_DELTA,_epic_md_cockpit,EPIC_MD_EFFECT_DELTA,EPIC_MD_PROJECT_DELTA,EPIC_MD_PICK_DELTA,EPIC_MD_GRID_DELTA
+	EPIC_COCKPIT_PATCHES _epic_md_cockpit_patches,EPIC_MD_VIEW_DELTA,_epic_md_cockpit,EPIC_MD_EFFECT_DELTA,EPIC_MD_PROJECT_DELTA,EPIC_MD_PICK_DELTA,EPIC_MD_GRID_DELTA,$24030
 
 EPIC_COCKPIT_ROUTINES:MACRO
 \1_origin
@@ -532,9 +569,21 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	beq.s	.finished
 	bra.s	.next
 .finished
-	; Native ticks can write the copper lists and may draw a fallback
-	; frame. Keep those writes behind the same buffer fence.
+	; Only overlap a tick with a swap that owns its deadline field.
+	; The native instrument pass will retire that swap before display writes.
+	lea	_epic_cockpit_swap_field(pc),a0
+	tst.b	_epic_cockpit_swap_pending-_epic_cockpit_swap_field(a0)
+	beq.s	.leave
+	move.l	(a6),d0
+	cmp.l	(a0),d0
+	bne.s	.retire
+	sub.l	(a5),d0
+	addq.l	#1,d0
+	cmp.l	d7,d0
+	beq.s	.leave
+.retire
 	bsr.w	\1_wait_buffer
+.leave
 	lea	_epic_cockpit_mode(pc),a0
 	clr.b	(a0)
 	movem.l	(sp)+,d0-d7/a0-a6
@@ -639,6 +688,31 @@ EPIC_COCKPIT_ROUTINES:MACRO
 	movem.l	(sp)+,d6-d7/a5-a6
 	rts
 
+; Rejoin the instrument routine at its third call. The first two original
+; calls can update a cockpit texture and start blits.
+\1_instruments
+	movem.l	d0/a0,-(sp)
+	bsr.w	\1_wait_buffer
+	movem.l	(sp)+,d0/a0
+	movea.l	_epic_view_base(pc),a0
+	adda.l	#$142f4+\7,a0
+	jsr	(a0)
+	movea.l	_epic_view_base(pc),a0
+	adda.l	#$143dc+\7,a0
+	jmp	(a0)
+
+; The IRQ consumes this flash request at the next VBlank. A tick in the
+; swap gap must queue it after the VBlank that publishes the pending swap.
+\1_request_flash
+	movem.l	d0/a0,-(sp)
+	dc.w	$42e7                   ; move.w ccr,-(sp), 68010+
+	bsr.w	\1_wait_buffer
+	movea.l	_epic_cockpit_flash_flag(pc),a0
+	st	(a0)
+	move.w	(sp)+,ccr
+	movem.l	(sp)+,d0/a0
+	rts
+
 ; The beam window keeps the native copper request ahead of VBlank. Its
 ; old scanout buffer and copper list can be reused as soon as VBlank runs.
 \1_wait_buffer
@@ -658,8 +732,11 @@ EPIC_COCKPIT_ROUTINES:MACRO
 
 	ENDM
 
-	EPIC_COCKPIT_ROUTINES _epic_cockpit,0,0,0,0,0
-	EPIC_COCKPIT_ROUTINES _epic_md_cockpit,EPIC_MD_WORLD_DELTA,EPIC_MD_CONTROLS_DELTA,EPIC_MD_CAMERA_DELTA,4,EPIC_MD_PICK_DELTA
+	EPIC_COCKPIT_ROUTINES _epic_cockpit,0,0,0,0,0,0
+	EPIC_COCKPIT_ROUTINES _epic_md_cockpit,EPIC_MD_WORLD_DELTA,EPIC_MD_CONTROLS_DELTA,EPIC_MD_CAMERA_DELTA,4,EPIC_MD_PICK_DELTA,EPIC_MD_INSTRUMENT_DELTA
+
+_epic_cockpit_flash_flag
+	dc.l	0
 
 _epic_view_cut
 	moveq	#2,d3

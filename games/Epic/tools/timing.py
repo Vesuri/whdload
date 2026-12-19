@@ -401,6 +401,8 @@ def frames(args):
         counts['script_updates'] = pcs.get(r.base + VERSIONS[args.version]['ship_step'], (0, 0))[1]
     else:
         counts['player_updates'] = pcs.get(r.base + VERSIONS[args.version]['player'], (0, 0))[1]
+        if '_epic_flight_early' in r.symbols:
+            counts['early_ticks'] = pcs.get(r.symbol('_epic_flight_early'), (0, 0))[1]
     swaps = counts['scheduled_swaps']
     costs = frame_costs(header, pcs, ranges, code, r.base, swaps)
     total_ms = sum(cost['window_ms'] for cost in costs.values())
@@ -453,6 +455,8 @@ def print_frame_report(result):
     if 'detached_ticks' in result:
         print(f"{result['player_updates']} player updates, {result['detached_ticks']} detached ticks, "
               f"{result['late_ticks']} late ticks, {result['clock_rebases']} clock rebases")
+        if 'early_ticks' in result:
+            print(f"{result['early_ticks']} ticks started in the swap gap")
     else:
         print(f"{result['script_updates']} actor script updates")
     print('\n| Flat PC cost | Window ms | ms per scheduled swap |\n|---|---:|---:|')
